@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dark Castle</title>
+<link rel="stylesheet" href="shared/ui.css">
+<style>
+#top { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .3s; z-index: 1; pointer-events: none; box-shadow: 0 0 0 100vmax #0e0a16; }
+#top.on { opacity: 1; }
+#blade { position: fixed; right: 12vw; bottom: -2vh; width: min(30vh, 34vw); height: auto; transform-origin: 50% 85%; pointer-events: none; z-index: 2; transition: opacity .2s; }
+#cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; background: #39ff6a; opacity: .5; z-index: 2; pointer-events: none; box-shadow: 0 0 6px #39ff6a; }
+#hurt { position: fixed; inset: 0; background: radial-gradient(transparent 40%, rgba(57,255,106,.45)); opacity: 0; pointer-events: none; z-index: 2; transition: opacity .25s; }
+.views { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: rgba(14,10,22,.75); border: 2px solid #2a1f3d; z-index: 4; }
+.views button { font: inherit; font-size: .85rem; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; color: #7a64a3; background: none; border: 0; padding: 6px 12px; cursor: pointer; }
+.views button b { color: #4b3a6b; margin-right: 6px; }
+.views button[aria-pressed="true"] { background: #4b3a6b; color: #d8d8e0; }
+.views button[aria-pressed="true"] b { color: #39ff6a; }
+.toast { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); padding: 8px 16px; background: rgba(14,10,22,.85); border: 2px solid #39ff6a; color: #d8d8e0; font-weight: bold; letter-spacing: .04em; z-index: 4; pointer-events: none; transition: opacity .4s; text-align: center; max-width: 90vw; }
+.toast[hidden] { display: block !important; opacity: 0; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="top" width="160" height="144"></canvas>
+<canvas id="blade" width="112" height="256"></canvas>
+<div id="cross"></div>
+<div id="hurt"></div>
+<nav class="views" id="views" aria-label="Views">
+  <button type="button" data-v="0"><b>1</b>Top-down</button>
+  <button type="button" data-v="1"><b>2</b>HD-2D</button>
+  <button type="button" data-v="2"><b>3</b>First person</button>
+</nav>
+<div class="toast" id="toast" hidden></div>
+<div class="overlay" id="ov">
+  <h1>Dark Castle</h1>
+  <p class="sub">One castle · three ways to see it</p>
+  <p>Find the green key, open the door, take the stairs out. Switch views any time: you stay right where you are, facing the same way.</p>
+  <p class="keys"><b>1 2 3</b> or <b>Tab</b> switch view · <b>Arrows / WASD</b> move · <b>Space / J</b> sword</p>
+  <p class="keys">First person: <b>← →</b> turn, <b>A / D</b> strafe, <b>click</b> for mouse look · HD-2D: <b>Q / E</b> swing the camera · <b>P</b> pixelate</p>
+  <p class="go">Press any key</p>
+</div>
+<div class="hud" id="hud"></div>
+<div class="tip" id="tip"></div>
+<script type="module">
+import * as THREE from "three";
+import { sprite, knightFrame } from "./shared/art.js";
+import { newGame, update, keyboard, dirOf } from "./shared/game.js";
+import { buildWorld, Post, hud } from "./shared/world3d.js";
+import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
+
+const TOP = 0, HD = 1, FP = 2, NAMES = ["Top-down", "HD-2D", "First person"];
+const EYE = 0.72, SWOOP = 0.65, FADE = 0.32;
+const $ = (id) => document.getElementById(id);
+
+// ---------- renderers ----------
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.domElement.className = "full";
+document.body.prepend(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 80);
+const post = new Post(renderer, { tilt: 1, focus: 0.47, band: 0.07, bloom: 1.1, thr: 0.5, vig: 0.7 });
+const pixelFor = { [HD]: 1, [FP]: 3 };
+let tiltOn = true;
+const topCv = $("top"), top = createTopView(topCv);
+const kb = keyboard(), drawHud = hud($("hud"));
+
+const blade = $("blade"), bg = blade.getContext("2d");
+bg.imageSmoothingEnabled = false;
+bg.drawImage(sprite("sword"), 0, 0, 112, 256);
+
+// ---------- game + 3D world ----------
+let s, Wd, player, knightTex, enemies, lantern, parts = [];
+function start() {
+  s = newGame();
+  Wd = buildWorld(s, { wallH: 2, torchLight: 5.5 });
+  player = Wd.billboard(2.4);
+  knightTex = new THREE.CanvasTexture(knightFrame(s.p));
+  knightTex.magFilter = knightTex.minFilter = THREE.NearestFilter; knightTex.colorSpace = THREE.SRGBColorSpace;
+  player.sh.scale.set(0.5, 0.6, 1);
+  enemies = s.enemies.map(() => Wd.billboard(1.25));
+  lantern = new THREE.PointLight(0xbfa8ff, 0, 5, 1.5);
+  Wd.scene.add(lantern);
+  parts = []; top.reset();
+}
+start();
+window.dc = () => ({ s, view, fpBlend }); // for tests
+
+function size() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); post.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  const k = Math.max(1, Math.floor(Math.min(w / TW, h / TH)));
+  topCv.style.width = TW * k + "px"; topCv.style.height = TH * k + "px";
+}
+addEventListener("resize", size); size();
+
+// ---------- views ----------
+let view = HD, from = HD, tT = 1, tLen = 1; // tT runs 0..1 during a switch
+let camYaw = 0, camYawT = 0, bobT = 0;
+const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+function hdPose() {
+  return { pos: v3(s.p.x + Math.sin(camYaw) * 13.5, 7.4, s.p.y + Math.cos(camYaw) * 13.5), look: v3(s.p.x, 0.6, s.p.y), fov: 30 };
+}
+function fpPose() {
+  const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face), bob = Math.sin(bobT) * 0.035;
+  return { pos: v3(s.p.x, EYE + bob, s.p.y), look: v3(s.p.x + fx, EYE + bob - 0.02, s.p.y + fy), fov: 72 };
+}
+const camPos = v3(0, 0, 0), camLook = v3(0, 0, 0);
+let fpBlend = 0; // 0 = HD-2D look, 1 = first-person look
+const ease = (t) => t * t * (3 - 2 * t);
+
+const seenViews = new Set([HD]);
+function setView(v) {
+  if (v === view || tT < 1 || !started) return;
+  from = view; view = v; tT = 0;
+  tLen = (from === TOP || view === TOP) ? FADE : SWOOP;
+  if (view !== FP) document.exitPointerLock?.();
+  // the 3D side snaps to where it should be when coming from top-down
+  if (from === TOP && view !== TOP) { fpBlend = view === FP ? 1 : 0; Wd.blend(fpBlend); post.setPixel(pixelFor[view]); }
+  syncViewUi();
+  const why = {
+    [TOP]: "Top-down: see the whole room and every hollow around you.",
+    [HD]: "HD-2D: the castle in torchlight, the near walls cut away.",
+    [FP]: "First person: up close, you notice things on the walls.",
+  }[view];
+  if (!seenViews.has(view)) { seenViews.add(view); toast(why, 2.6); }
+}
+function syncViewUi() {
+  document.querySelectorAll("#views button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === view));
+  topCv.classList.toggle("on", view === TOP);
+  $("hud").style.visibility = view === TOP ? "hidden" : "visible";
+  tip();
+}
+$("views").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(+b.dataset.v); });
+
+// ---------- input ----------
+const cv = renderer.domElement;
+let locked = false, clickAttack = false;
+cv.addEventListener("click", () => { if (started && view === FP) cv.requestPointerLock?.(); });
+document.addEventListener("pointerlockchange", () => { locked = document.pointerLockElement === cv; });
+addEventListener("mousemove", (e) => { if (locked && view === FP && tT >= 1) s.p.face += e.movementX * 0.0025; });
+addEventListener("mousedown", () => { if (locked) clickAttack = true; });
+
+function readInput(dt) {
+  const L = kb.held("ArrowLeft", "KeyA") ? 1 : 0, Rt = kb.held("ArrowRight", "KeyD") ? 1 : 0;
+  const U = kb.held("ArrowUp", "KeyW") ? 1 : 0, Dn = kb.held("ArrowDown", "KeyS") ? 1 : 0;
+  const attack = kb.hit("Space", "KeyJ", "KeyZ") || clickAttack;
+  if (view === TOP) return { mx: Rt - L, my: Dn - U, attack };
+  if (view === HD) {
+    // relative to the camera, so it still feels right when the camera swings
+    const ix = Rt - L, iy = Dn - U, c = Math.cos(camYaw), sn = Math.sin(camYaw);
+    return { mx: ix * c + iy * sn, my: -ix * sn + iy * c, attack };
+  }
+  // first person: arrows turn, A/D strafe
+  s.p.face += ((kb.held("ArrowRight") ? 1 : 0) - (kb.held("ArrowLeft") ? 1 : 0)) * 2.4 * dt;
+  const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face);
+  const fwd = U - Dn, str = (kb.held("KeyD", "KeyE") ? 1 : 0) - (kb.held("KeyA", "KeyQ") ? 1 : 0);
+  return { mx: (fx * fwd - fy * str) * 0.8, my: (fy * fwd + fx * str) * 0.8, attack, aim: { x: fx, y: fy } };
+}
+
+// ---------- effects ----------
+const puffGeo = new THREE.PlaneGeometry(0.08, 0.08);
+const puffMats = ["#39ff6a", "#1fae45", "#7a64a3", "#d8d8e0"].map((c) => new THREE.MeshBasicMaterial({ color: c, fog: false }));
+function burst(x, z, n, y = 0.6) {
+  top.burst(x, z, n, ["9", "a", "4", "8"]);
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(puffGeo, puffMats[i % puffMats.length]);
+    m.position.set(x, y, z); Wd.scene.add(m);
+    const a = Math.random() * 6.28;
+    parts.push({ m, v: v3(Math.cos(a) * 1.5, 1 + Math.random() * 2, Math.sin(a) * 1.5), life: 0.5 + Math.random() * 0.4 });
+  }
+}
+const toastEl = $("toast"); let toastT = 0;
+function toast(msg, secs = 2.5) { toastEl.textContent = msg; toastEl.hidden = false; toastT = secs; }
+const tipEl = $("tip");
+function tip() {
+  tipEl.textContent = view === TOP ? "" : view === HD ? `tilt-shift ${tiltOn ? "on" : "off"} (F) · pixelate ${pixelFor[HD] > 1 ? "on" : "off"} (P)` : `pixelate ${pixelFor[FP] > 1 ? "on" : "off"} (P)`;
+}
+
+// ---------- start / end ----------
+const ov = $("ov");
+let started = false, endT = 0;
+function showEnd(win) {
+  document.exitPointerLock?.();
+  ov.innerHTML = win
+    ? `<h1>You escaped</h1><p>The stairs lead down into the dark…${s.heartTaken ? "" : "<br>(There was something hidden in the first room. Try looking closer next time.)"}</p><p class="go">Press any key to play again</p>`
+    : `<h1>Fallen</h1><p>The hollows took you.</p><p class="go">Press any key to try again</p>`;
+  ov.hidden = false; started = false; endT = 0.6;
+}
+addEventListener("keydown", (e) => {
+  if (e.code === "Tab") e.preventDefault();
+  if (e.code === "KeyP" && view !== TOP) { pixelFor[view] = pixelFor[view] > 1 ? 1 : 3; post.setPixel(pixelFor[view]); tip(); return; }
+  if (e.code === "KeyF" && view === HD) { tiltOn = !tiltOn; tip(); return; }
+  if (started) {
+    if (e.code === "Digit1") setView(TOP);
+    if (e.code === "Digit2") setView(HD);
+    if (e.code === "Digit3") setView(FP);
+    if (e.code === "Tab" || e.code === "KeyV") setView((view + 1) % 3);
+    return;
+  }
+  if (endT > 0) return;
+  if (s.won || s.dead) start();
+  started = true; ov.hidden = true;
+  if (s.time === 0) setTimeout(() => toast("Something in this first room only shows up close. Press 3.", 4), 900);
+});
+syncViewUi();
+
+// ---------- loop ----------
+let last = performance.now(), T = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+  endT = Math.max(0, endT - dt);
+  if ((toastT -= dt) <= 0) toastEl.hidden = true;
+  if (view === HD && kb.hit("KeyQ")) camYawT -= Math.PI / 8;
+  if (view === HD && kb.hit("KeyE")) camYawT += Math.PI / 8;
+  camYaw += (camYawT - camYaw) * Math.min(1, dt * 4);
+
+  const switching = tT < 1;
+  if (switching) tT = Math.min(1, tT + dt / tLen);
+  if (started && !switching) {
+    update(s, dt, readInput(dt));
+    for (const e of s.events) {
+      if (e.type === "kill") burst(e.x, e.y, 18);
+      if (e.type === "hit") burst(e.x, e.y, 6);
+      if (e.type === "key") { burst(s.p.x, s.p.y, 14, 1); toast("You found the key. Now the iron door."); }
+      if (e.type === "door") toast("The door grinds open.");
+      if (e.type === "secret") { burst(e.x, e.y, 26, 1); toast("The cracked wall crumbles!"); }
+      if (e.type === "heart") { burst(s.p.x, s.p.y, 16, 1); toast("A heart container: +1 heart!"); }
+      if (e.type === "hurt") { $("hurt").style.opacity = 1; setTimeout(() => ($("hurt").style.opacity = 0), 180); }
+      if (e.type === "win" || e.type === "dead") showEnd(e.type === "win");
+    }
+  } else if (!started) s.time += dt;
+  clickAttack = false;
+  if (s.p.moving && view === FP) bobT += dt * 9;
+
+  // where the 3D camera should be: HD-2D, first person, or swooping between them
+  const k = ease(tT);
+  let target = view === FP ? FP : HD, f;
+  if (switching && from !== TOP && view !== TOP) {
+    const a = from === FP ? fpPose() : hdPose(), b = view === FP ? fpPose() : hdPose();
+    camPos.lerpVectors(a.pos, b.pos, k); camLook.lerpVectors(a.look, b.look, k);
+    camera.fov = a.fov + (b.fov - a.fov) * k;
+    f = view === FP ? k : 1 - k;
+    if (k > 0.5 && post.o.pixel !== pixelFor[view]) post.setPixel(pixelFor[view]);
+  } else {
+    const viewFor3d = view === TOP ? (from === FP && switching ? FP : HD) : view;
+    const pose = viewFor3d === FP ? fpPose() : hdPose();
+    if (viewFor3d === FP) { camPos.copy(pose.pos); camLook.copy(pose.look); }
+    else { camPos.lerp(pose.pos, switching ? 1 : Math.min(1, dt * 3.5)); camLook.lerp(pose.look, switching ? 1 : Math.min(1, dt * 5)); }
+    camera.fov = pose.fov; f = viewFor3d === FP ? 1 : 0;
+    target = viewFor3d;
+  }
+  if (f !== fpBlend) { fpBlend = f; Wd.blend(f); }
+  camera.updateProjectionMatrix();
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  post.o.tilt = tiltOn ? 1 - fpBlend : 0;
+  lantern.intensity = fpBlend * (1.0 + Math.sin(T * 5) * 0.05);
+  lantern.position.set(s.p.x - Math.cos(s.p.face) * 0.2, EYE - 0.2, s.p.y - Math.sin(s.p.face) * 0.2);
+
+  // the knight in HD-2D: the sprite's facing is relative to the camera
+  const camFwd = Math.atan2(-Math.cos(camYaw), -Math.sin(camYaw)), rel = -camFwd - Math.PI / 2;
+  const ca = Math.cos(rel), sa = Math.sin(rel), aim = s.p.aim;
+  knightFrame({ ...s.p, dir: dirOf(s.p.face + rel), aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } });
+  knightTex.needsUpdate = true;
+  player.set(knightTex.image, s.p.x, s.p.y, -0.45, camYaw);
+  player.mesh.material.map = knightTex;
+  player.mesh.visible = fpBlend < 0.8 && !(s.p.inv > 0 && Math.floor(s.p.inv * 20) % 2);
+  player.sh.visible = fpBlend < 0.8;
+
+  // hollows face the HD-2D camera, or you in first person
+  const faceYaw = (x, y) => fpBlend > 0.5 ? Math.atan2(s.p.x - x, s.p.y - y) : camYaw;
+  s.enemies.forEach((e, i) => {
+    const bb = enemies[i];
+    bb.hide(!e.alive);
+    if (!e.alive) return;
+    bb.set(sprite("hollow", Math.floor(e.t * 4), fpBlend < 0.5 && s.p.x < e.x), e.x, e.y, 0.13 + Math.sin(e.t * 3) * 0.08, faceYaw(e.x, e.y));
+    bb.flash(e.hurt > 0 && Math.floor(e.hurt * 30) % 2);
+  });
+  Wd.keyBB.mesh.rotation.y = faceYaw(s.m.key.x + 0.5, s.m.key.y + 0.5);
+  parts = parts.filter((q) => {
+    q.life -= dt; q.v.y -= 6 * dt; q.m.position.addScaledVector(q.v, dt); q.m.lookAt(camera.position);
+    if (q.life <= 0 || q.m.position.y < 0) { Wd.scene.remove(q.m); return false; }
+    return true;
+  });
+
+  // the sword in your hand (first person only)
+  const sk = s.p.swing > 0 ? 1 - s.p.swing / 0.28 : 0;
+  blade.style.opacity = view === FP && !switching ? 1 : 0;
+  $("cross").style.opacity = view === FP && !switching ? 0.5 : 0;
+  const swayX = Math.sin(bobT * 0.5) * 10, swayY = Math.abs(Math.cos(bobT * 0.5)) * 8;
+  blade.style.transform = `translate(${swayX - sk * 300}px, ${swayY - (s.p.swing > 0 ? Math.sin(sk * Math.PI) * 12 : 0)}px) rotate(${s.p.swing > 0 ? -70 + sk * 140 : 18}deg)`;
+
+  Wd.tick(T, dt);
+  drawHud(s);
+  // skip the 3D render while top-down is fully showing
+  if (!(view === TOP && !switching)) post.render(Wd.scene, camera, T);
+  if (view === TOP || (switching && from === TOP)) top.draw(s, dt);
+  kb.endFrame();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
