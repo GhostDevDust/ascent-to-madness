@@ -1,5 +1,7 @@
 // Top-down handheld view: a 160x144 screen, 16-pixel tiles, camera following the wizard, a status bar along the bottom.
 import { dragonBodyTop, dragonHeadTop, neckTop } from "./dragon-art.js";
+import { surfaces } from "./game.js";
+const HP = 5; // pixels of lift per tile of height
 import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile } from "./art.js";
 
 export const W = 160, H = 144;
@@ -8,7 +10,10 @@ const VIEW_H = 128, T = 16;
 export function createTopView(cv) {
   const g = cv.getContext("2d");
   g.imageSmoothingEnabled = false;
-  let parts = [], base = null, lastS = null, lastOpen = false, shake = 0, bolts = [];
+  let parts = [], base = null, lastS = null, lastOpen = -1, shake = 0, bolts = [];
+  const dark = document.createElement("canvas"); dark.width = W / 2; dark.height = VIEW_H / 2;
+  const dg = dark.getContext("2d");
+  const openCount = (s) => Object.values(s.secrets).filter((x) => x.open).length;
 
   // floors, walls, shelves and pillars, drawn once (and again when the cracked wall breaks)
   function buildBase(s) {
@@ -16,8 +21,14 @@ export function createTopView(cv) {
     base = document.createElement("canvas");
     base.width = m.w * T; base.height = m.h * T;
     const bg = base.getContext("2d");
-    const hidden = s.secretOpen ? "#T" : "#TSH"; // until it's found, the alcove looks like solid wall
-    const isWall = (x, y) => hidden.includes(m.cells[y]?.[x] ?? "#");
+    // cracked walls and the passages behind them look like solid wall until they're broken open
+    const isWall = (x, y) => {
+      const c = m.cells[y]?.[x] ?? "#";
+      if (c === "#" || c === "T") return true;
+      if (c === "S") return !s.secrets[`${x},${y}`].open;
+      if (c === "H") return !s.secrets[s.hidden[`${x},${y}`]]?.open;
+      return false;
+    };
     const rug = (x, y) => m.cells[y]?.[x] === "r";
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const c = m.cells[y][x], seed = x * 31 + y * 17;
@@ -28,10 +39,29 @@ export function createTopView(cv) {
       else if (c === "r") tile = rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) });
       else tile = floorTile(seed);
       bg.drawImage(tile, x * T, y * T);
-      if (c === "S" && s.secretOpen) { bg.fillStyle = PAL["6"]; for (const [rx, ry] of [[3, 4], [9, 6], [5, 11], [12, 12], [7, 8]]) bg.fillRect(x * T + rx, y * T + ry, 2, 2); }
+      if (c === "S" && s.secrets[`${x},${y}`].open) { bg.fillStyle = PAL["6"]; for (const [rx, ry] of [[3, 4], [9, 6], [5, 11], [12, 12], [7, 8]]) bg.fillRect(x * T + rx, y * T + ry, 2, 2); }
       if (!isWall(x, y) && isWall(x, y - 1)) { bg.fillStyle = "rgba(14,10,22,.45)"; bg.fillRect(x * T, y * T, T, 3); }
     }
-    lastS = s; lastOpen = s.secretOpen;
+    // raised blocks and stairs: a top lifted by its height, and a stone face below it
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      const st = s.struct[`${x},${y}`];
+      if (!st || st.kind === "bridge") continue;
+      const seed = x * 31 + y * 17;
+      if (st.kind === "block") {
+        const lift = Math.round(st.h * HP), south = s.struct[`${x},${y + 1}`];
+        bg.drawImage(floorTile(seed + 5), x * T, y * T - lift);
+        bg.fillStyle = "rgba(216,216,224,.12)"; bg.fillRect(x * T, y * T - lift, T, 1);
+        if (!south || (south.h ?? 0) < st.h) { bg.drawImage(wallFace(seed), 0, 0, 16, 16, x * T, y * T + T - lift, T, lift); bg.fillStyle = "rgba(14,10,22,.35)"; bg.fillRect(x * T, y * T + T - lift, T, lift); }
+      } else {
+        for (let i = 0; i < 4; i++) { // four steps, each lifted by its height
+          const y0 = y * T + T - (i + 1) * 4, hh = surfaces(s, x + 0.5, y + 1 - (i + 0.5) * 0.25)[0], lift = Math.round(hh * HP);
+          bg.fillStyle = PAL["6"]; bg.fillRect(x * T, y0 - lift, T, 4);
+          bg.fillStyle = PAL["7"]; bg.fillRect(x * T, y0 - lift, T, 1);
+          bg.fillStyle = PAL["5"]; bg.fillRect(x * T, y0 - lift + 4, T, lift > 0 ? Math.min(lift, 4) : 0);
+        }
+      }
+    }
+    lastS = s; lastOpen = openCount(s);
   }
 
   const px = (ch, x, y, w = 1, h = 1) => { g.fillStyle = PAL[ch]; g.fillRect(Math.round(x), Math.round(y), w, h); };
@@ -46,7 +76,7 @@ export function createTopView(cv) {
 
   function draw(s, dt) {
     const m = s.m, p = s.p;
-    if (!base || lastS !== s || lastOpen !== s.secretOpen) buildBase(s);
+    if (!base || lastS !== s || lastOpen !== openCount(s)) buildBase(s);
     const isWall = (x, y) => "#T".includes(m.cells[y]?.[x] ?? "#");
     shake = Math.max(0, shake - dt * 6);
     const sx = shake ? Math.round((Math.random() - 0.5) * shake * 4) : 0, sy = shake ? Math.round((Math.random() - 0.5) * shake * 4) : 0;
@@ -71,25 +101,38 @@ export function createTopView(cv) {
       else if (c === "G") g.drawImage(gateTile(s.doors[`${x},${y}`].t > 0.5), x * T, y * T);
       else if (c === "T" && !isWall(x, y + 1)) {
         px("5", x * T + 6, y * T + 9, 4, 3); px("7", x * T + 6, y * T + 9, 4, 1);
+        if (!s.lit.has(`${x},${y}`)) { px("1", x * T + 7, y * T + 7, 2, 2); continue; } // unlit: a cold sconce
         const f = Math.floor(s.time * 8 + x * 3) % 3;
         px("a", x * T + 6, y * T + 5 - (f === 1 ? 1 : 0), 4, 4);
         px("9", x * T + 7, y * T + 4 - f % 2, 2, 4);
         px("8", x * T + 7, y * T + 7, 2, 1);
       }
     }
+    // illusory bridges: from above, the top-down walkway lines up; the HD-2D one is just a faint outline
+    for (const [k, st] of Object.entries(s.struct)) {
+      if (st.kind !== "bridge") continue;
+      const [x, y] = k.split(",").map(Number), lift = Math.round(st.h * HP);
+      if (st.view === "top") {
+        g.drawImage(wallTop(x * 5 + y), x * T, y * T - lift);
+        px("7", x * T, y * T - lift, T, 1); px("1", x * T, y * T + T - lift, T, 2);
+        if (Math.floor(s.time * 2) % 2) px("9", x * T + 7, y * T + 7 - lift, 2, 2);
+      } else for (let i = 0; i < T; i += 3) { px("a", x * T + i, y * T - lift, 1, 1); px("a", x * T + i, y * T + T - 1 - lift, 1, 1); }
+    }
+
     // urns and chests
     for (const pr of Object.values(s.props)) {
       if (pr.x < x0 || pr.x > x1 || pr.y < y0 || pr.y > y1) continue;
       const name = pr.kind === "urn" ? (pr.broken ? "urn_broken" : "urn") : (pr.open ? "chest_open" : "chest");
-      g.drawImage(sprite(name), pr.x * T, pr.y * T);
+      g.drawImage(sprite(name), pr.x * T, pr.y * T - Math.round((pr.h || 0) * HP));
     }
     // items, bobbing
     const bob = Math.round(Math.sin(s.time * 3) * 1.5);
     for (const it of s.items) {
       if (it.taken) continue;
       const pop = it.pop ?? 1, lift = Math.round(Math.sin(pop * Math.PI) * 10);
-      const X = Math.round(it.x * T) - 8, Y = Math.round(it.y * T) - 10 + bob - lift;
-      shadow(it.x * T, it.y * T - 2, 8);
+      const hl = Math.round((it.h || 0) * HP);
+      const X = Math.round(it.x * T) - 8, Y = Math.round(it.y * T) - 10 + bob - lift - hl;
+      shadow(it.x * T, it.y * T - 2 - hl, 8);
       if (it.type === "staff") g.drawImage(staffItem(), X, Y);
       else g.drawImage(sprite(it.type), X, Y);
     }
@@ -114,7 +157,7 @@ export function createTopView(cv) {
     for (const e of s.enemies) {
       if (!e.alive) continue;
       actors.push({ y: e.y, draw() {
-        const X = Math.round(e.x * T), Y = Math.round(e.y * T);
+        const X = Math.round(e.x * T), Y = Math.round(e.y * T - (e.h || 0) * HP);
         if (e.type === "hollow") {
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           shadow(X, Y);
@@ -127,6 +170,9 @@ export function createTopView(cv) {
           const atk = e.state === "wind" || e.state === "strike";
           g.drawImage(sprite(atk ? "skeleton_atk" : "skeleton", Math.floor(e.t * 5), e.face < 0), X - 8, Y - 11);
           if (e.state === "wind" && Math.floor(e.st * 16) % 2) px("9", X - 2, Y - 9, 4, 1);
+        } else if (e.type === "gargoyle") {
+          if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
+          g.drawImage(sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0, e.face < 0), X - 8, Y - 12);
         } else if (e.type === "dragon") {
           const flash = e.hurt > 0 && Math.floor(e.hurt * 30) % 2;
           const rot = (cv, x, y, a, w = cv.width, h = cv.height) => { g.save(); g.translate(Math.round(x), Math.round(y)); g.rotate(a); g.drawImage(cv, -w / 2, -h / 2, w, h); g.restore(); };
@@ -147,8 +193,9 @@ export function createTopView(cv) {
     }
     actors.push({ y: p.y, draw() {
       if (p.inv > 0 && Math.floor(p.inv * 20) % 2) return;
-      const X = Math.round(p.x * T), Y = Math.round(p.y * T);
-      shadow(X, Y);
+      const X = Math.round(p.x * T), Y = Math.round(p.y * T - p.h * HP);
+      shadow(X, Math.round(p.y * T - (p.falling ? 0 : p.h) * HP));
+      if (p.torch) { const f = Math.floor(s.time * 12) % 3; px("a", X + 5, Y - 21 - (f === 1 ? 1 : 0), 3, 3); px("9", X + 6, Y - 22 - f % 2, 2, 3); px("8", X + 6, Y - 19, 1, 1); }
       const lift = p.lev > 0 ? Math.round(5 + Math.sin(s.time * 3)) : 0;
       if (lift && Math.random() < 0.5) parts.push({ x: X + (Math.random() - 0.5) * 8, y: Y + 4, vx: 0, vy: 10, life: 0.3, c: Math.random() < 0.5 ? "9" : "4" });
       g.drawImage(wizardFrame(p), X - 16, Y - 20 - lift);
@@ -157,7 +204,7 @@ export function createTopView(cv) {
 
     // fireballs and bones in flight
     for (const sh of s.shots) {
-      const X = Math.round(sh.x * T), Y = Math.round(sh.y * T) - 6;
+      const X = Math.round(sh.x * T), Y = Math.round(sh.y * T - (sh.h ?? 0.6) * HP) - 3;
       if (sh.kind === "flame") {
         const k = Math.round(6 + sh.t * 14);
         g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
@@ -165,7 +212,8 @@ export function createTopView(cv) {
         const k = sh.lv > 1 ? 12 : 8;
         g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
         if (Math.random() < 0.6) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 20, vy: -sh.vy * 2 + (Math.random() - 0.5) * 20, life: 0.25, c: Math.random() < 0.5 ? "a" : "9" });
-      } else g.drawImage(sprite("bone", Math.floor(sh.t * 10)), X - 4, Y - 4);
+      } else if (sh.kind === "spit") g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - 3, Y - 3, 6, 6);
+      else g.drawImage(sprite("bone", Math.floor(sh.t * 10)), X - 4, Y - 4);
     }
 
     // lightning: a jagged white-green line from the staff to each enemy it jumps to
@@ -183,7 +231,27 @@ export function createTopView(cv) {
 
     parts = parts.filter((q) => (q.life -= dt) > 0);
     for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.9; q.vy *= 0.9; px(q.c, q.x, q.y, q.life > 0.3 ? 2 : 1, q.life > 0.3 ? 2 : 1); }
+    // darkness: everything is dim except around lights (lit torches, you, your flame, fireballs, glowing things)
+    dg.globalCompositeOperation = "source-over"; dg.clearRect(0, 0, dark.width, dark.height);
+    dg.fillStyle = "rgba(8,5,14,.88)"; dg.fillRect(0, 0, dark.width, dark.height);
+    dg.globalCompositeOperation = "destination-out";
+    const light = (x, y, r, a = 1) => {
+      const sx = (x * T - camX) / 2, sy = (y * T - camY) / 2, rr = r * T / 2;
+      if (sx < -rr || sy < -rr || sx > dark.width + rr || sy > dark.height + rr) return;
+      const gr = dg.createRadialGradient(sx, sy, 0, sx, sy, rr);
+      gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.55, `rgba(0,0,0,${a * 0.75})`); gr.addColorStop(1, "rgba(0,0,0,0)");
+      dg.fillStyle = gr; dg.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
+    };
+    for (const t of m.torches) if (s.lit.has(`${t.x},${t.y}`)) light(t.x + 0.5, t.y + 1, 4.2);
+    light(p.x, p.y - p.h * HP / T, p.torch ? 5 : 1.9);
+    for (const sh of s.shots) if (sh.kind !== "bone") light(sh.x, sh.y - (sh.h ?? 0.6) * HP / T, sh.kind === "fire" ? 2.2 : 1.2, 0.8);
+    for (const it of s.items) if (!it.taken && it.type !== "potion") light(it.x, it.y, 1.3, 0.7);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const c = m.cells[y][x]; if (c === "~" && (x + y) % 2 === 0) light(x + 0.5, y + 0.5, 1.4, 0.35); if (c === "X") light(x + 0.5, y + 0.5, 2.2); }
+    if (bf?.alive && (bf.state === "breath" || bf.state === "rear")) light(bf.head.x, bf.head.y, 3);
+    for (const b of bolts) light(b.pts[b.pts.length - 1][0], b.pts[b.pts.length - 1][1], 4);
     g.restore();
+    g.imageSmoothingEnabled = false;
+    g.drawImage(dark, 0, 0, W, VIEW_H);
 
     // status bar: hearts, mana, potions, upgrades, key
     px("2", 0, VIEW_H, W, H - VIEW_H); px("3", 0, VIEW_H, W, 1);

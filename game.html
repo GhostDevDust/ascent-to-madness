@@ -63,7 +63,7 @@
   <table>
     <tr><td>Move</td><td>Arrows / WASD</td></tr>
     <tr><td>Staff strike</td><td>Space / J</td></tr>
-    <tr><td>Cast spell</td><td>K / X · change spell L or 4-7 (Fireball, Lightning, Heal, Levitate)</td></tr>
+    <tr><td>Cast spell</td><td>K / X · hold with Fireball for a torch flame · change spell L or 4-7</td></tr>
     <tr><td>Drink a potion</td><td>R</td></tr>
     <tr><td>Switch view</td><td>1 2 3 / Tab</td></tr>
     <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right fire)</td></tr>
@@ -77,10 +77,10 @@
 <div class="tip" id="tip"></div>
 <script type="module">
 import * as THREE from "three";
-import { PAL, sprite, staffItem, music, toggleMute } from "./shared/art.js";
+import { PAL, sprite, staffItem, music, toggleMute, sfx } from "./shared/art.js";
 import { wizardHD } from "./shared/hd-wizard.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
-import { newGame, update, keyboard, respawn, SPELLS, SPELL_ORDER } from "./shared/game.js";
+import { newGame, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
 
@@ -138,12 +138,14 @@ function focus() {
 }
 function hdPose() {
   const f = focus(), d = 11.5 * f.zoom;
-  return { pos: v3(f.x + Math.sin(camYaw) * d, 6.4 * f.zoom, f.y + Math.cos(camYaw) * d), look: v3(f.x, 0.7, f.y), fov: 30 };
+  const ph = s.p.h || 0;
+  return { pos: v3(f.x + Math.sin(camYaw) * d, 6.4 * f.zoom + ph, f.y + Math.cos(camYaw) * d), look: v3(f.x, 0.7 + ph, f.y), fov: 30 };
 }
 function fpPose() {
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face), bob = Math.sin(bobT) * 0.035;
   const cp = Math.cos(pitch), sp = Math.sin(pitch), lev = Math.min(1, s.p.lev * 2) * 0.35;
-  return { pos: v3(s.p.x, EYE + bob + lev, s.p.y), look: v3(s.p.x + fx * cp, EYE + bob + lev - 0.02 + sp, s.p.y + fy * cp), fov: 72 };
+  const ph = s.p.h || 0;
+  return { pos: v3(s.p.x, EYE + bob + lev + ph, s.p.y), look: v3(s.p.x + fx * cp, EYE + bob + lev + ph - 0.02 + sp, s.p.y + fy * cp), fov: 72 };
 }
 const camPos = v3(0, 0, 0), camLook = v3(0, 0, 0);
 let fpBlend = 0;
@@ -202,7 +204,9 @@ function padMenus() {
   if (padHit(PB.LB)) handleKey("PrevView");
   if (padHit(PB.VIEW)) handleKey("KeyP");
 }
-addEventListener("mousedown", (e) => { if (!locked) return; if (e.button === 2) mouseFire = true; else mouseMelee = true; });
+let mouseFireHeld = false;
+addEventListener("mousedown", (e) => { if (!locked) return; if (e.button === 2) { mouseFire = true; mouseFireHeld = true; } else mouseMelee = true; });
+addEventListener("mouseup", (e) => { if (e.button === 2) mouseFireHeld = false; });
 
 function readInput(dt) {
   const [lx, ly, rx, ry] = pad.axes;
@@ -212,6 +216,8 @@ function readInput(dt) {
   const base = {
     melee: kb.hit("Space", "KeyJ", "KeyZ") || mouseMelee || padHit(PB.A),
     cast: kb.hit("KeyK", "KeyX", "KeyC") || mouseFire || padHit(PB.X) || padHit(PB.RT),
+    castDown: kb.held("KeyK", "KeyX", "KeyC") || mouseFireHeld || padHeld(PB.X) || padHeld(PB.RT),
+    view, camYaw: view === HD ? camYaw : 0,
     nextSpell: kb.hit("KeyL") || wheelSpell || padHit(PB.RB),
     pickSpell: kb.hit("Digit4") ? "fire" : kb.hit("Digit5") ? "lightning" : kb.hit("Digit6") ? "heal" : kb.hit("Digit7") ? "levitate" : null,
     drink: kb.hit("KeyR") || padHit(PB.B),
@@ -229,7 +235,7 @@ function readInput(dt) {
   lookUpDown(((kb.held("PageUp") ? 1 : 0) - (kb.held("PageDown") ? 1 : 0) - ry) * 1.8 * dt);
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face);
   const fwd = U - Dn - ly - dy, str = (kb.held("KeyD", "KeyE") ? 1 : 0) - (kb.held("KeyA", "KeyQ") ? 1 : 0) + lx + dx;
-  return { ...base, mx: (fx * fwd - fy * str) * 0.8, my: (fy * fwd + fx * str) * 0.8, aim: { x: fx, y: fy } };
+  return { ...base, mx: (fx * fwd - fy * str) * 0.8, my: (fy * fwd + fx * str) * 0.8, aim: { x: fx, y: fy }, pitch };
 }
 
 // ---------- messages ----------
@@ -293,8 +299,11 @@ hand.width = FP_W; hand.height = FP_H;
 function drawHand(t) {
   const p = s.p, glow = p.cast > 0 ? 1 : 0;
   hg.clearRect(0, 0, FP_W, FP_H);
-  hg.drawImage(fpStaff(p.staffLv, glow), 0, 0);
-  const g = p.cast > 0 ? 0.9 : p.staffLv > 1 ? 0.35 + 0.15 * Math.sin(t * 3) : 0;
+  hg.drawImage(fpStaff(p.staffLv, glow || p.torch ? 1 : 0), 0, 0);
+  if (p.torch) { // a green flame dancing in the roots
+    for (let i = 0; i < 14; i++) { const a = t * 9 + i * 1.7, r = 3 + (i % 4) * 2; hg.fillStyle = PAL[i % 3 ? "9" : "8"]; hg.fillRect(Math.round(30 + Math.sin(a) * r * 0.6), Math.round(14 - (i * 1.3 + (t * 30 + i * 5) % 9)), 2, 2); }
+  }
+  const g = p.torch ? 1 : p.cast > 0 ? 0.9 : p.staffLv > 1 ? 0.35 + 0.15 * Math.sin(t * 3) : 0;
   hand.style.filter = g > 0 ? `drop-shadow(0 0 ${6 + g * 18}px rgba(57,255,106,${0.2 + g * 0.4}))` : "drop-shadow(0 0 4px rgba(0,0,0,.6))";
 }
 
@@ -314,7 +323,7 @@ function onEvents() {
       case "burn": Wd.burst(e.x, e.y, 20, ["9", "a", "b", "8"], 0.4, 1.2); top.burst(e.x, e.y, 18, ["9", "a", "b"]); break;
       case "boom": boomFx(e.x, e.y, e.big); break;
       case "bolt": {
-        const D = s.bossRef, hh = (pt, i) => i === 0 ? (fpBlend > 0.5 ? EYE - 0.15 : 1.25) : (D && D.alive && Math.hypot(pt[0] - D.head.x, pt[1] - D.head.y) < 0.1 ? D.headH : 0.7);
+        const D = s.bossRef, hh = (pt, i) => i === 0 ? (fpBlend > 0.5 ? EYE - 0.15 + (s.p.h || 0) : 1.25 + (s.p.h || 0)) : pt[2] != null ? pt[2] : (D && D.alive && Math.hypot(pt[0] - D.head.x, pt[1] - D.head.y) < 0.4 ? D.headH : 0.7);
         Wd.bolt(e.pts.map((pt, i) => [pt[0], pt[1], hh(pt, i)])); top.bolt(e.pts);
         shake = Math.max(shake, 0.3); top.kick(0.5); rumble(0.3, 0.6, 120);
         if (!e.hits) hint("bolt-miss", "Lightning finds the nearest enemy in front of you.", 3);
@@ -326,6 +335,12 @@ function onEvents() {
       case "fall": toast("You drop into the slime and scramble back out!", 2.2); break;
       case "learn": banner("Scroll of " + SPELLS[e.spell].name, { lightning: "Cast with K: it leaps between enemies and stuns them", levitate: "Cast with K: float over slime for a few seconds" }[e.spell] || ""); setTimeout(() => toast("Change spells with L, mouse wheel, RB, or keys 4-7.", 4), 2600); break;
       case "spell": spellKey = ""; break;
+      case "torch": Wd.burst(e.x, e.y, 14, ["9", "a", "8"], 1.6, 0.8, 0.06); top.burst(e.x, e.y, 10, ["9", "a"]); hint("torchlit", "The torch catches. Light them all to see the room.", 3); break;
+      case "torchon": hint("torchon", "You hold up a flame. It lights your way, and any torch you touch. (It slowly uses mana.)", 4); break;
+      case "illusion": toast("The walkway was never there…", 2); rumble(0.3, 0.2, 150); break;
+      case "land": if (e.fall > 1.0) { shake = Math.max(shake, 0.3); top.kick(0.5); rumble(0.5, 0.3, 140); Wd.burst(s.p.x, s.p.y, 8, ["6", "7"], (s.p.h || 0) + 0.1, 0.6); } break;
+      case "spit": hint("spit", "Something up high is spitting fire! Look up in first person (3) to hit it.", 4); break;
+      case "heartup": banner("Heart Container", "Your heart grows: one more heart"); break;
       case "coil": hint("bite", "It's coiling to bite! Get off the ring.", 3); break;
       case "rear": hint("breath", "It rears back… fire! Run across the stream, not away from it.", 3.5); break;
       case "bite": shake = Math.max(shake, 0.35); top.kick(0.6); rumble(0.4, 0.4, 120); Wd.burst(e.x, e.y, 10, ["6", "7", "4"], 0.3, 1); break;
@@ -335,8 +350,12 @@ function onEvents() {
       case "urn": Wd.burst(e.x, e.y, 12, ["6", "7", "3", "4"], 0.4); top.burst(e.x, e.y, 10, ["6", "7", "4"]); break;
       case "chest": Wd.burst(e.x, e.y, 20, ["9", "8", "a"], 0.6, 1.2); top.burst(e.x, e.y, 16, ["9", "8"]); break;
       case "hurt": rumble(0.7, 0.5, 220); post.o.hurt = 1; shake = Math.max(shake, 0.25); top.kick(0.5); break;
-      case "secret": Wd.burst(e.x, e.y, 30, ["6", "7", "5", "9"], 0.9, 1.2); top.burst(e.x, e.y, 24, ["6", "7", "9"]); toast("The cracked wall crumbles! A hidden alcove…"); shake = Math.max(shake, 0.3); break;
-      case "room": banner(e.name, s.seenRooms.size === 1 ? "Level 1" : ""); if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800); break;
+      case "secret": Wd.burst(e.x, e.y, 30, ["6", "7", "5", "9"], 0.9, 1.2); top.burst(e.x, e.y, 24, ["6", "7", "9"]); toast("The cracked wall crumbles! Something lies behind it…"); shake = Math.max(shake, 0.3);
+        if (e.n === 1) setTimeout(() => toast("Cracked walls carry a rune you only see up close. Is there another?", 4), 3000);
+        break;
+      case "room": banner(e.name, s.seenRooms.size === 1 ? "Level 1" : ""); if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800);
+        else if (e.dark) setTimeout(() => hint("dark", "It's dark in here. Throw a fireball at a torch to light it, or hold K to raise a flame.", 4.5), 1800);
+        break;
       case "boss": banner("Vorthrax", "The Gloom Wyrm wakes", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
       case "bossdown": banner("The Wyrm Falls", "The portcullis rises", true); shake = 0.9; rumble(1, 1, 600); setTimeout(() => toast("Something glints where it fell: a key."), 2200); break;
       case "potion": hint("potion", "Potion stored. Press R to drink it (+2 hearts).", 3.5) || toast("Potion stored."); break;
@@ -374,8 +393,8 @@ function showEnd(win) {
     if (newBest) try { localStorage.setItem("dc-best-1", secs); } catch {}
     const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
     ov.innerHTML = `<h1>You escaped</h1><p class="sub">Level 1 complete</p><p>The stairs spiral down into the deeper dark…</p>
-      <table>${statRow("Time", fmt(secs) + (newBest ? (best ? "  new best!" : "") : `  (best ${fmt(best)})`))}${statRow("Enemies destroyed", st.kills)}${statRow("Secrets found", `${st.secrets} / 1`)}${statRow("Upgrades", `${st.upgrades} / 2`)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
-      ${st.secrets ? "" : "<p>(Something in the library is hiding. Look closely next time.)</p>"}
+      <table>${statRow("Time", fmt(secs) + (newBest ? (best ? "  new best!" : "") : `  (best ${fmt(best)})`))}${statRow("Enemies destroyed", st.kills)}${statRow("Secrets found", `${st.secrets} / ${Object.keys(s.secrets).length}`)}${statRow("Treasures", `${st.upgrades} / 5`)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
+      ${st.secrets < Object.keys(s.secrets).length ? "<p>(Some walls hide more than stone. Look closely next time.)</p>" : ""}
       <p class="go">Press any key to play again</p>`;
     mode = "won";
   } else {
@@ -386,7 +405,7 @@ function showEnd(win) {
 }
 function showPause() {
   paused = true; document.exitPointerLock?.();
-  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Cast spell", "K / X")}${statRow("Change spell", "L · mouse wheel · 4 Fire 5 Lightning 6 Heal 7 Levitate")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look")}${statRow("Xbox controller", "A staff · X / RT cast · RB next spell · B potion · Y / LB view · sticks move &amp; look · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc / Menu to carry on</p>`;
+  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Cast spell", "K / X (hold with Fireball: a torch flame)")}${statRow("Change spell", "L · mouse wheel · 4 Fire 5 Lightning 6 Heal 7 Levitate")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look")}${statRow("Xbox controller", "A staff · X / RT cast · RB next spell · B potion · Y / LB view · sticks move &amp; look · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc / Menu to carry on</p>`;
   ov.hidden = false;
 }
 addEventListener("keydown", (e) => handleKey(e.code));
@@ -484,6 +503,13 @@ function loop(now) {
     hand.style.transform = `translate(${tx}px, ${ty}px) rotate(${rot}deg)`;
   }
 
+  // the HD-2D stair lines up: a chime and a word, once each time it snaps together
+  if (started) for (const b of Wd.bridges) {
+    const on = bridgeActive({ view, camYaw }, b.st);
+    if (on && !b.wasOn && b.st.view === "hd") { sfx("power"); hint("aligned", "From here, the stairs meet. Walk across before you change your view!", 3.5); }
+    if (on && !b.wasOn && b.st.view === "top" && Math.hypot(s.p.x - b.x, s.p.y - b.y) < 6) hint("topalign", "From above, the walkway lines up.", 3);
+    b.wasOn = on;
+  }
   Wd.tick(T, dt, camera, wizTex, camYaw);
   drawHud(); drawSpells();
   if (!(view === TOP && !switching)) post.render(Wd.scene, camera, T);

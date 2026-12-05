@@ -31,6 +31,13 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 
 You start with Fireball and Heal. The Scroll of Levitate is in the Hall of Pillars (a potion floats out in its slime pit) and the Scroll of Lightning is in the Silent Library.
 
+## Tricks with the views
+
+- **Darkness:** most rooms start dark. Hit a wall torch with a fireball to light it, or **hold the cast button with Fireball selected** to raise a flame on your staff (a torch that lights the way and any torch it touches; it slowly uses mana). A tap still throws a fireball.
+- **Heights:** ledges, stairs and a balcony. You can step down off an edge (a big fall hurts) but only climb by stairs.
+- **The Folded Stair** (behind a second cracked wall in the Crypt Gate, south side): bridge 1 only exists in **HD-2D with the camera turned two steps left (Q Q)**; bridge 2 only exists **from above (top-down)**. Switch views while standing on one and you drop through. A heart container waits on the balcony.
+- **Gargoyles** perch up high. Shots in top-down and HD-2D fly under them; in **first person, look up** (mouse / PgUp / right stick) and your fireballs and lightning follow your aim.
+
 ## Level 1: The Lower Halls
 
 Crypt Gate (start) → Hall of Pillars (hollows) → Silent Library (a cracked wall that only shows its rune in first person; break it for the **Ember Tome**) → Ossuary (skeletons; a chest with the **Runed Staff**) → Chapel of Bones (**Vorthrax the Gloom Wyrm**, a dragon; the portcullis drops behind you) → its key opens the iron door → Stair Vault (exit).

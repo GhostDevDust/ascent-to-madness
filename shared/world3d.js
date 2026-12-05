@@ -1,6 +1,7 @@
 // The castle in 3D for the HD-2D and first-person views: map x -> X, map y -> Z, floor at Y = 0, 1 tile = 1 unit.
 // Pixel-art sprites stand in the world as lit billboards; a small post pipeline adds tilt-shift, bloom and a vignette.
 import * as THREE from "three";
+import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile } from "./art.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
@@ -12,7 +13,7 @@ export function spriteTex(canvas) {
 }
 
 // view blend: 0 = HD-2D (low near walls, bright, light fog), 1 = first person (full walls, darker, thick fog)
-const HD = { ambient: 2.2, fog: 0.022, mote: 0.05 }, FP = { ambient: 0.85, fog: 0.085, mote: 0.012 };
+const HD = { ambient: 1.0, fog: 0.022, mote: 0.05 }, FP = { ambient: 0.32, fog: 0.085, mote: 0.012 };
 const TORCH_LIGHTS = 10, SHOT_LIGHTS = 4, ITEM_LIGHTS = 3;
 
 export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } = {}) {
@@ -55,15 +56,16 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const shelfMats = [0, 1, 2].map((i) => { const side = new THREE.MeshLambertMaterial({ map: rep(shelfTile(i * 41)) }); return [side, side, topMat, topMat, side, side]; });
   // walls and shelves are drawn as instanced batches (one draw per material) to keep the frame cheap
   const wallSlots = [[], [], [], []], shelfSlots = [[], [], []];
-  let secretWall = null;
+  const secretWalls = [];
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const c = cell(x, y);
     if (c === "b") { shelfSlots[(x + y) % 3].push({ x, y }); continue; }
     if (!isWall(x, y)) continue;
     if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => open(x + dx, y + dy) || cell(x + dx, y + dy) === "b")) continue;
-    if (c === "S") { secretWall = new THREE.Mesh(wallGeo, wallMats[0]); secretWall.position.set(x + 0.5, wallH / 2, y + 0.5); scene.add(secretWall); continue; }
+    if (c === "S") { const w = new THREE.Mesh(wallGeo, wallMats[(x * 7 + y * 3) % 4]); w.position.set(x + 0.5, wallH / 2, y + 0.5); scene.add(w); secretWalls.push({ w, sec: s.secrets[`${x},${y}`], low: open(x, y - 1) }); continue; }
     // cutaway: in HD-2D, walls with an open cell to the north sink into the floor so the camera can see into the room
-    wallSlots[(x * 7 + y * 3) % 4].push({ x, y, low: c !== "T" && open(x, y - 1) });
+    const behind = Math.max(0, ...[[0, 1], [1, 0], [-1, 0]].map(([dx, dy]) => { const st = structAt(s, x + dx + 0.5, y + dy + 0.5); return st ? st.h || st.to || 0 : 0; }));
+    wallSlots[(x * 7 + y * 3) % 4].push({ x, y, low: c !== "T" && open(x, y - 1) && !behind, minTop: behind ? behind + 0.8 : 0 });
   }
   const M4 = new THREE.Matrix4();
   const batch = (geo, mat, slots, yOf) => {
@@ -80,7 +82,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const lowWalls = { set(f) {
     for (const { slots, im } of wallBatches) {
       if (!im) continue;
-      slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(sl.low ? cutLow : HD_WALL, f), sl.y + 0.5)));
+      slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(Math.max(sl.low ? cutLow : HD_WALL, sl.minTop), f), sl.y + 0.5)));
       im.instanceMatrix.needsUpdate = true;
     }
     if (pillarIm) { pillarSpots.forEach((sl, i) => pillarIm.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(HD_WALL, f), sl.y + 0.5))); pillarIm.instanceMatrix.needsUpdate = true; }
@@ -130,15 +132,66 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         sconceSpots.push({ x: x + dx * 0.56, y: y + dy * 0.56 });
         const fl = new THREE.Sprite(flameMats[0]); fl.scale.set(0.42, 0.42, 1);
         fl.position.set(x + 0.5 + dx * 0.58, TORCH_Y + 0.22, y + 0.5 + dy * 0.58); scene.add(fl);
-        flames.push({ fl, ph: Math.random() * 10 });
+        flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}` });
       }
-      if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10 }); }
+      if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10, key: `${x},${y}` }); }
     }
   }
   pillarIm = batch(pillarGeo, pillarMat, pillarSpots, () => wallH / 2);
   capIm = batch(capGeo, capMat, capSpots, (sl) => sl.yy);
   batch(new THREE.BoxGeometry(0.16, 0.12, 0.16), capMat, sconceSpots, () => TORCH_Y);
 
+  // ---- raised structures: ledges and the balcony (stone blocks), stepped stairs, and illusory bridges
+  const topTex = nearest(new THREE.CanvasTexture(floorTile(77)));
+  const blockTopMat = new THREE.MeshLambertMaterial({ map: topTex });
+  const blockGeos = new Map();
+  const blockGeo = (h) => { if (!blockGeos.has(h)) blockGeos.set(h, boxGeo(h)); return blockGeos.get(h); };
+  const bridges = [];
+  const ghostMat = new THREE.MeshBasicMaterial({ color: 0x39ff6a, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, wireframe: true });
+  const deckMat = new THREE.MeshLambertMaterial({ map: rep(wallFace(311)) });
+  for (const [k, st] of Object.entries(s.struct)) {
+    const [x, y] = k.split(",").map(Number);
+    if (st.kind === "block") {
+      const side = new THREE.MeshLambertMaterial({ map: faceTexes[(x + y) % 4] });
+      const b = new THREE.Mesh(blockGeo(st.h), [side, side, blockTopMat, blockTopMat, side, side]);
+      b.position.set(x + 0.5, st.h / 2, y + 0.5); scene.add(b);
+    } else if (st.kind === "stair") {
+      // four steps per cell, rising toward the stair's high end (north)
+      for (let i = 0; i < 4; i++) {
+        const y0 = y + 1 - i * 0.25, top = surfaces(s, x + 0.5, y0 - 0.125)[0];
+        const step = new THREE.Mesh(new THREE.BoxGeometry(1, top, 0.25), new THREE.MeshLambertMaterial({ map: faceTexes[1] }));
+        step.position.set(x + 0.5, top / 2, y0 - 0.125); scene.add(step);
+        const tread = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 0.27), capMat); tread.position.set(x + 0.5, top, y0 - 0.125); scene.add(tread);
+      }
+    } else if (st.kind === "bridge") {
+      // the real deck (pieces slide together when the illusion lines up) and a faint shimmer where it would be
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1, 0.22, 1), deckMat);
+      const ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 0.22, 1), ghostMat);
+      deck.position.set(x + 0.5, st.h - 0.11, y + 0.5); ghost.position.copy(deck.position);
+      scene.add(deck, ghost);
+      bridges.push({ st, deck, ghost, x, y, seed: (x * 13 + y * 7) % 5, a: 0 });
+    }
+  }
+  // gargoyle perches get a stone cap
+  const angDiff = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+  function tickBridges(dt, camYaw) {
+    for (const b of bridges) {
+      // how lined-up the illusion is right now (HD-2D bridges also care about the camera angle)
+      let want = 0;
+      if (b.st.view === "hd") want = (1 - view) * Math.max(0, 1 - angDiff(camYaw, b.st.yaw) / 0.6);
+      b.a += (want - b.a) * Math.min(1, dt * 8);
+      const k = b.a, off = 1 - k;
+      b.deck.visible = k > 0.02;
+      b.deck.position.set(b.x + 0.5 + Math.sin(b.seed * 2.1) * off * 1.6, b.st.h - 0.11 - off * (1.2 + b.seed * 0.3), b.y + 0.5 + Math.cos(b.seed * 1.7) * off * 1.2);
+      b.deck.rotation.set(off * (b.seed - 2) * 0.4, off * b.seed * 0.5, off * 0.3);
+      b.deck.scale.setScalar(0.4 + 0.6 * k);
+      b.ghost.visible = k < 0.9;
+      b.ghost.material.opacity = 0.08 + 0.06 * Math.sin(performance.now() / 300);
+    }
+  }
+
+  const selfLight = new THREE.PointLight(0xc8ffd8, 1, 3.2, 1.3); scene.add(selfLight);
+  const staffFlame = new THREE.Sprite(flameMats[0]); staffFlame.scale.set(0.36, 0.36, 1); staffFlame.visible = false; scene.add(staffFlame);
   // a fixed pool of torch lights, moved to the torches nearest the camera each frame (keeps the shader cheap)
   const torchLights = Array.from({ length: TORCH_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 7, 1.2); scene.add(L); return L; });
   const shotLights = Array.from({ length: SHOT_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 4, 1.4); scene.add(L); return L; });
@@ -170,14 +223,17 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   exitPlane.rotation.x = -Math.PI / 2; exitPlane.position.set(ex.x + 0.5, 0.013, ex.y + 0.5); scene.add(exitPlane);
   const exitLight = new THREE.PointLight(0x39ff6a, 3, 4, 1.5); exitLight.position.set(ex.x + 0.5, 0.6, ex.y + 0.5); scene.add(exitLight);
 
-  // ---- the rune on the cracked wall: only drawn in first person
-  const sc = m.secret;
+  // ---- a rune on each cracked wall: only drawn in first person
   const runeC = document.createElement("canvas"); runeC.width = runeC.height = 16;
   { const g = runeC.getContext("2d"); g.fillStyle = PAL["9"]; for (const [x, y, w, h] of [[7, 2, 2, 12], [4, 4, 8, 2], [3, 9, 2, 4], [11, 9, 2, 4], [5, 12, 6, 1], [2, 1, 1, 3], [13, 1, 1, 3]]) g.fillRect(x, y, w, h); }
-  const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), new THREE.MeshBasicMaterial({ map: spriteTex(runeC), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  if (sc) {
-    const f = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => cell(sc.x + dx, sc.y + dy) === ".");
-    if (f) { rune.position.set(sc.x + 0.5 + f[0] * 0.505, 1.0, sc.y + 0.5 + f[1] * 0.505); rune.rotation.y = Math.atan2(f[0], f[1]); scene.add(rune); }
+  const runeMat = new THREE.MeshBasicMaterial({ map: spriteTex(runeC), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const runes = [];
+  for (const sec of Object.values(s.secrets)) {
+    const f = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => "r.".includes(cell(sec.x + dx, sec.y + dy) ?? "#"));
+    if (!f) continue;
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), runeMat);
+    r.position.set(sec.x + 0.5 + f[0] * 0.505, 1.0, sec.y + 0.5 + f[1] * 0.505); r.rotation.y = Math.atan2(f[0], f[1]); scene.add(r);
+    runes.push({ r, sec });
   }
 
   // ---- drifting motes
@@ -297,6 +353,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     return f;
   }
   let cameraRef = null;
+  const perchSink = () => 0;
 
   // glowing fireball sprites
   const fireSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("fire", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -362,12 +419,13 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const cx = camera.position.x, cz = camera.position.z;
     const faceCam = (x, z) => (view > 0.5 ? Math.atan2(cx - x, cz - z) : camYaw);
     const fp = view > 0.5;
-    for (const f of flames) f.fl.material = flameMats[Math.floor(t * 9 + f.ph) % 3];
-    // torches nearest the point the camera is looking at get the real lights
+    for (const f of flames) { f.fl.visible = s.lit.has(f.key); f.fl.material = flameMats[Math.floor(t * 9 + f.ph) % 3]; }
+    // the lit torches nearest the point the camera is looking at get the real lights (unlit ones stay dark)
     const fx = fp ? cx : s.p.x, fz = fp ? cz : s.p.y;
-    torchSpots.sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
+    const litSpots = torchSpots.filter((ts) => s.lit.has(ts.key));
+    litSpots.sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
     torchLights.forEach((L, i) => {
-      const ts = torchSpots[i];
+      const ts = litSpots[i];
       if (!ts) { L.intensity = 0; return; }
       L.position.set(ts.x, ts.y, ts.z);
       L.intensity = torchLight * (0.85 + 0.15 * Math.sin(t * 11 + ts.ph) * Math.sin(t * 7.3 + ts.ph * 2));
@@ -382,20 +440,32 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       if (d.kind === "D") { d._drop = d.open ? Math.min(wallH - 0.02, (d._drop || 0) + dt * 2.5) : 0; mesh.position.y = wallH / 2 + doorSink - d._drop; }
       else mesh.position.y = wallH / 2 + doorSink + d.t * (wallH - 0.15);
     }
-    if (secretWall) { secretWall._drop = s.secretOpen ? Math.min(wallH, (secretWall._drop || 0) + dt * 3) : 0; secretWall.position.y = wallH / 2 + doorSink - secretWall._drop; }
-    rune.visible = !s.secretOpen;
-    rune.material.opacity = view >= 1 ? 0.55 + 0.3 * Math.sin(t * 2.5) : 0;
+    for (const sw of secretWalls) {
+      sw.drop = sw.sec.open ? Math.min(wallH, (sw.drop || 0) + dt * 3) : 0;
+      sw.w.position.y = wallH / 2 + (sw.low ? -(wallH - cutLow) * (1 - view) : doorSink) - sw.drop;
+    }
+    for (const rn of runes) rn.r.visible = !rn.sec.open;
+    runeMat.opacity = view >= 1 ? 0.55 + 0.3 * Math.sin(t * 2.5) : 0;
     const mp = motes.geometry.attributes.position;
     for (let i = 0; i < N; i++) { let y = mp.getY(i) + dt * 0.08; if (y > Math.min(wallH, 2.6)) y = 0; mp.setY(i, y); mp.setX(i, mp.getX(i) + Math.sin(t * 0.5 + i) * dt * 0.05); }
     mp.needsUpdate = true;
 
+    tickBridges(dt, camYaw);
+    // your own light: a faint glow around you, and a bright flame when you hold one up on the staff
+    const p = s.p;
+    selfLight.position.set(p.x, p.h + 1.2, p.y);
+    selfLight.intensity = (p.torch ? 13 + Math.sin(t * 17) * 1.2 : 1.3) * (fp && !p.torch ? 0.6 : 1);
+    selfLight.distance = p.torch ? 9 : 3.4;
+    staffFlame.visible = p.torch && !fp;
+    if (staffFlame.visible) { staffFlame.material = flameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(p.x + Math.cos(camYaw) * 0.45, p.h + 1.55, p.y - Math.sin(camYaw) * 0.45); }
+
     // the wizard (hidden in first person)
-    const p = s.p, me = bbFor(p, 1.65);
+    const me = bbFor(p, 1.65);
     if (!me.mesh.material.userData.lit) { me.mesh.material.userData.lit = true; me.mesh.material.emissiveIntensity = 1; }
     me.mesh.material.emissiveMap = wizardTex; me.mesh.material.emissive.setHex(p.inv > 0 ? 0x666666 : 0x4a4a4a);
     const levK = Math.min(1, p.lev * 2);
-    me.set(wizardTex, p.x, p.y, -0.08 + levK * (0.38 + Math.sin(t * 3) * 0.05), camYaw);
-    me.sh.position.y = 0.015;
+    me.set(wizardTex, p.x, p.y, p.h - 0.08 + levK * (0.38 + Math.sin(t * 3) * 0.05), camYaw);
+    me.sh.position.y = (p.falling ? (topAt(s, p.x, p.y) || 0) : p.h) + 0.015;
     if (p.lev > 0 && Math.random() < 0.4) burst(p.x + (Math.random() - 0.5) * 0.4, p.y + (Math.random() - 0.5) * 0.4, 1, ["9", "4"], 0.15, 0.25, 0.05);
     me.hide(view > 0.8 || (p.inv > 0 && Math.floor(p.inv * 20) % 2));
     me.sh.scale.set(0.75, 0.8, 1);
@@ -421,7 +491,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         else if (e.state === "wind" || e.state === "strike") name = "skeleton_atk";
         lift = name === "bones" ? -0.1 : 0;
       }
-      b.set(sprite(name, frame, flip), e.x, e.y, lift, faceCam(e.x, e.y));
+      if (e.type === "gargoyle") { name = e.state === "wind" ? "gargoyle_atk" : "gargoyle"; frame = 0; lift = -0.05; }
+      b.set(sprite(name, frame, flip), e.x, e.y, lift + (e.h || 0) + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
+      b.sh.position.y = (e.h || 0) + (e.type === "gargoyle" ? perchSink() : 0) + 0.016;
       const ring = ringFor(e);
       ring.visible = e.state === "wind";
       if (ring.visible) {
@@ -437,7 +509,8 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     for (const pr of Object.values(s.props)) {
       const b = bbFor(pr, 1);
       const name = pr.kind === "urn" ? (pr.broken ? "urn_broken" : "urn") : (pr.open ? "chest_open" : "chest");
-      b.set(sprite(name), pr.x + 0.5, pr.y + 0.5, -0.1, faceCam(pr.x + 0.5, pr.y + 0.5));
+      b.set(sprite(name), pr.x + 0.5, pr.y + 0.5, (pr.h || 0) - 0.1, faceCam(pr.x + 0.5, pr.y + 0.5));
+      b.sh.position.y = (pr.h || 0) + 0.016;
     }
 
     // items, with a little light under the important ones
@@ -448,8 +521,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       b.hide(false);
       const pop = it.pop ?? 1;
       const lift = 0.15 + Math.sin(t * 3 + it.x) * 0.06 + Math.sin(pop * Math.PI) * 0.6;
-      b.set(it.type === "staff" ? staffItem() : sprite(it.type), it.x, it.y, lift, faceCam(it.x, it.y));
-      if (it.type !== "potion" && il < ITEM_LIGHTS) { const L = itemLights[il++]; L.position.set(it.x, 0.7, it.y); L.intensity = 1.5; }
+      b.set(it.type === "staff" ? staffItem() : sprite(it.type), it.x, it.y, lift + (it.h || 0), faceCam(it.x, it.y));
+      b.sh.position.y = (it.h || 0) + 0.016;
+      if (it.type !== "potion" && il < ITEM_LIGHTS) { const L = itemLights[il++]; L.position.set(it.x, (it.h || 0) + 0.7, it.y); L.intensity = 1.5; }
     }
     for (; il < ITEM_LIGHTS; il++) itemLights[il].intensity = 0;
 
@@ -458,17 +532,17 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     let sl = 0;
     for (const sh of s.shots) {
       live.add(sh);
-      if (sh.kind === "fire" || sh.kind === "flame") {
+      if (sh.kind === "fire" || sh.kind === "flame" || sh.kind === "spit") {
         let spr = fireSprites.get(sh);
         if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
         spr.material = fireSpriteMats[Math.floor(sh.t * 14) % 2];
-        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
-        const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : fp ? 0.55 : 0.62;
+        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
+        const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : sh.h;
         spr.position.set(sh.x, fy, sh.y);
         const near = Math.hypot(sh.x - cx, sh.y - cz);
         spr.visible = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
-        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, 0.7, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; }
-        if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["a", "9"], fp ? 0.55 : 0.62, 0.25, 0.05);
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; }
+        if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["a", "9"], fy, 0.25, 0.05);
       } else {
         const b = bbFor(sh, 0.5, false);
         b.set(sprite("bone", Math.floor(sh.t * 10)), sh.x, sh.y, 0.35, faceCam(sh.x, sh.y));
@@ -492,7 +566,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   }
 
   blend(0);
-  return { scene, tick, blend, burst, bolt, wallH };
+  return { scene, tick, blend, burst, bolt, wallH, bridges };
 }
 
 // ---------- post: render to a texture, then tilt-shift + bloom + vignette + grain ----------

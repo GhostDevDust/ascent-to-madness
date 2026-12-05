@@ -122,6 +122,27 @@ const SKEL_HALF = [
 const SKEL = mirror(SKEL_HALF);
 const SKEL_B = swap(SKEL, { 11: "....7......7....", 12: "....7......7....", 13: "....6.......6...", 14: "...88.......7...", 15: "............88.." });
 const SKEL_ATK = mirror(swap(SKEL_HALF, { 1: "..8...88", 2: "..7..878", 3: "..7..898", 4: "..7..787", 5: "..7....7", 6: "...77777", 7: "....7.67", 8: "....7.67", 9: ".....767", 10: "....7777" }));
+// gargoyle: a crouched stone figure with folded purple wings and green eyes
+const GARG_HALF = [
+  "..3.....",
+  "..33....",
+  "..343...",
+  "..343.66",
+  "..34.666",
+  ".334.696",
+  ".334.666",
+  ".33.6566",
+  ".33.6666",
+  "..3.6766",
+  "...66766",
+  "...67776",
+  "...6.676",
+  "..66.66.",
+  "..77.77.",
+  "........",
+];
+const GARG = mirror(GARG_HALF);
+const GARG_ATK = mirror(swap(GARG_HALF, { 7: ".33.6596", 8: ".33.6696" }));
 const BONES = [
   "................", "................", "................", "................", "................",
   "................", "................", "................", "................", "................",
@@ -296,6 +317,7 @@ export const SPRITES = {
   wizard_side: [WIZ_SIDE, walk(WIZ_SIDE)],
   hollow: [mirror(HOLLOW_HALF), mirror(HOLLOW_HALF.map((r, i) => (i === 12 ? ".3232323" : i === 13 ? "..2.2.2." : r)))],
   skeleton: [SKEL, SKEL_B], skeleton_atk: [SKEL_ATK], bones: [BONES],
+  gargoyle: [GARG], gargoyle_atk: [GARG_ATK],
   warden: [WARDEN, shift(WARDEN, 11, 15, 1)], warden_atk: [WARDEN_ATK],
   key: [KEY], heart: [HEART], heart_empty: [HEART_EMPTY], potion: [POTION], tome: [TOME],
   chest: [CHEST], chest_open: [CHEST_OPEN], urn: [URN], urn_broken: [URN_BROKEN],
