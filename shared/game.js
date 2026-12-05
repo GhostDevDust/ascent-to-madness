@@ -1,123 +1,412 @@
 // The game rules, shared by all three views. Everything is in tile units: x across, y down the map.
-// Each view feeds input in, calls update(), draws the state, and reacts to state.events (sounds, puffs).
-import { parseMap, blocks, sfx } from "./art.js";
+// Each view feeds input in, calls update(), draws the state, and reacts to state.events (sounds, effects, messages).
+import { sfx, music, MELEE, CAST } from "./art.js";
+import { MAP, ROOMS } from "./level1.js";
 
-export const R = 0.3;            // player/enemy radius
-const SPEED = 3.2, E_SPEED = 1.5, SWING = 0.28, REACH = 1.15;
+export const R = 0.3; // player radius
+const SPEED = 3.2, FIRE_CD = 0.32, MANA_REGEN = 1.3, POTION_HEAL = 2, MAX_POTIONS = 3;
+const STAFF = { 1: { reach: 1.15, dmg: 1, cone: 0.25, knock: 7 }, 2: { reach: 1.5, dmg: 2, cone: -0.1, knock: 10 } };
+const FIRE = { 1: { speed: 7.5, r: 0.17, dmg: 1, blast: 0 }, 2: { speed: 8.5, r: 0.24, dmg: 2, blast: 1.15 } };
+const ENEMY = {
+  hollow: { hp: 2, r: 0.28, speed: 1.4 },
+  skeleton: { hp: 3, r: 0.3, speed: 1.75 },
+  warden: { hp: 26, r: 0.45, speed: 1.25 },
+};
 
-export function newGame() {
-  const m = parseMap();
-  return {
-    m,
-    p: { x: m.player.x + 0.5, y: m.player.y + 0.5, dir: "up", face: -Math.PI / 2, hp: 3, maxHp: 3, inv: 0, swing: 0, walk: 0, moving: false, hasKey: false, kx: 0, ky: 0, aim: { x: 0, y: 1 } },
-    enemies: m.enemies.map((e, i) => ({ x: e.x + 0.5, y: e.y + 0.5, hx: e.x + 0.5, hy: e.y + 0.5, hp: 2, alive: true, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1 })),
-    keyTaken: false, doorOpen: false, secretOpen: false, heartTaken: false, won: false, dead: false, time: 0, swingId: 0, events: [],
-  };
-}
-
-export const solidAt = (s, x, y) => blocks(s.m.cells[Math.floor(y)]?.[Math.floor(x)], s.doorOpen, s.secretOpen);
-export const cellAt = (s, x, y) => s.m.cells[Math.floor(y)]?.[Math.floor(x)];
-
-// Facing is one angle (map space: 0 = east, -PI/2 = north) shared by every view; dir is its nearest compass point
+const DIRV = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 export function dirOf(a) {
   const k = Math.round(a / (Math.PI / 2));
   return ["right", "down", "left", "up"][((k % 4) + 4) % 4];
 }
-const DIRV = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
-// Move a circle through the grid, one axis at a time, so it slides along walls
+// ---------- building a new game from the map ----------
+export function newGame() {
+  const h = MAP.length, w = MAP[0].length;
+  const s = {
+    m: { w, h, cells: [], secret: null, exit: null, torches: [] },
+    rooms: ROOMS, enemies: [], items: [], props: {}, shots: [], doors: {},
+    secretOpen: false, boss: "idle", bossRef: null, room: null, seenRooms: new Set(), hints: new Set(),
+    checkpoint: null, time: 0, events: [], won: false, dead: false,
+    stats: { kills: 0, secrets: 0, potions: 0, upgrades: 0, deaths: 0 },
+  };
+  const key = (x, y) => `${x},${y}`;
+  for (let y = 0; y < h; y++) {
+    const row = [];
+    for (let x = 0; x < w; x++) {
+      let c = MAP[y][x];
+      const at = { x: x + 0.5, y: y + 0.5 };
+      if (c === "P") { s.p = newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; c = "."; }
+      else if (c === "h" || c === "s" || c === "W") {
+        const type = { h: "hollow", s: "skeleton", W: "warden" }[c];
+        s.enemies.push(newEnemy(type, at.x, at.y, s.enemies.length));
+        c = MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : ".";
+      }
+      else if (c === "p") { s.items.push({ type: "potion", ...at }); c = "."; }
+      else if (c === "F") { s.items.push({ type: "tome", ...at }); c = "H"; }
+      else if (c === "u" || c === "U") { s.props[key(x, y)] = { kind: "urn", x, y, broken: false, potion: c === "U" }; c = "u"; }
+      else if (c === "C") { s.props[key(x, y)] = { kind: "chest", x, y, open: false, content: "staff" }; }
+      else if (c === "D" || c === "G") s.doors[key(x, y)] = { kind: c, x, y, open: c === "G", t: c === "G" ? 1 : 0 };
+      else if (c === "S") s.m.secret = { x, y };
+      else if (c === "X") s.m.exit = { x, y };
+      if (c === "T") s.m.torches.push({ x, y });
+      row.push(c);
+    }
+    s.m.cells.push(row);
+  }
+  s.bossRef = s.enemies.find((e) => e.type === "warden");
+  return s;
+}
+
+function newPlayer(x, y) {
+  return { x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 4, maxMana: 4, manaT: 0, inv: 0, melee: 0, cast: 0, fireCd: 0,
+    walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
+}
+function newEnemy(type, x, y, i) {
+  return { type, x, y, hx: x, hy: y, hp: ENEMY[type].hp, maxHp: ENEMY[type].hp, r: ENEMY[type].r, alive: true, state: type === "warden" ? "idle" : "walk",
+    st: 0, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1, aggro: false, cd: 0, volleyCd: 4, face: 1 };
+}
+
+// ---------- the grid ----------
+export const cellAt = (s, x, y) => s.m.cells[Math.floor(y)]?.[Math.floor(x)];
+const propAt = (s, x, y) => s.props[`${Math.floor(x)},${Math.floor(y)}`];
+const doorAt = (s, x, y) => s.doors[`${Math.floor(x)},${Math.floor(y)}`];
+// what stops a walker
+export function solidAt(s, x, y) {
+  const c = cellAt(s, x, y);
+  if (c === undefined || c === "#" || c === "T" || c === "|" || c === "~" || c === "b") return true;
+  if (c === "S") return !s.secretOpen;
+  if (c === "D" || c === "G") return !doorAt(s, x, y).open;
+  if (c === "u") return !propAt(s, x, y).broken;
+  if (c === "C") return true;
+  return false;
+}
+// what stops a fireball (it flies over slime)
+function shotSolid(s, x, y) {
+  const c = cellAt(s, x, y);
+  return c === "~" ? false : solidAt(s, x, y);
+}
+// can a see b? (walls, shelves and pillars block sight)
+function sight(s, ax, ay, bx, by) {
+  const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 0.25);
+  for (let i = 1; i < n; i++) { const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n; if (shotSolid(s, x, y) && cellAt(s, x, y) !== "u") return false; }
+  return true;
+}
 function move(s, o, dx, dy, r = R) {
   const hit = (x, y) => solidAt(s, x - r, y - r) || solidAt(s, x + r, y - r) || solidAt(s, x - r, y + r) || solidAt(s, x + r, y + r);
   if (!hit(o.x + dx, o.y)) o.x += dx;
   if (!hit(o.x, o.y + dy)) o.y += dy;
 }
+const ev = (s, type, extra) => s.events.push({ type, ...extra });
 
-// input: { mx, my } move vector in map space (length 0..1), attack: true on the frame it's pressed,
-//        aim: optional { x, y } unit vector for the sword (first person); otherwise the facing direction
+// ---------- damage ----------
+function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock) {
+  if (!e.alive || e.state === "bones" || e.state === "rise") return;
+  e.hp -= dmg; e.hurt = 0.22; e.aggro = true;
+  const dx = e.x - fromX, dy = e.y - fromY, d = Math.hypot(dx, dy) || 1;
+  const k = e.type === "warden" ? knock * 0.15 : knock;
+  e.kx = (dx / d) * k; e.ky = (dy / d) * k;
+  if (e.hp > 0) { ev(s, "hit", { x: e.x, y: e.y, fire: byFire }); sfx("hit"); return; }
+  if (e.type === "skeleton" && !byFire) {
+    // knocked apart, not destroyed: it gets back up unless you burn the bones
+    e.state = "bones"; e.st = 5; ev(s, "collapse", { x: e.x, y: e.y }); sfx("bones");
+    return;
+  }
+  kill(s, e, byFire);
+}
+function kill(s, e, byFire) {
+  e.alive = false; e.state = "dead"; s.stats.kills++;
+  ev(s, "kill", { x: e.x, y: e.y, kind: e.type, fire: byFire }); sfx(e.type === "skeleton" ? "bones" : "kill");
+  if (e.type === "warden") {
+    s.boss = "done";
+    s.items.push({ type: "key", x: e.x, y: e.y, pop: 0 });
+    for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true;
+    ev(s, "bossdown", { x: e.x, y: e.y }); sfx("gate"); music("explore");
+  }
+}
+function hurtPlayer(s, fromX, fromY, dmg = 1) {
+  const p = s.p;
+  if (p.inv > 0 || s.dead) return;
+  p.hp -= dmg; p.inv = 1.1;
+  const dx = p.x - fromX, dy = p.y - fromY, d = Math.hypot(dx, dy) || 1;
+  p.kx = (dx / d) * 9; p.ky = (dy / d) * 9;
+  ev(s, "hurt"); sfx("hurt");
+  if (p.hp <= 0) { s.dead = true; s.stats.deaths++; ev(s, "dead"); }
+}
+function breakProp(s, pr) {
+  if (pr.kind !== "urn" || pr.broken) return;
+  pr.broken = true; ev(s, "urn", { x: pr.x + 0.5, y: pr.y + 0.5 }); sfx("urn");
+  if (pr.potion) s.items.push({ type: "potion", x: pr.x + 0.5, y: pr.y + 0.5, pop: 0 });
+}
+function openSecret(s) {
+  if (s.secretOpen || !s.m.secret) return;
+  s.secretOpen = true; s.stats.secrets++;
+  ev(s, "secret", { x: s.m.secret.x + 0.5, y: s.m.secret.y + 0.5 }); sfx("door");
+}
+
+// ---------- one step of the game ----------
+// input: { mx, my } move vector in map space; melee / fire / drink: true on the frame pressed;
+//        aim: optional { x, y } unit vector (first person); otherwise the facing direction
 export function update(s, dt, input) {
   s.events.length = 0;
   s.time += dt;
   const p = s.p;
   if (s.won || s.dead) return;
 
-  // walking
+  // walking and facing
   let { mx = 0, my = 0 } = input;
   const len = Math.hypot(mx, my);
   if (len > 1) { mx /= len; my /= len; }
   p.moving = len > 0.05;
   if (input.aim) p.face = Math.atan2(input.aim.y, input.aim.x);
-  else if (p.moving && p.swing <= 0) p.face = Math.atan2(my, mx);
+  else if (p.moving && p.melee <= 0) p.face = Math.atan2(my, mx);
   p.dir = dirOf(p.face);
   if (p.moving) p.walk += dt * 7;
-  const slow = p.swing > 0 ? 0.35 : 1;
+  const slow = p.melee > 0 ? 0.45 : 1;
   move(s, p, mx * SPEED * slow * dt + p.kx * dt, my * SPEED * slow * dt + p.ky * dt);
   p.kx *= Math.pow(0.001, dt); p.ky *= Math.pow(0.001, dt);
   p.inv = Math.max(0, p.inv - dt);
+  p.cast = Math.max(0, p.cast - dt);
+  p.fireCd = Math.max(0, p.fireCd - dt);
+  if (p.mana < p.maxMana && (p.manaT += dt) >= MANA_REGEN) { p.mana++; p.manaT = 0; }
 
-  // sword
-  const aim = input.aim || DIRV[p.dir];
-  p.aim = aim;
-  if (input.attack && p.swing <= 0) {
-    p.swing = SWING; s.swingId++; s.events.push({ type: "swing" }); sfx("swing");
-    // a cracked wall breaks if you strike it
-    const sc = s.m.secret;
-    if (sc && !s.secretOpen) for (const r of [0.6, 0.95]) {
-      if (cellAt(s, p.x + aim.x * r, p.y + aim.y * r) === "S") { s.secretOpen = true; s.events.push({ type: "secret", x: sc.x + 0.5, y: sc.y + 0.5 }); sfx("door"); break; }
+  const meleeAim = input.aim || DIRV[p.dir];
+  const fireAim = input.aim || { x: Math.cos(p.face), y: Math.sin(p.face) };
+  p.aim = p.cast > 0 ? fireAim : meleeAim;
+
+  // staff strike
+  if (input.melee && p.melee <= 0 && p.cast <= 0) {
+    p.melee = MELEE; p.meleeId++; ev(s, "swing"); sfx("swing");
+    const st = STAFF[p.staffLv];
+    for (const r of [0.6, 1.0]) {
+      const x = p.x + meleeAim.x * r, y = p.y + meleeAim.y * r;
+      if (cellAt(s, x, y) === "S") openSecret(s);
+      const pr = propAt(s, x, y); if (pr) breakProp(s, pr);
     }
   }
-  if (p.swing > 0) {
-    p.swing -= dt;
+  if (p.melee > 0) {
+    p.melee -= dt;
+    const st = STAFF[p.staffLv];
     for (const e of s.enemies) {
-      if (!e.alive || e.hit === s.swingId) continue;
+      if (!e.alive || e.hit === p.meleeId) continue;
       const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
-      if (d < REACH && (dx * aim.x + dy * aim.y) / (d || 1) > 0.25) {
-        e.hit = s.swingId;
-        e.hp--; e.hurt = 0.25;
-        e.kx = (dx / (d || 1)) * 7; e.ky = (dy / (d || 1)) * 7;
-        if (e.hp <= 0) { e.alive = false; s.events.push({ type: "kill", x: e.x, y: e.y }); sfx("kill"); }
-        else { s.events.push({ type: "hit", x: e.x, y: e.y }); sfx("hit"); }
+      if (d < st.reach + e.r * 0.6 && (dx * meleeAim.x + dy * meleeAim.y) / (d || 1) > st.cone) {
+        e.hit = p.meleeId;
+        damageEnemy(s, e, st.dmg, p.x, p.y, false, st.knock);
       }
     }
   }
 
-  // hollows drift toward you when you're close, otherwise wander near home
-  for (const e of s.enemies) {
-    if (!e.alive) continue;
-    e.t += dt;
-    e.hurt = Math.max(0, e.hurt - dt);
-    const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy);
-    let vx = 0, vy = 0;
-    if (d < 5.5) { vx = dx / d; vy = dy / d; }
-    else { const tx = e.hx + Math.cos(e.t * 0.7) * 1.2 - e.x, ty = e.hy + Math.sin(e.t * 0.9) * 0.8 - e.y; vx = tx; vy = ty; }
-    const sp = e.hurt > 0 ? 0 : E_SPEED;
-    move(s, e, vx * sp * dt + e.kx * dt, vy * sp * dt + e.ky * dt, 0.28);
-    e.kx *= Math.pow(0.0005, dt); e.ky *= Math.pow(0.0005, dt);
-    if (d < 0.6 && p.inv <= 0) {
-      p.hp--; p.inv = 1.1;
-      p.kx = (-dx / (d || 1)) * 9; p.ky = (-dy / (d || 1)) * 9;
-      s.events.push({ type: "hurt" }); sfx("hurt");
-      if (p.hp <= 0) { s.dead = true; s.events.push({ type: "dead" }); }
-    }
+  // fireball
+  if (input.fire && p.fireCd <= 0 && p.melee <= 0) {
+    if (p.mana > 0) {
+      const f = FIRE[p.fireLv];
+      p.mana--; p.fireCd = FIRE_CD; p.cast = CAST; p.aim = fireAim;
+      s.shots.push({ kind: "fire", x: p.x + fireAim.x * 0.35, y: p.y + fireAim.y * 0.35, vx: fireAim.x * f.speed, vy: fireAim.y * f.speed, r: f.r, dmg: f.dmg, blast: f.blast, life: 1.5, lv: p.fireLv, t: 0 });
+      ev(s, "cast"); sfx("cast");
+    } else { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); }
   }
 
-  // key, door, stairs
-  const k = s.m.key;
-  if (!s.keyTaken && Math.hypot(p.x - k.x - 0.5, p.y - k.y - 0.5) < 0.6) { s.keyTaken = p.hasKey = true; s.events.push({ type: "key" }); sfx("key"); }
-  const dr = s.m.door;
-  if (!s.doorOpen && p.hasKey && Math.hypot(p.x - dr.x - 0.5, p.y - dr.y - 0.5) < 0.95) { s.doorOpen = true; s.events.push({ type: "door" }); sfx("door"); }
-  const hh = s.m.heart;
-  if (hh && s.secretOpen && !s.heartTaken && Math.hypot(p.x - hh.x - 0.5, p.y - hh.y - 0.5) < 0.6) {
-    s.heartTaken = true; p.maxHp++; p.hp = p.maxHp; s.events.push({ type: "heart" }); sfx("key");
+  // potion
+  if (input.drink) {
+    if (p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + POTION_HEAL); s.stats.potions++; ev(s, "drink"); sfx("potion"); }
+    else ev(s, p.potions > 0 ? "fullhp" : "nopotion");
   }
-  const ex = s.m.exit;
-  if (Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.5) { s.won = true; s.events.push({ type: "win" }); sfx("win"); }
+
+  updateShots(s, dt);
+  updateEnemies(s, dt);
+  updateWorld(s, dt);
 }
 
-// Keyboard state shared by the demos
+function explode(s, sh) {
+  ev(s, "boom", { x: sh.x, y: sh.y, big: sh.blast > 0 }); sfx(sh.blast > 0 ? "boom" : "fizzle");
+  if (sh.blast > 0) {
+    for (const e of s.enemies) {
+      if (!e.alive) continue;
+      const d = Math.hypot(e.x - sh.x, e.y - sh.y);
+      if (d < sh.blast + e.r) { if (e.state === "bones") burnBones(s, e); else if (e !== sh.hitEnemy) damageEnemy(s, e, 1, sh.x, sh.y, true, 6); }
+    }
+    for (const pr of Object.values(s.props)) if (Math.hypot(pr.x + 0.5 - sh.x, pr.y + 0.5 - sh.y) < sh.blast) breakProp(s, pr);
+    if (s.m.secret && Math.hypot(s.m.secret.x + 0.5 - sh.x, s.m.secret.y + 0.5 - sh.y) < sh.blast + 0.3) openSecret(s);
+  }
+}
+function burnBones(s, e) {
+  if (e.state !== "bones") return;
+  kill(s, e, true);
+  ev(s, "burn", { x: e.x, y: e.y });
+}
+
+function updateShots(s, dt) {
+  const p = s.p;
+  for (const sh of s.shots) {
+    sh.t += dt; sh.life -= dt;
+    const steps = 3;
+    for (let k = 0; k < steps && sh.life > 0; k++) {
+      sh.x += sh.vx * dt / steps; sh.y += sh.vy * dt / steps;
+      if (shotSolid(s, sh.x, sh.y)) {
+        // fire smashes urns and cracked walls; everything else just stops it
+        const pr = propAt(s, sh.x, sh.y);
+        if (sh.kind === "fire") { if (pr) breakProp(s, pr); if (cellAt(s, sh.x, sh.y) === "S") openSecret(s); }
+        sh.x -= sh.vx * dt / steps; sh.y -= sh.vy * dt / steps;
+        sh.life = 0;
+        if (sh.kind === "fire") explode(s, sh); else ev(s, "clatter", { x: sh.x, y: sh.y });
+        break;
+      }
+      if (sh.kind === "fire") {
+        for (const e of s.enemies) {
+          if (!e.alive) continue;
+          if (Math.hypot(e.x - sh.x, e.y - sh.y) < e.r + sh.r) {
+            if (e.state === "bones") burnBones(s, e);
+            else damageEnemy(s, e, sh.dmg, sh.x - sh.vx, sh.y - sh.vy, true, 5);
+            sh.hitEnemy = e; sh.life = 0; explode(s, sh); break;
+          }
+        }
+      } else if (Math.hypot(p.x - sh.x, p.y - sh.y) < R + sh.r) {
+        hurtPlayer(s, sh.x - sh.vx, sh.y - sh.vy); sh.life = 0;
+      }
+    }
+  }
+  s.shots = s.shots.filter((sh) => sh.life > 0);
+}
+
+function updateEnemies(s, dt) {
+  const p = s.p;
+  for (const e of s.enemies) {
+    if (!e.alive) continue;
+    e.t += dt; e.hurt = Math.max(0, e.hurt - dt); e.cd = Math.max(0, e.cd - dt);
+    const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 0.001;
+    if (Math.abs(dx) > 0.05) e.face = dx > 0 ? 1 : -1;
+    const sees = d < 9 && sight(s, e.x, e.y, p.x, p.y);
+    if (sees && d < (e.type === "hollow" ? 6 : 8)) e.aggro = true;
+    if (d > 13) e.aggro = false;
+    let vx = 0, vy = 0;
+    const def = ENEMY[e.type];
+
+    if (e.type === "hollow") {
+      if (e.aggro) { vx = dx / d; vy = dy / d; }
+      else { vx = e.hx + Math.cos(e.t * 0.7) * 1.2 - e.x; vy = e.hy + Math.sin(e.t * 0.9) * 0.8 - e.y; }
+      if (d < e.r + R + 0.05) hurtPlayer(s, e.x, e.y);
+      const sp = e.hurt > 0 ? 0 : def.speed;
+      vx *= sp; vy *= sp;
+    } else if (e.type === "skeleton") {
+      e.st -= dt;
+      if (e.state === "bones") {
+        if (e.st <= 0) { e.state = "rise"; e.st = 0.7; ev(s, "rise", { x: e.x, y: e.y }); sfx("rise"); }
+      } else if (e.state === "rise") {
+        if (e.st <= 0) { e.state = "walk"; e.hp = e.maxHp; }
+      } else if (e.state === "wind") {
+        if (e.st <= 0) { e.state = "strike"; e.st = 0.25; if (d < 1.3) hurtPlayer(s, e.x, e.y); ev(s, "strike", { x: e.x, y: e.y }); }
+      } else if (e.state === "strike") {
+        if (e.st <= 0) { e.state = "walk"; e.cd = 0.6; }
+      } else {
+        if (e.aggro) {
+          if (d < 1.0 && e.cd <= 0) { e.state = "wind"; e.st = 0.45; }
+          else if (d > 0.7) { vx = dx / d * def.speed; vy = dy / d * def.speed; }
+        }
+        if (e.hurt > 0) { vx = vy = 0; }
+      }
+    } else if (e.type === "warden") {
+      e.st -= dt; e.volleyCd -= dt;
+      const angry = e.hp <= e.maxHp / 2;
+      const sp = def.speed * (angry ? 1.35 : 1);
+      if (e.state === "idle") { /* waits on the dais until you come in */ }
+      else if (e.state === "wind") {
+        if (e.st <= 0) { e.state = "strike"; e.st = 0.3; if (d < 1.85) hurtPlayer(s, e.x, e.y); ev(s, "slam", { x: e.x + dx / d * 0.9, y: e.y + dy / d * 0.9 }); sfx("boom"); }
+      } else if (e.state === "strike") {
+        if (e.st <= 0) { e.state = "walk"; e.cd = angry ? 0.5 : 0.9; }
+      } else if (e.state === "volley") {
+        if (e.st <= 0) {
+          const n = angry ? 7 : 5, base = Math.atan2(dy, dx);
+          for (let i = 0; i < n; i++) {
+            const a = base + (i - (n - 1) / 2) * 0.22;
+            s.shots.push({ kind: "bone", x: e.x + Math.cos(a) * 0.5, y: e.y + Math.sin(a) * 0.5, vx: Math.cos(a) * 4.6, vy: Math.sin(a) * 4.6, r: 0.14, life: 3, t: 0 });
+          }
+          ev(s, "volley", { x: e.x, y: e.y }); sfx("bones");
+          e.state = "walk"; e.volleyCd = angry ? 3.2 : 4.6;
+        }
+      } else {
+        if (e.volleyCd <= 0 && d > 2.2 && sees) { e.state = "volley"; e.st = 0.55; }
+        else if (d < 1.6 && e.cd <= 0) { e.state = "wind"; e.st = angry ? 0.45 : 0.6; }
+        else if (d > 1.1) { vx = dx / d * sp; vy = dy / d * sp; }
+      }
+    }
+
+    move(s, e, vx * dt + e.kx * dt, vy * dt + e.ky * dt, e.r);
+    e.kx *= Math.pow(0.0005, dt); e.ky *= Math.pow(0.0005, dt);
+  }
+  // keep enemies from stacking on each other
+  const live = s.enemies.filter((e) => e.alive && e.state !== "bones");
+  for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+    const a = live[i], b = live[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
+    if (d > 0 && d < min) { const push = (min - d) / 2; move(s, a, -dx / d * push, -dy / d * push, a.r); move(s, b, dx / d * push, dy / d * push, b.r); }
+  }
+}
+
+function updateWorld(s, dt) {
+  const p = s.p;
+  // which room are we in?
+  const room = s.rooms.find((r) => p.x >= r.x0 && p.x < r.x1 + 1 && p.y >= r.y0 && p.y < r.y1 + 1) || null;
+  if (room && room !== s.room) {
+    s.checkpoint = room.spawn;
+    if (!s.seenRooms.has(room.name)) { s.seenRooms.add(room.name); ev(s, "room", { name: room.name, hint: room.hint }); }
+  }
+  s.room = room || s.room;
+  // the boss fight starts when you step past the pillars, and the portcullis drops behind you
+  if (room?.boss && s.boss === "idle" && p.x > room.x0 + 1.2 && s.bossRef?.alive) {
+    s.boss = "fight"; s.bossRef.state = "walk"; s.bossRef.aggro = true; s.bossRef.volleyCd = 2.2;
+    for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = false;
+    ev(s, "boss"); sfx("gate"); sfx("roar"); music("boss");
+  }
+  for (const d of Object.values(s.doors)) d.t += ((d.open ? 1 : 0) - d.t) * Math.min(1, dt * 5);
+
+  // pickups
+  for (const it of s.items) {
+    if (it.taken) continue;
+    if (it.pop !== undefined) it.pop = Math.min(1, it.pop + dt * 3);
+    if ((it.pop ?? 1) < 1 || Math.hypot(p.x - it.x, p.y - it.y) > 0.6) continue;
+    if (it.type === "potion") {
+      if (p.potions < MAX_POTIONS) { p.potions++; it.taken = true; ev(s, "potion"); sfx("pickup"); }
+      else if (p.hp < p.maxHp) { p.hp = Math.min(p.maxHp, p.hp + POTION_HEAL); it.taken = true; ev(s, "drink"); sfx("potion"); }
+    } else if (it.type === "key") { p.hasKey = true; it.taken = true; ev(s, "key"); sfx("key"); }
+    else if (it.type === "tome") { p.fireLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "tome"); sfx("power"); }
+    else if (it.type === "staff") { p.staffLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "staff"); sfx("power"); }
+  }
+  // chests open when you walk up to them
+  for (const pr of Object.values(s.props)) {
+    if (pr.kind !== "chest" || pr.open) continue;
+    if (Math.hypot(p.x - pr.x - 0.5, p.y - pr.y - 0.5) < 1.0) {
+      pr.open = true; ev(s, "chest", { x: pr.x + 0.5, y: pr.y + 0.5 }); sfx("chest");
+      s.items.push({ type: pr.content, x: pr.x + 0.5, y: pr.y + 1.35, pop: 0 });
+    }
+  }
+  // the locked door
+  for (const d of Object.values(s.doors)) {
+    if (d.kind === "D" && !d.open && p.hasKey && Math.hypot(p.x - d.x - 0.5, p.y - d.y - 0.5) < 1.0) { d.open = true; ev(s, "door"); sfx("door"); }
+    if (d.kind === "D" && !d.open && !p.hasKey && Math.hypot(p.x - d.x - 0.5, p.y - d.y - 0.5) < 1.0 && s.time > (s.lockedT || 0)) { s.lockedT = s.time + 4; ev(s, "locked"); }
+  }
+  const ex = s.m.exit;
+  if (Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.5) { s.won = true; ev(s, "win"); sfx("win"); music("explore"); }
+}
+
+// Back on your feet at the last room you entered. Living enemies go home; a boss fight starts over.
+export function respawn(s) {
+  const p = s.p;
+  [p.x, p.y] = s.checkpoint;
+  p.hp = p.maxHp; p.mana = p.maxMana; p.inv = 1.5; p.kx = p.ky = 0; p.melee = p.cast = 0;
+  s.shots = [];
+  for (const e of s.enemies) {
+    if (!e.alive) continue;
+    e.x = e.hx; e.y = e.hy; e.hp = e.maxHp; e.aggro = false; e.kx = e.ky = 0;
+    e.state = e.type === "warden" ? "idle" : "walk";
+  }
+  if (s.boss === "fight") { s.boss = "idle"; for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true; music("explore"); }
+  s.dead = false;
+}
+
+// Keyboard state shared by the views
 export function keyboard() {
   const down = new Set(); let pressed = new Set();
   addEventListener("keydown", (e) => {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(e.code)) e.preventDefault();
     if (!down.has(e.code)) pressed.add(e.code);
     down.add(e.code);
   });

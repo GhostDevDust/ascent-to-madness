@@ -8,48 +8,72 @@
 <style>
 #top { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .3s; z-index: 1; pointer-events: none; box-shadow: 0 0 0 100vmax #0e0a16; }
 #top.on { opacity: 1; }
-#blade { position: fixed; right: 12vw; bottom: -2vh; width: min(30vh, 34vw); height: auto; transform-origin: 50% 85%; pointer-events: none; z-index: 2; transition: opacity .2s; }
+#hand { position: fixed; right: 14vw; bottom: -6vh; height: min(62vh, 70vw); width: auto; transform-origin: 50% 95%; pointer-events: none; z-index: 2; transition: opacity .2s; }
 #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; background: #39ff6a; opacity: .5; z-index: 2; pointer-events: none; box-shadow: 0 0 6px #39ff6a; }
-#hurt { position: fixed; inset: 0; background: radial-gradient(transparent 40%, rgba(57,255,106,.45)); opacity: 0; pointer-events: none; z-index: 2; transition: opacity .25s; }
 .views { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: rgba(14,10,22,.75); border: 2px solid #2a1f3d; z-index: 4; }
 .views button { font: inherit; font-size: .85rem; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; color: #7a64a3; background: none; border: 0; padding: 6px 12px; cursor: pointer; }
 .views button b { color: #4b3a6b; margin-right: 6px; }
 .views button[aria-pressed="true"] { background: #4b3a6b; color: #d8d8e0; }
 .views button[aria-pressed="true"] b { color: #39ff6a; }
-.toast { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); padding: 8px 16px; background: rgba(14,10,22,.85); border: 2px solid #39ff6a; color: #d8d8e0; font-weight: bold; letter-spacing: .04em; z-index: 4; pointer-events: none; transition: opacity .4s; text-align: center; max-width: 90vw; }
+.toast { position: fixed; left: 50%; top: 104px; transform: translateX(-50%); padding: 8px 16px; background: rgba(14,10,22,.88); border: 2px solid #39ff6a; color: #d8d8e0; font-weight: bold; letter-spacing: .03em; z-index: 4; pointer-events: none; transition: opacity .4s; text-align: center; max-width: 90vw; }
 .toast[hidden] { display: block !important; opacity: 0; }
+.banner { position: fixed; left: 0; right: 0; top: 24vh; text-align: center; z-index: 3; pointer-events: none; transition: opacity .8s; }
+.banner[hidden] { display: block !important; opacity: 0; }
+.banner small { display: block; color: #7a64a3; letter-spacing: .4em; text-transform: uppercase; font-size: .8rem; margin-bottom: 6px; }
+.banner span { font-size: clamp(1.8rem, 5vw, 3rem); letter-spacing: .14em; text-transform: uppercase; color: #d8d8e0; text-shadow: 0 0 18px rgba(57,255,106,.5), 3px 3px 0 #2a1f3d; }
+.banner.boss span { color: #39ff6a; }
+.hud { flex-wrap: wrap; max-width: 60vw; }
+.hud .row { display: flex; gap: 4px; align-items: center; }
+.hud .sep { width: 10px; }
+.hud .num { color: #d8d8e0; font-weight: bold; font-size: 1.1rem; margin: 0 6px 0 -2px; }
+.bossbar { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(520px, 70vw); z-index: 3; pointer-events: none; text-align: center; }
+.bossbar[hidden] { display: none; }
+.bossbar b { display: block; letter-spacing: .3em; text-transform: uppercase; font-size: .8rem; color: #39ff6a; margin-bottom: 4px; text-shadow: 2px 2px 0 #0e0a16; }
+.bossbar div { height: 10px; background: #2a1f3d; border: 2px solid #0e0a16; box-shadow: 0 0 0 2px #4b3a6b; }
+.bossbar i { display: block; height: 100%; background: #39ff6a; box-shadow: 0 0 12px #39ff6a; transition: width .15s; }
+.overlay table { margin: 10px auto 0; border-collapse: collapse; color: #9a9aa8; }
+.overlay td { padding: 2px 12px; text-align: left; }
+.overlay td + td { color: #d8d8e0; text-align: right; }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
 <canvas id="top" width="160" height="144"></canvas>
-<canvas id="blade" width="112" height="256"></canvas>
+<canvas id="hand" width="40" height="96"></canvas>
 <div id="cross"></div>
-<div id="hurt"></div>
 <nav class="views" id="views" aria-label="Views">
   <button type="button" data-v="0"><b>1</b>Top-down</button>
   <button type="button" data-v="1"><b>2</b>HD-2D</button>
   <button type="button" data-v="2"><b>3</b>First person</button>
 </nav>
+<div class="banner" id="banner" hidden><small id="banner-sub"></small><span id="banner-t"></span></div>
+<div class="bossbar" id="bossbar" hidden><b>The Bone Warden</b><div><i id="bosshp"></i></div></div>
 <div class="toast" id="toast" hidden></div>
 <div class="overlay" id="ov">
   <h1>Dark Castle</h1>
-  <p class="sub">One castle · three ways to see it</p>
-  <p>Find the green key, open the door, take the stairs out. Switch views any time: you stay right where you are, facing the same way.</p>
-  <p class="keys"><b>1 2 3</b> or <b>Tab</b> switch view · <b>Arrows / WASD</b> move · <b>Space / J</b> sword</p>
-  <p class="keys">First person: <b>← →</b> turn, <b>A / D</b> strafe, <b>click</b> for mouse look · HD-2D: <b>Q / E</b> swing the camera · <b>P</b> pixelate</p>
+  <p class="sub">Level 1 · The Lower Halls</p>
+  <p>You are the last wizard of the order. Find the way down through the castle's lower halls. Switch views any time: you stay right where you are, facing the same way.</p>
+  <table>
+    <tr><td>Move</td><td>Arrows / WASD</td></tr>
+    <tr><td>Staff strike</td><td>Space / J</td></tr>
+    <tr><td>Fireball</td><td>K / X</td></tr>
+    <tr><td>Drink a potion</td><td>R</td></tr>
+    <tr><td>Switch view</td><td>1 2 3 / Tab</td></tr>
+    <tr><td>First person</td><td>← → turn · A D strafe · click for mouse (left staff, right fire)</td></tr>
+    <tr><td>Pause · music</td><td>Esc · M</td></tr>
+  </table>
   <p class="go">Press any key</p>
 </div>
 <div class="hud" id="hud"></div>
 <div class="tip" id="tip"></div>
 <script type="module">
 import * as THREE from "three";
-import { sprite, knightFrame } from "./shared/art.js";
-import { newGame, update, keyboard, dirOf } from "./shared/game.js";
-import { buildWorld, Post, hud } from "./shared/world3d.js";
+import { PAL, sprite, wizardFrame, staffItem, music, toggleMute } from "./shared/art.js";
+import { newGame, update, keyboard, respawn } from "./shared/game.js";
+import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
 
-const TOP = 0, HD = 1, FP = 2, NAMES = ["Top-down", "HD-2D", "First person"];
+const TOP = 0, HD = 1, FP = 2;
 const EYE = 0.72, SWOOP = 0.65, FADE = 0.32;
 const $ = (id) => document.getElementById(id);
 
@@ -63,28 +87,22 @@ const post = new Post(renderer, { tilt: 1, focus: 0.47, band: 0.07, bloom: 1.1, 
 const pixelFor = { [HD]: 1, [FP]: 3 };
 let tiltOn = true;
 const topCv = $("top"), top = createTopView(topCv);
-const kb = keyboard(), drawHud = hud($("hud"));
-
-const blade = $("blade"), bg = blade.getContext("2d");
-bg.imageSmoothingEnabled = false;
-bg.drawImage(sprite("sword"), 0, 0, 112, 256);
+const kb = keyboard();
 
 // ---------- game + 3D world ----------
-let s, Wd, player, knightTex, enemies, lantern, parts = [];
+let s, Wd, wizTex, lantern, runStart = 0;
 function start() {
   s = newGame();
   Wd = buildWorld(s, { wallH: 2, torchLight: 5.5 });
-  player = Wd.billboard(2.4);
-  knightTex = new THREE.CanvasTexture(knightFrame(s.p));
-  knightTex.magFilter = knightTex.minFilter = THREE.NearestFilter; knightTex.colorSpace = THREE.SRGBColorSpace;
-  player.sh.scale.set(0.5, 0.6, 1);
-  enemies = s.enemies.map(() => Wd.billboard(1.25));
+  wizTex = new THREE.CanvasTexture(wizardFrame(s.p));
+  wizTex.magFilter = wizTex.minFilter = THREE.NearestFilter; wizTex.colorSpace = THREE.SRGBColorSpace;
   lantern = new THREE.PointLight(0xbfa8ff, 0, 5, 1.5);
   Wd.scene.add(lantern);
-  parts = []; top.reset();
+  top.reset();
+  runStart = performance.now();
 }
 start();
-window.dc = () => ({ s, view, fpBlend }); // for tests
+window.dc = () => ({ s, view, fpBlend, Wd }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -96,34 +114,26 @@ function size() {
 addEventListener("resize", size); size();
 
 // ---------- views ----------
-let view = HD, from = HD, tT = 1, tLen = 1; // tT runs 0..1 during a switch
-let camYaw = 0, camYawT = 0, bobT = 0;
+let view = HD, from = HD, tT = 1, tLen = 1;
+let camYaw = 0, camYawT = 0, bobT = 0, shake = 0;
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
-function hdPose() {
-  return { pos: v3(s.p.x + Math.sin(camYaw) * 13.5, 7.4, s.p.y + Math.cos(camYaw) * 13.5), look: v3(s.p.x, 0.6, s.p.y), fov: 30 };
-}
+function hdPose() { return { pos: v3(s.p.x + Math.sin(camYaw) * 13.5, 7.4, s.p.y + Math.cos(camYaw) * 13.5), look: v3(s.p.x, 0.6, s.p.y), fov: 30 }; }
 function fpPose() {
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face), bob = Math.sin(bobT) * 0.035;
   return { pos: v3(s.p.x, EYE + bob, s.p.y), look: v3(s.p.x + fx, EYE + bob - 0.02, s.p.y + fy), fov: 72 };
 }
 const camPos = v3(0, 0, 0), camLook = v3(0, 0, 0);
-let fpBlend = 0; // 0 = HD-2D look, 1 = first-person look
+let fpBlend = 0;
 const ease = (t) => t * t * (3 - 2 * t);
-
 const seenViews = new Set([HD]);
 function setView(v) {
   if (v === view || tT < 1 || !started) return;
   from = view; view = v; tT = 0;
   tLen = (from === TOP || view === TOP) ? FADE : SWOOP;
   if (view !== FP) document.exitPointerLock?.();
-  // the 3D side snaps to where it should be when coming from top-down
   if (from === TOP && view !== TOP) { fpBlend = view === FP ? 1 : 0; Wd.blend(fpBlend); post.setPixel(pixelFor[view]); }
   syncViewUi();
-  const why = {
-    [TOP]: "Top-down: see the whole room and every hollow around you.",
-    [HD]: "HD-2D: the castle in torchlight, the near walls cut away.",
-    [FP]: "First person: up close, you notice things on the walls.",
-  }[view];
+  const why = { [TOP]: "Top-down: see the whole room and every enemy around you.", [HD]: "HD-2D: the castle in torchlight.", [FP]: "First person: up close, you notice things on the walls." }[view];
   if (!seenViews.has(view)) { seenViews.add(view); toast(why, 2.6); }
 }
 function syncViewUi() {
@@ -136,63 +146,154 @@ $("views").addEventListener("click", (e) => { const b = e.target.closest("button
 
 // ---------- input ----------
 const cv = renderer.domElement;
-let locked = false, clickAttack = false;
+let locked = false, mouseMelee = false, mouseFire = false;
 cv.addEventListener("click", () => { if (started && view === FP) cv.requestPointerLock?.(); });
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("pointerlockchange", () => { locked = document.pointerLockElement === cv; });
-addEventListener("mousemove", (e) => { if (locked && view === FP && tT >= 1) s.p.face += e.movementX * 0.0025; });
-addEventListener("mousedown", () => { if (locked) clickAttack = true; });
+addEventListener("mousemove", (e) => { if (locked && view === FP && tT >= 1 && !paused) s.p.face += e.movementX * 0.0025; });
+addEventListener("mousedown", (e) => { if (!locked) return; if (e.button === 2) mouseFire = true; else mouseMelee = true; });
 
 function readInput(dt) {
   const L = kb.held("ArrowLeft", "KeyA") ? 1 : 0, Rt = kb.held("ArrowRight", "KeyD") ? 1 : 0;
   const U = kb.held("ArrowUp", "KeyW") ? 1 : 0, Dn = kb.held("ArrowDown", "KeyS") ? 1 : 0;
-  const attack = kb.hit("Space", "KeyJ", "KeyZ") || clickAttack;
-  if (view === TOP) return { mx: Rt - L, my: Dn - U, attack };
+  const base = { melee: kb.hit("Space", "KeyJ", "KeyZ") || mouseMelee, fire: kb.hit("KeyK", "KeyX", "KeyC") || mouseFire, drink: kb.hit("KeyR") };
+  if (view === TOP) return { ...base, mx: Rt - L, my: Dn - U };
   if (view === HD) {
-    // relative to the camera, so it still feels right when the camera swings
     const ix = Rt - L, iy = Dn - U, c = Math.cos(camYaw), sn = Math.sin(camYaw);
-    return { mx: ix * c + iy * sn, my: -ix * sn + iy * c, attack };
+    return { ...base, mx: ix * c + iy * sn, my: -ix * sn + iy * c };
   }
-  // first person: arrows turn, A/D strafe
   s.p.face += ((kb.held("ArrowRight") ? 1 : 0) - (kb.held("ArrowLeft") ? 1 : 0)) * 2.4 * dt;
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face);
   const fwd = U - Dn, str = (kb.held("KeyD", "KeyE") ? 1 : 0) - (kb.held("KeyA", "KeyQ") ? 1 : 0);
-  return { mx: (fx * fwd - fy * str) * 0.8, my: (fy * fwd + fx * str) * 0.8, attack, aim: { x: fx, y: fy } };
+  return { ...base, mx: (fx * fwd - fy * str) * 0.8, my: (fy * fwd + fx * str) * 0.8, aim: { x: fx, y: fy } };
+}
+
+// ---------- messages ----------
+const toastEl = $("toast"); let toastT = 0;
+function toast(msg, secs = 2.6) { toastEl.textContent = msg; toastEl.hidden = false; toastT = secs; }
+let bannerT = 0;
+function banner(title, sub = "", boss = false) { $("banner-t").textContent = title; $("banner-sub").textContent = sub; $("banner").classList.toggle("boss", boss); $("banner").hidden = false; bannerT = 2.6; }
+const once = new Set();
+const hint = (id, msg, secs) => { if (once.has(id)) return false; once.add(id); toast(msg, secs); return true; };
+const tipEl = $("tip");
+function tip() {
+  tipEl.textContent = view === TOP ? "" : view === HD ? `tilt-shift ${tiltOn ? "on" : "off"} (F) · pixelate ${pixelFor[HD] > 1 ? "on" : "off"} (P) · Q/E camera` : `pixelate ${pixelFor[FP] > 1 ? "on" : "off"} (P)`;
+}
+
+// ---------- HUD (3D views) ----------
+const big = (cv, n) => { const c = document.createElement("canvas"); c.width = cv.width * n; c.height = cv.height * n; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, c.width, c.height); c.style.width = c.width + "px"; c.style.height = c.height + "px"; return c; };
+let hudKey = "";
+function drawHud() {
+  const p = s.p, k = [p.hp, p.maxHp, p.mana, p.maxMana, p.potions, p.hasKey, p.staffLv, p.fireLv].join();
+  if (k !== hudKey) {
+    hudKey = k;
+    const h = $("hud"); h.innerHTML = "";
+    const row = document.createElement("div"); row.className = "row"; h.appendChild(row);
+    for (let i = 0; i < p.maxHp; i++) row.appendChild(big(sprite(i < p.hp ? "heart" : "heart_empty"), 4));
+    row.appendChild(Object.assign(document.createElement("span"), { className: "sep" }));
+    for (let i = 0; i < p.maxMana; i++) row.appendChild(big(sprite(i < p.mana ? "mana" : "mana_empty"), 4));
+    row.appendChild(Object.assign(document.createElement("span"), { className: "sep" }));
+    row.appendChild(big(sprite("potion"), 2.5));
+    row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "×" + p.potions }));
+    if (p.fireLv > 1) row.appendChild(big(sprite("tome"), 2.5));
+    if (p.staffLv > 1) row.appendChild(big(staffItem(), 2.5));
+    if (p.hasKey) row.appendChild(big(sprite("key"), 2.5));
+  }
+  const b = s.bossRef, showBoss = s.boss === "fight" && b?.alive && view !== TOP;
+  $("bossbar").hidden = !showBoss;
+  if (showBoss) $("bosshp").style.width = (100 * b.hp / b.maxHp) + "%";
+}
+
+// ---------- the staff in your hand (first person) ----------
+const hand = $("hand"), hg = hand.getContext("2d");
+function drawHand(t) {
+  const p = s.p, lv = p.staffLv;
+  hg.clearRect(0, 0, 40, 96);
+  const P = (ch, x, y, w = 1, h = 1) => { hg.fillStyle = PAL[ch]; hg.fillRect(x, y, w, h); };
+  // shaft
+  P("2", 18, 18, 5, 78); P(lv > 1 ? "4" : "3", 19, 18, 3, 78); P(lv > 1 ? "7" : "4", 19, 18, 1, 78);
+  if (lv > 1) for (let y = 28; y < 90; y += 12) P("9", 19, y, 3, 2);
+  // claw holding the gem
+  P("6", 14, 14, 3, 8); P("6", 24, 14, 3, 8); P("7", 15, 12, 2, 3); P("7", 24, 12, 2, 3); P("6", 16, 20, 9, 3);
+  // gem
+  const glow = p.cast > 0 ? 1 : 0.5 + 0.2 * Math.sin(t * 4);
+  P("b", 15, 4, 11, 11); P("a", 16, 5, 9, 9); P("9", 17, 6, 7, 7); P("8", 18, 7, 3, 3);
+  if (glow > 0.9) { P("8", 17, 6, 7, 7); P("9", 13, 8, 2, 3); P("9", 26, 8, 2, 3); P("9", 19, 1, 3, 2); }
+  // hand
+  P("7", 15, 60, 11, 10); P("8", 16, 61, 9, 2); P("3", 13, 66, 15, 30); P("4", 13, 66, 15, 2);
+  hand.style.filter = `drop-shadow(0 0 ${8 + glow * 18}px rgba(57,255,106,${0.25 + glow * 0.35}))`;
 }
 
 // ---------- effects ----------
-const puffGeo = new THREE.PlaneGeometry(0.08, 0.08);
-const puffMats = ["#39ff6a", "#1fae45", "#7a64a3", "#d8d8e0"].map((c) => new THREE.MeshBasicMaterial({ color: c, fog: false }));
-function burst(x, z, n, y = 0.6) {
-  top.burst(x, z, n, ["9", "a", "4", "8"]);
-  for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(puffGeo, puffMats[i % puffMats.length]);
-    m.position.set(x, y, z); Wd.scene.add(m);
-    const a = Math.random() * 6.28;
-    parts.push({ m, v: v3(Math.cos(a) * 1.5, 1 + Math.random() * 2, Math.sin(a) * 1.5), life: 0.5 + Math.random() * 0.4 });
+function boomFx(x, y, big) { Wd.burst(x, y, big ? 30 : 12, ["9", "a", "8", "b"], 0.6, big ? 1.4 : 0.8, big ? 0.1 : 0.07); top.burst(x, y, big ? 24 : 10, ["9", "a", "8"], big ? 1.5 : 1); if (big) { shake = Math.max(shake, 0.35); top.kick(0.6); } }
+function onEvents() {
+  for (const e of s.events) {
+    switch (e.type) {
+      case "kill":
+        Wd.burst(e.x, e.y, e.kind === "warden" ? 60 : 18, e.kind === "hollow" ? ["4", "3", "9", "2"] : ["7", "8", "6", "9"], 0.7, e.kind === "warden" ? 1.8 : 1);
+        top.burst(e.x, e.y, 16, e.kind === "hollow" ? ["4", "3", "9"] : ["7", "8", "9"]);
+        break;
+      case "hit": Wd.burst(e.x, e.y, 6, ["8", "9"], 0.6, 0.8); top.burst(e.x, e.y, 6, ["8", "9"]); break;
+      case "collapse": Wd.burst(e.x, e.y, 14, ["7", "8", "6"], 0.5); top.burst(e.x, e.y, 10, ["7", "8"]); hint("bones", "It fell apart… but the bones are twitching. Burn them with a fireball (K) before it rises!", 4.5); break;
+      case "rise": hint("rose", "Skeletons get back up unless their bones are burned.", 3.5); break;
+      case "burn": Wd.burst(e.x, e.y, 20, ["9", "a", "b", "8"], 0.4, 1.2); top.burst(e.x, e.y, 18, ["9", "a", "b"]); break;
+      case "boom": boomFx(e.x, e.y, e.big); break;
+      case "slam": Wd.burst(e.x, e.y, 16, ["6", "7", "5"], 0.1, 1.2); shake = Math.max(shake, 0.5); top.kick(0.8); break;
+      case "urn": Wd.burst(e.x, e.y, 12, ["6", "7", "3", "4"], 0.4); top.burst(e.x, e.y, 10, ["6", "7", "4"]); break;
+      case "chest": Wd.burst(e.x, e.y, 20, ["9", "8", "a"], 0.6, 1.2); top.burst(e.x, e.y, 16, ["9", "8"]); break;
+      case "hurt": post.o.hurt = 1; shake = Math.max(shake, 0.25); top.kick(0.5); break;
+      case "secret": Wd.burst(e.x, e.y, 30, ["6", "7", "5", "9"], 0.9, 1.2); top.burst(e.x, e.y, 24, ["6", "7", "9"]); toast("The cracked wall crumbles! A hidden alcove…"); shake = Math.max(shake, 0.3); break;
+      case "room": banner(e.name, s.seenRooms.size === 1 ? "Level 1" : ""); if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800); break;
+      case "boss": banner("The Bone Warden", "Guardian of the chapel", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
+      case "bossdown": banner("Warden Destroyed", "The portcullis rises", true); shake = 0.8; setTimeout(() => toast("It dropped a key."), 2200); break;
+      case "potion": hint("potion", "Potion stored. Press R to drink it (+2 hearts).", 3.5) || toast("Potion stored."); break;
+      case "drink": toast("You drink the potion. +2 hearts"); break;
+      case "fullhp": toast("You're already at full health."); break;
+      case "nopotion": toast("No potions."); break;
+      case "nomana": hint("mana", "Out of mana. It comes back by itself, give it a moment.", 3); break;
+      case "key": toast("You took the Warden's key. The iron door is north."); break;
+      case "locked": toast("Locked. The key must be somewhere in the castle."); break;
+      case "door": toast("The iron door grinds open."); break;
+      case "tome": banner("Ember Tome", "Fireballs burst into flame and hit harder"); break;
+      case "staff": banner("Runed Staff", "Heavier, wider, longer strikes"); break;
+      case "dead": showEnd(false); break;
+      case "win": showEnd(true); break;
+    }
   }
 }
-const toastEl = $("toast"); let toastT = 0;
-function toast(msg, secs = 2.5) { toastEl.textContent = msg; toastEl.hidden = false; toastT = secs; }
-const tipEl = $("tip");
-function tip() {
-  tipEl.textContent = view === TOP ? "" : view === HD ? `tilt-shift ${tiltOn ? "on" : "off"} (F) · pixelate ${pixelFor[HD] > 1 ? "on" : "off"} (P)` : `pixelate ${pixelFor[FP] > 1 ? "on" : "off"} (P)`;
-}
 
-// ---------- start / end ----------
+// ---------- start / pause / end ----------
 const ov = $("ov");
-let started = false, endT = 0;
+let started = false, paused = false, endT = 0, mode = "title";
+const statRow = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
 function showEnd(win) {
   document.exitPointerLock?.();
-  ov.innerHTML = win
-    ? `<h1>You escaped</h1><p>The stairs lead down into the dark…${s.heartTaken ? "" : "<br>(There was something hidden in the first room. Try looking closer next time.)"}</p><p class="go">Press any key to play again</p>`
-    : `<h1>Fallen</h1><p>The hollows took you.</p><p class="go">Press any key to try again</p>`;
-  ov.hidden = false; started = false; endT = 0.6;
+  if (win) {
+    const secs = Math.round((performance.now() - runStart) / 1000);
+    const st = s.stats;
+    ov.innerHTML = `<h1>You escaped</h1><p class="sub">Level 1 complete</p><p>The stairs spiral down into the deeper dark…</p>
+      <table>${statRow("Time", `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`)}${statRow("Enemies destroyed", st.kills)}${statRow("Secrets found", `${st.secrets} / 1`)}${statRow("Upgrades", `${st.upgrades} / 2`)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
+      ${st.secrets ? "" : "<p>(Something in the library is hiding. Look closely next time.)</p>"}
+      <p class="go">Press any key to play again</p>`;
+    mode = "won";
+  } else {
+    ov.innerHTML = `<h1>Fallen</h1><p>The castle claims another wizard… almost.</p><p class="go">Press any key to rise again</p>`;
+    mode = "dead";
+  }
+  ov.hidden = false; started = false; endT = 0.8;
+}
+function showPause() {
+  paused = true; document.exitPointerLock?.();
+  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Fireball", "K / X")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · A D strafe · click for mouse")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc to carry on</p>`;
+  ov.hidden = false;
 }
 addEventListener("keydown", (e) => {
-  if (e.code === "Tab") e.preventDefault();
+  if (e.code === "KeyM") { const m = toggleMute(); toast(m ? "Sound off" : "Sound on", 1.2); return; }
   if (e.code === "KeyP" && view !== TOP) { pixelFor[view] = pixelFor[view] > 1 ? 1 : 3; post.setPixel(pixelFor[view]); tip(); return; }
   if (e.code === "KeyF" && view === HD) { tiltOn = !tiltOn; tip(); return; }
   if (started) {
+    if (e.code === "Escape") { if (paused) { paused = false; ov.hidden = true; } else showPause(); return; }
+    if (paused) return;
     if (e.code === "Digit1") setView(TOP);
     if (e.code === "Digit2") setView(HD);
     if (e.code === "Digit3") setView(FP);
@@ -200,100 +301,84 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (endT > 0) return;
-  if (s.won || s.dead) start();
-  started = true; ov.hidden = true;
-  if (s.time === 0) setTimeout(() => toast("Something in this first room only shows up close. Press 3.", 4), 900);
+  music("explore");
+  if (mode === "won") { start(); once.clear(); }
+  else if (mode === "dead") respawn(s);
+  else setTimeout(() => toast("Space: staff strike · K: fireball · 1 2 3: switch view", 5), 2800);
+  mode = "play"; started = true; ov.hidden = true;
 });
+document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && view === FP && !paused) { /* Esc in the browser just frees the mouse */ } });
 syncViewUi();
 
 // ---------- loop ----------
 let last = performance.now(), T = 0;
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  if (!paused) T += dt;
   endT = Math.max(0, endT - dt);
   if ((toastT -= dt) <= 0) toastEl.hidden = true;
+  if ((bannerT -= dt) <= 0) $("banner").hidden = true;
   if (view === HD && kb.hit("KeyQ")) camYawT -= Math.PI / 8;
   if (view === HD && kb.hit("KeyE")) camYawT += Math.PI / 8;
   camYaw += (camYawT - camYaw) * Math.min(1, dt * 4);
 
   const switching = tT < 1;
   if (switching) tT = Math.min(1, tT + dt / tLen);
-  if (started && !switching) {
-    update(s, dt, readInput(dt));
-    for (const e of s.events) {
-      if (e.type === "kill") burst(e.x, e.y, 18);
-      if (e.type === "hit") burst(e.x, e.y, 6);
-      if (e.type === "key") { burst(s.p.x, s.p.y, 14, 1); toast("You found the key. Now the iron door."); }
-      if (e.type === "door") toast("The door grinds open.");
-      if (e.type === "secret") { burst(e.x, e.y, 26, 1); toast("The cracked wall crumbles!"); }
-      if (e.type === "heart") { burst(s.p.x, s.p.y, 16, 1); toast("A heart container: +1 heart!"); }
-      if (e.type === "hurt") { $("hurt").style.opacity = 1; setTimeout(() => ($("hurt").style.opacity = 0), 180); }
-      if (e.type === "win" || e.type === "dead") showEnd(e.type === "win");
-    }
-  } else if (!started) s.time += dt;
-  clickAttack = false;
-  if (s.p.moving && view === FP) bobT += dt * 9;
+  if (started && !switching && !paused) { update(s, dt, readInput(dt)); onEvents(); }
+  else if (!started) s.time += dt;
+  mouseMelee = mouseFire = false;
+  if (s.p.moving && view === FP && !paused) bobT += dt * 9;
+  post.o.hurt = Math.max(0, post.o.hurt - dt * 2.5);
+  shake = Math.max(0, shake - dt * 1.5);
 
-  // where the 3D camera should be: HD-2D, first person, or swooping between them
+  // camera: HD-2D, first person, or swooping between them
   const k = ease(tT);
-  let target = view === FP ? FP : HD, f;
+  let f;
   if (switching && from !== TOP && view !== TOP) {
     const a = from === FP ? fpPose() : hdPose(), b = view === FP ? fpPose() : hdPose();
     camPos.lerpVectors(a.pos, b.pos, k); camLook.lerpVectors(a.look, b.look, k);
     camera.fov = a.fov + (b.fov - a.fov) * k;
     f = view === FP ? k : 1 - k;
-    if (k > 0.5 && post.o.pixel !== pixelFor[view]) post.setPixel(pixelFor[view]);
+    if (k > 0.5) post.setPixel(pixelFor[view]);
   } else {
-    const viewFor3d = view === TOP ? (from === FP && switching ? FP : HD) : view;
-    const pose = viewFor3d === FP ? fpPose() : hdPose();
-    if (viewFor3d === FP) { camPos.copy(pose.pos); camLook.copy(pose.look); }
+    const v3d = view === TOP ? (from === FP && switching ? FP : HD) : view;
+    const pose = v3d === FP ? fpPose() : hdPose();
+    if (v3d === FP) { camPos.copy(pose.pos); camLook.copy(pose.look); }
     else { camPos.lerp(pose.pos, switching ? 1 : Math.min(1, dt * 3.5)); camLook.lerp(pose.look, switching ? 1 : Math.min(1, dt * 5)); }
-    camera.fov = pose.fov; f = viewFor3d === FP ? 1 : 0;
-    target = viewFor3d;
+    camera.fov = pose.fov; f = v3d === FP ? 1 : 0;
   }
   if (f !== fpBlend) { fpBlend = f; Wd.blend(f); }
   camera.updateProjectionMatrix();
-  camera.position.copy(camPos); camera.lookAt(camLook);
+  const sh = shake * shake * (fpBlend > 0.5 ? 0.08 : 0.3);
+  camera.position.copy(camPos).add(v3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
+  camera.lookAt(camLook);
   post.o.tilt = tiltOn ? 1 - fpBlend : 0;
   lantern.intensity = fpBlend * (1.0 + Math.sin(T * 5) * 0.05);
   lantern.position.set(s.p.x - Math.cos(s.p.face) * 0.2, EYE - 0.2, s.p.y - Math.sin(s.p.face) * 0.2);
 
-  // the knight in HD-2D: the sprite's facing is relative to the camera
+  // the wizard in HD-2D faces relative to the camera
   const camFwd = Math.atan2(-Math.cos(camYaw), -Math.sin(camYaw)), rel = -camFwd - Math.PI / 2;
   const ca = Math.cos(rel), sa = Math.sin(rel), aim = s.p.aim;
-  knightFrame({ ...s.p, dir: dirOf(s.p.face + rel), aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } });
-  knightTex.needsUpdate = true;
-  player.set(knightTex.image, s.p.x, s.p.y, -0.45, camYaw);
-  player.mesh.material.map = knightTex;
-  player.mesh.visible = fpBlend < 0.8 && !(s.p.inv > 0 && Math.floor(s.p.inv * 20) % 2);
-  player.sh.visible = fpBlend < 0.8;
+  const relFace = s.p.face + rel;
+  const kk = Math.round(relFace / (Math.PI / 2));
+  wizardFrame({ ...s.p, dir: ["right", "down", "left", "up"][((kk % 4) + 4) % 4], aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } });
+  wizTex.needsUpdate = true;
 
-  // hollows face the HD-2D camera, or you in first person
-  const faceYaw = (x, y) => fpBlend > 0.5 ? Math.atan2(s.p.x - x, s.p.y - y) : camYaw;
-  s.enemies.forEach((e, i) => {
-    const bb = enemies[i];
-    bb.hide(!e.alive);
-    if (!e.alive) return;
-    bb.set(sprite("hollow", Math.floor(e.t * 4), fpBlend < 0.5 && s.p.x < e.x), e.x, e.y, 0.13 + Math.sin(e.t * 3) * 0.08, faceYaw(e.x, e.y));
-    bb.flash(e.hurt > 0 && Math.floor(e.hurt * 30) % 2);
-  });
-  Wd.keyBB.mesh.rotation.y = faceYaw(s.m.key.x + 0.5, s.m.key.y + 0.5);
-  parts = parts.filter((q) => {
-    q.life -= dt; q.v.y -= 6 * dt; q.m.position.addScaledVector(q.v, dt); q.m.lookAt(camera.position);
-    if (q.life <= 0 || q.m.position.y < 0) { Wd.scene.remove(q.m); return false; }
-    return true;
-  });
+  // the staff in your hand
+  const inFP = view === FP && !switching;
+  hand.style.opacity = inFP ? 1 : 0;
+  $("cross").style.opacity = inFP ? 0.5 : 0;
+  if (inFP) {
+    drawHand(T);
+    const p = s.p, swayX = Math.sin(bobT * 0.5) * 10, swayY = Math.abs(Math.cos(bobT * 0.5)) * 10;
+    let rot = 8, tx = swayX, ty = swayY;
+    if (p.melee > 0) { const m = 1 - p.melee / 0.3; rot = -60 + m * 120; tx += -m * 260; ty += -Math.sin(m * Math.PI) * 40; }
+    else if (p.cast > 0) { const c = p.cast / 0.22; rot = -4; ty -= c * 60; tx -= c * 40; }
+    hand.style.transform = `translate(${tx}px, ${ty}px) rotate(${rot}deg)`;
+  }
 
-  // the sword in your hand (first person only)
-  const sk = s.p.swing > 0 ? 1 - s.p.swing / 0.28 : 0;
-  blade.style.opacity = view === FP && !switching ? 1 : 0;
-  $("cross").style.opacity = view === FP && !switching ? 0.5 : 0;
-  const swayX = Math.sin(bobT * 0.5) * 10, swayY = Math.abs(Math.cos(bobT * 0.5)) * 8;
-  blade.style.transform = `translate(${swayX - sk * 300}px, ${swayY - (s.p.swing > 0 ? Math.sin(sk * Math.PI) * 12 : 0)}px) rotate(${s.p.swing > 0 ? -70 + sk * 140 : 18}deg)`;
-
-  Wd.tick(T, dt);
-  drawHud(s);
-  // skip the 3D render while top-down is fully showing
+  Wd.tick(T, dt, camera, wizTex, camYaw);
+  drawHud();
   if (!(view === TOP && !switching)) post.render(Wd.scene, camera, T);
   if (view === TOP || (switching && from === TOP)) top.draw(s, dt);
   kb.endFrame();

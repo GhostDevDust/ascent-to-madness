@@ -1,4 +1,4 @@
-// Shared by all three demos: palette, the castle map, pixel-art sprites and tiles (drawn in code), and sound.
+// Shared by every view: palette, pixel-art sprites and tiles (all drawn in code), sound effects and music.
 
 // ---------- palette: purples, greys, bright greens ----------
 export const PAL = {
@@ -8,125 +8,78 @@ export const PAL = {
   "4": "#7a64a3", // lilac
   "5": "#3a3a46", // dark stone
   "6": "#5e5e6e", // stone
-  "7": "#9a9aa8", // light stone
-  "8": "#d8d8e0", // steel
+  "7": "#9a9aa8", // light stone / bone
+  "8": "#d8d8e0", // steel / highlight
   "9": "#39ff6a", // bright green
   "a": "#1fae45", // green
   "b": "#0d5e2a", // dark green
 };
 
-// ---------- the level ----------
-// # wall  T wall with a torch  | pillar  ~ green slime pit  D locked door  X stairs out
-// S cracked wall (a rune shows on it in first person; break it with the sword)  H hidden alcove with a heart
-// P start  E hollow (enemy)  K key  . floor
-export const MAP = [
-  "#########################",
-  "#T...T###T.....T###T...T#",
-  "#.....SH#...E...###..X..#",
-  "#.|.|.###.~~~~~.###.....#",
-  "#.........~~~~~...D.....#",
-  "#.|.|.###.~~~~~.###.....#",
-  "#..P..###.......###T...T#",
-  "###.########.############",
-  "#...#T.........T#T.....T#",
-  "#...#...|...|...#...E...#",
-  "#.......E...........K...#",
-  "#...#...|...|...#.......#",
-  "#########################",
-];
-
-export function parseMap() {
-  const h = MAP.length, w = MAP[0].length;
-  const out = { w, h, cells: [], player: null, enemies: [], key: null, door: null, exit: null, secret: null, heart: null };
-  for (let y = 0; y < h; y++) {
-    const row = [];
-    for (let x = 0; x < w; x++) {
-      let c = MAP[y][x];
-      if (c === "P") { out.player = { x, y }; c = "."; }
-      else if (c === "E") { out.enemies.push({ x, y }); c = "."; }
-      else if (c === "K") { out.key = { x, y }; c = "."; }
-      else if (c === "D") out.door = { x, y };
-      else if (c === "X") out.exit = { x, y };
-      else if (c === "S") out.secret = { x, y };
-      else if (c === "H") out.heart = { x, y };
-      row.push(c);
-    }
-    out.cells.push(row);
-  }
-  return out;
-}
-
-// What blocks walking (the door only while locked)
-export function blocks(c, doorOpen, secretOpen) {
-  return c === "#" || c === "T" || c === "|" || c === "~" || (c === "D" && !doorOpen) || (c === "S" && !secretOpen) || c === undefined;
-}
-
-// ---------- sprites ----------
-// Rows of 16 chars from PAL ('.' = clear). Symmetric sprites are written as 8-char left halves and mirrored.
+// ---------- sprite helpers ----------
+// Rows of chars from PAL ('.' = clear). Symmetric sprites are written as 8-char left halves and mirrored.
 const mirror = (rows) => rows.map((r) => r + [...r].reverse().join(""));
+// move part of a sprite sideways (for walk frames)
+const shift = (rows, from, to, dx) => rows.map((r, i) => (i < from || i > to ? r : dx > 0 ? ".".repeat(dx) + r.slice(0, r.length - dx) : r.slice(-dx) + ".".repeat(-dx)));
+const swap = (rows, at) => rows.map((r, i) => (at[i] !== undefined ? at[i] : r));
 
-const KNIGHT_DOWN = mirror([
-  "........",
-  ".......9",
-  "......79",
-  ".....777",
-  "....7788",
-  "....7666",
-  "....7119",
-  "....5666",
-  "...35766",
-  "..335777",
-  "..345644",
-  "..345644",
-  "..3.5b99",
-  "....566.",
-  "....566.",
-  "....111.",
-]);
-const KNIGHT_UP = mirror([
-  "........",
-  ".......9",
-  "......79",
-  ".....777",
+// ---------- the wizard ----------
+const WIZ_DOWN = mirror([
+  ".......4",
+  "......34",
+  "......33",
+  ".....334",
+  ".....333",
+  "....9999",
+  "..333333",
+  "....5888",
+  "....5818",
   "....7777",
-  "....7666",
-  "....7666",
-  "....5666",
-  "...35233",
-  "..332333",
-  "..322333",
-  "..323333",
-  "..322333",
-  "....566.",
-  "....566.",
-  "....111.",
+  "...34777",
+  "..333477",
+  "..32b999",
+  "..333343",
+  "..222233",
+  "...4444.",
 ]);
-const KNIGHT_SIDE = [
-  "................",
-  ".....99.........",
-  "....9977........",
-  "....777777......",
-  "...7778887......",
-  "...76666666.....",
-  "...76661199.....",
-  "...56666666.....",
-  "..33576666......",
-  ".333577775......",
-  ".333456447......",
-  ".33345644.......",
-  "..33b9995.......",
-  "....5665........",
-  "....56.56.......",
-  "....11.11.......",
+const WIZ_UP = mirror([
+  ".......4",
+  "......34",
+  "......33",
+  ".....334",
+  ".....333",
+  "....9999",
+  "..333333",
+  "....5777",
+  "....5777",
+  "....3777",
+  "...33333",
+  "..333333",
+  "..32b999",
+  "..333333",
+  "..222233",
+  "...4444.",
+]);
+const WIZ_SIDE = [
+  "...44...........",
+  "....344.........",
+  ".....333........",
+  ".....3334.......",
+  "....33333.......",
+  "....99999.......",
+  "..333333333.....",
+  ".....58888......",
+  ".....58818......",
+  ".....57777......",
+  "....3477777.....",
+  "...33347777.....",
+  "...3b99993......",
+  "...3333343......",
+  "...2222333......",
+  "....4444........",
 ];
-// walk frame: one leg lifted
-function step(rows, side) {
-  const r = rows.map((x) => x.split(""));
-  if (side) { r[14] = "....5665........".split(""); r[15] = "....1111........".split(""); }
-  else { for (let x = 0; x < 8; x++) { r[15][x] = "."; r[14][x] = r[14][x] === "." ? "." : "1"; } }
-  return r.map((x) => x.join(""));
-}
+const walk = (rows) => shift(rows, 13, 15, 1);
 
+// ---------- enemies ----------
 const HOLLOW_HALF = [
   "........",
   "........",
@@ -145,13 +98,61 @@ const HOLLOW_HALF = [
   "........",
   "........",
 ];
-const HOLLOW = mirror(HOLLOW_HALF);
-const HOLLOW_B = mirror(HOLLOW_HALF.map((r, i) => (i === 12 ? ".3232323" : i === 13 ? "..2.2.2." : r)));
+const SKEL_HALF = [
+  "........",
+  "......88",
+  ".....878",
+  ".....898",
+  ".....787",
+  ".......7",
+  "...77777",
+  "..7.7.67",
+  "..7.7.67",
+  "..7..767",
+  "..8.7777",
+  ".....7..",
+  ".....7..",
+  ".....6..",
+  ".....7..",
+  "....88..",
+];
+const SKEL = mirror(SKEL_HALF);
+const SKEL_B = swap(SKEL, { 11: "....7......7....", 12: "....7......7....", 13: "....6.......6...", 14: "...88.......7...", 15: "............88.." });
+const SKEL_ATK = mirror(swap(SKEL_HALF, { 1: "..8...88", 2: "..7..878", 3: "..7..898", 4: "..7..787", 5: "..7....7", 6: "...77777", 7: "....7.67", 8: "....7.67", 9: ".....767", 10: "....7777" }));
+const BONES = [
+  "................", "................", "................", "................", "................",
+  "................", "................", "................", "................", "................",
+  "......888.......",
+  ".....89898......",
+  "..7777.888..77..",
+  ".7..7777..7777.7",
+  "..77...7777..77.",
+  "................",
+];
+const WARDEN_HALF = [
+  "...4....",
+  "...44.66",
+  "....4666",
+  "....6898",
+  ".....787",
+  "..333377",
+  ".3367878",
+  ".3367.67",
+  ".3337.67",
+  ".333.767",
+  ".3337777",
+  ".33..7..",
+  ".32..7..",
+  ".22..6..",
+  ".2...7..",
+  "....88..",
+];
+const WARDEN = mirror(WARDEN_HALF);
+const WARDEN_ATK = mirror(swap(WARDEN_HALF, { 5: "8.333377", 6: "7367878.", 7: "7367.67.", 8: "7337.67." }));
 
+// ---------- items ----------
 const KEY = [
-  "................",
-  "................",
-  "................",
+  "................", "................", "................",
   "......999.......",
   ".....9aaa9......",
   ".....9a.a9......",
@@ -162,51 +163,120 @@ const KEY = [
   ".......99.......",
   ".......9........",
   ".......999......",
-  "................",
-  "................",
-  "................",
+  "................", "................", "................",
 ];
-const HEART = [
-  "........",
-  ".99.99..",
-  "9999a99.",
-  "999aaa9.",
-  ".9aaa9..",
-  "..9a9...",
-  "...9....",
-  "........",
-];
+const HEART = ["........", ".99.99..", "9999a99.", "999aaa9.", ".9aaa9..", "..9a9...", "...9....", "........"];
 const HEART_EMPTY = HEART.map((r) => r.replace(/[9a]/g, (c) => (c === "9" ? "5" : "1")));
-// the sword, pointing up, 7 wide x 16 tall
-const SWORD = [
-  "...8...",
-  "..878..",
-  "..878..",
-  "..878..",
-  "..878..",
-  "..878..",
-  "..878..",
-  "..878..",
-  "..878..",
-  "..878..",
-  ".66966.",
-  "6669666",
-  "...3...",
-  "...4...",
-  "...3...",
-  "..393..",
+const POTION = mirror([
+  "........", "........",
+  ".......4",
+  ".......7",
+  ".......7",
+  "......78",
+  ".....789",
+  "....7a99",
+  "....7a99",
+  "....7aa9",
+  "....7aaa",
+  ".....7aa",
+  "......77",
+  "........", "........", "........",
+]);
+const TOME = [
+  "................", "................", "................",
+  "...2333333333...",
+  "..23444444443...",
+  "..23449994443...",
+  "..23494449443...",
+  "..23449994443...",
+  "..23444944443...",
+  "..23449994443...",
+  "..23444444443...",
+  "..28888888883...",
+  "...2222222222...",
+  "................", "................", "................",
 ];
+const CHEST = [
+  "................", "................", "................", "................",
+  "...5666666665...",
+  "..566333333665..",
+  "..563444444365..",
+  "..566666666665..",
+  "..533339933335..",
+  "..533339933335..",
+  "..532222222235..",
+  "..532222222235..",
+  "..555555555555..",
+  "................", "................", "................",
+];
+const CHEST_OPEN = [
+  "................",
+  "..566666666665..",
+  "..563333333365..",
+  "..566666666665..",
+  "..511111111115..",
+  "..51a9a9a9a915..",
+  "..566666666665..",
+  "..566666666665..",
+  "..533333333335..",
+  "..533333333335..",
+  "..532222222235..",
+  "..532222222235..",
+  "..555555555555..",
+  "................", "................", "................",
+];
+const URN = mirror([
+  "........", "........", "........", "........",
+  ".....666",
+  "......76",
+  ".....677",
+  "....6777",
+  "....3444",
+  "....6777",
+  "....6677",
+  ".....666",
+  ".....555",
+  "........", "........", "........",
+]);
+const URN_BROKEN = [
+  "................", "................", "................", "................", "................",
+  "................", "................", "................", "................", "................",
+  "................",
+  "......6.........",
+  "...67....76.....",
+  "....5.3446...7..",
+  "..6...5555..66..",
+  "................",
+];
+const FIRE = [
+  ["........", "...a....", "..a9a...", ".a989a..", ".a9889a.", "..a99a..", "...aa...", "........"],
+  ["........", "....a...", "...a9a..", "..a989a.", ".a9889a.", ".a999a..", "..aaa...", "........"],
+];
+const BONE = [
+  ["8.......", ".87.....", "..77....", "...77...", "....77..", ".....78.", "......8.", "........"],
+  ["........", "........", "8......8", "87777778", "8......8", "........", "........", "........"],
+];
+const MANA = ["..44..", ".4884.", "448444", "444444", ".4334.", "..33.."];
+const MANA_EMPTY = MANA.map((r) => r.replace(/[348]/g, (c) => ({ "4": "2", "8": "3", "3": "1" }[c])));
+const DIGITS = {
+  "0": ["888", "8.8", "8.8", "8.8", "888"], "1": [".8.", "88.", ".8.", ".8.", "888"], "2": ["888", "..8", "888", "8..", "888"],
+  "3": ["888", "..8", ".88", "..8", "888"], "4": ["8.8", "8.8", "888", "..8", "..8"], "5": ["888", "8..", "888", "..8", "888"],
+  "6": ["888", "8..", "888", "8.8", "888"], "7": ["888", "..8", ".8.", ".8.", ".8."], "8": ["888", "8.8", "888", "8.8", "888"],
+  "9": ["888", "8.8", "888", "..8", "888"], "x": ["...", "8.8", ".8.", "8.8", "..."],
+};
 
 export const SPRITES = {
-  knight_down: [KNIGHT_DOWN, step(KNIGHT_DOWN)],
-  knight_up: [KNIGHT_UP, step(KNIGHT_UP)],
-  knight_side: [KNIGHT_SIDE, step(KNIGHT_SIDE, true)],
-  hollow: [HOLLOW, HOLLOW_B],
-  key: [KEY],
-  heart: [HEART],
-  heart_empty: [HEART_EMPTY],
-  sword: [SWORD],
+  wizard_down: [WIZ_DOWN, walk(WIZ_DOWN)],
+  wizard_up: [WIZ_UP, walk(WIZ_UP)],
+  wizard_side: [WIZ_SIDE, walk(WIZ_SIDE)],
+  hollow: [mirror(HOLLOW_HALF), mirror(HOLLOW_HALF.map((r, i) => (i === 12 ? ".3232323" : i === 13 ? "..2.2.2." : r)))],
+  skeleton: [SKEL, SKEL_B], skeleton_atk: [SKEL_ATK], bones: [BONES],
+  warden: [WARDEN, shift(WARDEN, 11, 15, 1)], warden_atk: [WARDEN_ATK],
+  key: [KEY], heart: [HEART], heart_empty: [HEART_EMPTY], potion: [POTION], tome: [TOME],
+  chest: [CHEST], chest_open: [CHEST_OPEN], urn: [URN], urn_broken: [URN_BROKEN],
+  fire: FIRE, bone: BONE, mana: [MANA], mana_empty: [MANA_EMPTY],
 };
+for (const [d, rows] of Object.entries(DIGITS)) SPRITES["d" + d] = [rows];
 
 const cache = new Map();
 export function sprite(name, frame = 0, flip = false) {
@@ -226,34 +296,61 @@ export function sprite(name, frame = 0, flip = false) {
   return c;
 }
 
-// The knight with their sword, composed into one 32x32 canvas (knight centred, feet at row 25).
-// p is the game's player: dir, moving, walk, swing (seconds left of a 0.28 s swing), aim.
-let kc = null;
-export function knightFrame(p) {
-  if (!kc) { kc = document.createElement("canvas"); kc.width = kc.height = 32; }
-  const g = kc.getContext("2d");
-  g.clearRect(0, 0, 32, 32);
-  const P = (ch, x, y) => { g.fillStyle = PAL[ch]; g.fillRect(Math.round(x), Math.round(y), 1, 1); };
-  const sword = () => {
-    const k = 1 - p.swing / 0.28;
-    const a0 = Math.atan2(p.aim.y, p.aim.x) - Math.PI / 2 + k * Math.PI;
-    const a = Math.round(a0 / (Math.PI / 4)) * (Math.PI / 4);
-    const dx = Math.round(Math.cos(a)), dy = Math.round(Math.sin(a)), cx = 16, cy = 14;
-    for (let i = 3; i < 15; i++) {
-      const x = cx + dx * i, y = cy + dy * i;
-      if (i < 5) P("9", x, y);
-      else if (i === 5) { P("6", x - dy, y + dx); P("6", x + dy, y - dx); P("6", x, y); }
-      else { P("8", x, y); if (i < 14) P("7", x + (dy ? 1 : 0), y + (dx ? 1 : 0)); }
-    }
-  };
-  const name = p.dir === "up" ? "knight_up" : p.dir === "down" ? "knight_down" : "knight_side";
-  if (p.swing > 0 && p.dir === "up") sword();
-  g.drawImage(sprite(name, p.moving ? Math.floor(p.walk) % 2 : 0, p.dir === "left"), 8, 10);
-  if (p.swing > 0 && p.dir !== "up") sword();
-  return kc;
+// The staff as an item to pick up: a diagonal rod with a big gem
+export function staffItem() {
+  if (cache.has("staffitem")) return cache.get("staffitem");
+  const c = document.createElement("canvas"); c.width = c.height = 16;
+  const g = c.getContext("2d");
+  const P = (ch, x, y) => { g.fillStyle = PAL[ch]; g.fillRect(x, y, 1, 1); };
+  for (let i = 0; i < 10; i++) { P("3", 3 + i, 14 - i); P("4", 4 + i, 14 - i); }
+  P("9", 7, 10); P("9", 8, 9); P("9", 6, 11); // rune ring
+  for (const [x, y] of [[12, 2], [13, 2], [12, 3], [13, 3], [11, 3], [14, 3], [12, 4], [13, 4], [12, 1], [13, 1]]) P("9", x, y);
+  P("8", 12, 2); P("a", 14, 4); P("a", 11, 2);
+  cache.set("staffitem", c);
+  return c;
 }
 
-// ---------- tiles (16x16, drawn with a seeded random so every tile is a little different) ----------
+// ---------- the wizard with their staff, composed into one 32x32 canvas (wizard at 8,10; feet at row 25) ----------
+// p: dir, moving, walk, melee (seconds left of a MELEE swing), cast (seconds left of the cast pose), aim, staffLv
+export const MELEE = 0.3, CAST = 0.22;
+let wc = null;
+export function wizardFrame(p) {
+  if (!wc) { wc = document.createElement("canvas"); wc.width = wc.height = 32; }
+  const g = wc.getContext("2d");
+  g.clearRect(0, 0, 32, 32);
+  const P = (ch, x, y) => { g.fillStyle = PAL[ch]; g.fillRect(Math.round(x), Math.round(y), 1, 1); };
+  const lv = p.staffLv || 1;
+  const gem = (x, y, bright) => {
+    P(bright ? "8" : "9", x, y); P("9", x + 1, y); P("9", x, y + 1); P("a", x + 1, y + 1);
+    if (lv > 1 || bright) { P("a", x - 1, y); P("a", x + 2, y + 1); P("9", x, y - 1); P("a", x + 1, y + 2); }
+  };
+  // a staff drawn along an angle from a pivot, gem at the far end
+  const rod = (cx, cy, ang, len, bright) => {
+    const a = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+    const dx = Math.round(Math.cos(a)), dy = Math.round(Math.sin(a));
+    for (let i = -3; i < len; i++) { P(lv > 1 ? "4" : "3", cx + dx * i, cy + dy * i); if (i % 4 === 0 && lv > 1) P("9", cx + dx * i, cy + dy * i); }
+    gem(cx + dx * len - (dx < 0 ? 1 : 0), cy + dy * len - (dy < 0 ? 1 : 0), bright);
+  };
+  const aimA = Math.atan2(p.aim.y, p.aim.x);
+  let staff;
+  if (p.melee > 0) {
+    const k = 1 - p.melee / MELEE;
+    staff = () => rod(16, 19, aimA - Math.PI * 0.6 + k * Math.PI * 1.2, 12, false);
+  } else if (p.cast > 0) {
+    staff = () => rod(16, 19, aimA, 11, true);
+  } else {
+    const x = p.dir === "up" ? 9 : p.dir === "left" ? 10 : p.dir === "right" ? 21 : 22;
+    staff = () => { for (let y = 13; y < 28; y++) P(lv > 1 ? "4" : "3", x, y); if (lv > 1) { P("9", x, 18); P("9", x, 23); } gem(x - 0, 11, false); };
+  }
+  const name = p.dir === "up" ? "wizard_up" : p.dir === "down" ? "wizard_down" : "wizard_side";
+  const behind = p.dir === "up" && !(p.melee > 0 || p.cast > 0);
+  if (behind) staff();
+  g.drawImage(sprite(name, p.moving ? Math.floor(p.walk) % 2 : 0, p.dir === "left"), 8, 10);
+  if (!behind) staff();
+  return wc;
+}
+
+// ---------- tiles (16x16, seeded so every tile is a little different) ----------
 function rng(seed) {
   let s = (seed * 2654435761) >>> 0 || 1;
   return () => ((s = (s ^ (s << 13)) >>> 0, s = (s ^ (s >>> 17)) >>> 0, s = (s ^ (s << 5)) >>> 0) / 4294967296);
@@ -264,14 +361,28 @@ const px = (g, x, y, ch, w = 1, h = 1) => { g.fillStyle = PAL[ch]; g.fillRect(x,
 export function floorTile(seed) {
   const [c, g] = canvas16(); const r = rng(seed + 11);
   px(g, 0, 0, "2", 16, 16);
-  // four flagstones, each its own shade
   for (const [ox, oy] of [[0, 0], [8, 0], [0, 8], [8, 8]]) {
     const base = r() < 0.35 ? "6" : "5";
     px(g, ox, oy, base, 7, 7);
-    px(g, ox, oy, base === "6" ? "7" : "6", 7, 1); // lit top edge
+    px(g, ox, oy, base === "6" ? "7" : "6", 7, 1);
     for (let i = 0; i < 4; i++) px(g, ox + 1 + Math.floor(r() * 5), oy + 1 + Math.floor(r() * 5), r() < 0.5 ? "2" : base === "6" ? "5" : "6");
   }
-  if (r() < 0.25) { const mx = r() < 0.5 ? 7 : 15, my = Math.floor(r() * 14); px(g, mx, my, "b"); px(g, mx, my + 1, "a"); } // moss in the cracks
+  if (r() < 0.25) { const mx = r() < 0.5 ? 7 : 15, my = Math.floor(r() * 14); px(g, mx, my, "b"); px(g, mx, my + 1, "a"); }
+  return c;
+}
+
+// purple carpet runner; edges = which sides border plain floor
+export function rugTile(seed, edges) {
+  const [c, g] = canvas16(); const r = rng(seed + 19);
+  px(g, 0, 0, "3", 16, 16);
+  for (let i = 0; i < 6; i++) px(g, Math.floor(r() * 16), Math.floor(r() * 16), "2");
+  // a diamond in the middle of each tile
+  for (let i = 0; i < 4; i++) { px(g, 7 - i, 4 + i, "4"); px(g, 8 + i, 4 + i, "4"); px(g, 7 - i, 11 - i, "4"); px(g, 8 + i, 11 - i, "4"); }
+  px(g, 7, 7, "a", 2, 2);
+  if (edges.w) { px(g, 0, 0, "2", 1, 16); px(g, 1, 0, "4", 1, 16); px(g, 3, 0, "9", 1, 16); }
+  if (edges.e) { px(g, 15, 0, "2", 1, 16); px(g, 14, 0, "4", 1, 16); px(g, 12, 0, "9", 1, 16); }
+  if (edges.n) { px(g, 0, 0, "2", 16, 1); px(g, 0, 1, "4", 16, 1); }
+  if (edges.s) { px(g, 0, 15, "2", 16, 1); px(g, 0, 14, "4", 16, 1); }
   return c;
 }
 
@@ -288,6 +399,7 @@ export function wallFace(seed) {
       if (r() < 0.3) px(g, x0 + Math.floor(r() * (x1 - x0)), row * 4 + 1 + Math.floor(r() * 2), "3");
     }
   }
+  if (r() < 0.2) { const x = Math.floor(r() * 14); px(g, x, 13, "b", 2, 2); px(g, x + 1, 12, "a"); } // moss at the foot
   px(g, 0, 15, "1", 16, 1);
   return c;
 }
@@ -301,6 +413,27 @@ export function wallTop(seed) {
   return c;
 }
 
+// bookshelf: three shelves of mismatched spines
+export function shelfTile(seed) {
+  const [c, g] = canvas16(); const r = rng(seed + 23);
+  px(g, 0, 0, "5", 16, 16);
+  for (let sh = 0; sh < 3; sh++) {
+    const y0 = 1 + sh * 5;
+    px(g, 1, y0, "1", 14, 4);
+    let x = 1;
+    while (x < 15) {
+      const w = r() < 0.7 ? 1 : 2, h = 2 + Math.floor(r() * 3);
+      if (r() < 0.12) { x += 1; continue; }
+      const col = ["3", "4", "2", "b", "a", "6", "3", "4"][Math.floor(r() * 8)];
+      px(g, x, y0 + 4 - h, col, Math.min(w, 15 - x), h);
+      x += w;
+    }
+    px(g, 0, y0 + 4, "6", 16, 1);
+  }
+  px(g, 0, 0, "6", 16, 1); px(g, 0, 0, "6", 1, 16); px(g, 15, 0, "2", 1, 16);
+  return c;
+}
+
 export function doorTile(open) {
   const [c, g] = canvas16();
   px(g, 0, 0, "1", 16, 16);
@@ -310,7 +443,17 @@ export function doorTile(open) {
   for (const x of [2, 6, 10]) px(g, x, 2, "2", 1, 14);
   px(g, 2, 5, "5", 12, 1); px(g, 2, 12, "5", 12, 1);
   for (const x of [3, 12]) for (const y of [5, 12]) px(g, x, y, "8");
-  px(g, 7, 8, "9", 2, 2); px(g, 7, 10, "a", 2, 1); // green lock
+  px(g, 7, 8, "9", 2, 2); px(g, 7, 10, "a", 2, 1);
+  return c;
+}
+
+// portcullis
+export function gateTile(open) {
+  const [c, g] = canvas16();
+  px(g, 0, 0, "1", 16, 16);
+  if (open) { px(g, 0, 0, "5", 16, 2); for (let x = 1; x < 16; x += 3) px(g, x, 2, "6", 1, 1); return c; }
+  for (let x = 1; x < 16; x += 3) { px(g, x, 0, "6", 1, 16); px(g, x, 15, "7", 1, 1); }
+  for (const y of [3, 9]) px(g, 0, y, "5", 16, 1);
   return c;
 }
 
@@ -342,29 +485,87 @@ export function pillarTile(seed) {
   return c;
 }
 
-// ---------- sound: tiny synth blips ----------
-let ac = null;
+// ---------- sound ----------
+let ac = null, master = null, muted = false;
+function audio() {
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination);
+  }
+  if (ac.state === "suspended") ac.resume();
+  return ac;
+}
+let noiseBuf = null;
+function noise(dur, vol, f0, f1, type = "bandpass") {
+  const a = audio(), t = a.currentTime;
+  if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = a.createBufferSource(); s.buffer = noiseBuf;
+  const f = a.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); f.Q.value = 1.2;
+  const v = a.createGain(); v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f); f.connect(v); v.connect(master); s.start(t); s.stop(t + dur);
+}
+function tone(type, f0, f1, dur, vol, delay = 0) {
+  const a = audio(), t = a.currentTime + delay, o = a.createOscillator(), v = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(v); v.connect(master); o.start(t); o.stop(t + dur);
+}
 export function sfx(kind) {
   try {
-    ac ||= new (window.AudioContext || window.webkitAudioContext)();
-    const t = ac.currentTime, o = ac.createOscillator(), v = ac.createGain();
-    o.connect(v); v.connect(ac.destination);
-    const set = {
-      swing: ["sawtooth", 520, 140, 0.12, 0.08],
-      hit: ["square", 220, 60, 0.15, 0.12],
-      kill: ["triangle", 660, 90, 0.4, 0.15],
-      hurt: ["square", 140, 50, 0.3, 0.15],
-      key: ["triangle", 880, 1760, 0.35, 0.12],
-      door: ["sawtooth", 90, 40, 0.5, 0.15],
-      win: ["triangle", 440, 1320, 0.9, 0.15],
-    }[kind];
-    if (!set) return;
-    const [type, f0, f1, dur, vol] = set;
-    o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    v.gain.setValueAtTime(vol, t);
-    v.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.start(t); o.stop(t + dur);
+    switch (kind) {
+      case "swing": noise(0.14, 0.25, 900, 300); break;
+      case "cast": tone("sawtooth", 200, 900, 0.18, 0.06); noise(0.2, 0.15, 2000, 600); break;
+      case "boom": noise(0.35, 0.4, 600, 60, "lowpass"); tone("sine", 120, 40, 0.3, 0.2); break;
+      case "fizzle": noise(0.12, 0.12, 3000, 1200); break;
+      case "hit": tone("square", 220, 60, 0.12, 0.1); noise(0.08, 0.2, 1500, 400); break;
+      case "bones": for (let i = 0; i < 6; i++) tone("square", 300 + Math.random() * 500, 200, 0.05, 0.05, i * 0.04); break;
+      case "rise": for (let i = 0; i < 8; i++) tone("square", 200 + i * 60, 180 + i * 60, 0.05, 0.04, i * 0.05); break;
+      case "kill": tone("triangle", 660, 90, 0.4, 0.15); break;
+      case "hurt": tone("square", 140, 50, 0.3, 0.15); break;
+      case "potion": for (let i = 0; i < 3; i++) tone("sine", 300 + i * 120, 500 + i * 160, 0.12, 0.12, i * 0.1); break;
+      case "pickup": tone("triangle", 660, 1320, 0.15, 0.1); tone("triangle", 990, 1980, 0.2, 0.08, 0.08); break;
+      case "key": tone("triangle", 880, 1760, 0.35, 0.12); break;
+      case "power": [0, 4, 7, 12].forEach((n, i) => tone("triangle", 440 * 2 ** (n / 12), 440 * 2 ** (n / 12) * 1.01, 0.5, 0.1, i * 0.09)); break;
+      case "door": tone("sawtooth", 90, 40, 0.5, 0.15); noise(0.5, 0.15, 400, 100, "lowpass"); break;
+      case "gate": tone("sawtooth", 70, 35, 0.6, 0.2); noise(0.4, 0.3, 300, 80, "lowpass"); break;
+      case "urn": noise(0.25, 0.3, 4000, 1500); tone("triangle", 1200, 700, 0.1, 0.05); break;
+      case "chest": tone("triangle", 330, 660, 0.25, 0.1); tone("triangle", 495, 990, 0.3, 0.08, 0.12); break;
+      case "roar": tone("sawtooth", 160, 50, 0.9, 0.18); noise(0.9, 0.2, 500, 120, "lowpass"); break;
+      case "empty": tone("square", 180, 160, 0.06, 0.05); break;
+      case "win": [0, 3, 7, 12, 15].forEach((n, i) => tone("triangle", 330 * 2 ** (n / 12), 330 * 2 ** (n / 12), 0.6, 0.1, i * 0.12)); break;
+    }
   } catch {}
 }
+
+// ---------- music: a low drone, distant bells, and a heartbeat for the boss ----------
+let mus = null;
+export function music(mode) {
+  try {
+    const a = audio();
+    if (!mus) {
+      const out = a.createGain(); out.gain.value = muted ? 0 : 0.5; out.connect(master);
+      const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 260; lp.connect(out);
+      for (const f of [55, 55.4, 82.4]) { const o = a.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; const v = a.createGain(); v.gain.value = f > 60 ? 0.012 : 0.03; o.connect(v); v.connect(lp); o.start(); }
+      const lfo = a.createOscillator(); lfo.frequency.value = 0.07; const lg = a.createGain(); lg.gain.value = 120; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+      const dl = a.createDelay(1.5); dl.delayTime.value = 0.55; const fb = a.createGain(); fb.gain.value = 0.45; dl.connect(fb); fb.connect(dl); dl.connect(out);
+      mus = { out, dl, mode: "explore", next: a.currentTime + 2, beat: 0 };
+      setInterval(() => {
+        const t = a.currentTime;
+        if (mus.mode === "boss" && t > mus.beat) { // heartbeat
+          for (const d of [0, 0.18]) { const o = a.createOscillator(), v = a.createGain(); o.frequency.setValueAtTime(70, t + d); o.frequency.exponentialRampToValueAtTime(35, t + d + 0.2); v.gain.setValueAtTime(0.35, t + d); v.gain.exponentialRampToValueAtTime(0.001, t + d + 0.22); o.connect(v); v.connect(mus.out); o.start(t + d); o.stop(t + d + 0.25); }
+          mus.beat = t + 0.85;
+        }
+        if (t > mus.next) { // a far-off bell from a minor scale
+          const notes = [220, 261.6, 293.7, 329.6, 392, 440, 523.3];
+          const f = notes[Math.floor(Math.random() * notes.length)] * (mus.mode === "boss" ? 0.5 : 1);
+          const o = a.createOscillator(), v = a.createGain(); o.type = "triangle"; o.frequency.value = f;
+          v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.05, t + 0.02); v.gain.exponentialRampToValueAtTime(0.0001, t + 3);
+          o.connect(v); v.connect(mus.dl); v.connect(mus.out); o.start(t); o.stop(t + 3.1);
+          mus.next = t + (mus.mode === "boss" ? 1.6 : 3 + Math.random() * 4);
+        }
+      }, 100);
+    }
+    if (mode) mus.mode = mode;
+  } catch {}
+}
+export function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.9; return muted; }
