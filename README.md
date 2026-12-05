@@ -13,7 +13,8 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 | Fireball | K / X (costs 1 mana; mana refills on its own) |
 | Drink a potion | R (+2 hearts; carry up to 3) |
 | Switch view | 1 2 3 / Tab |
-| First person | ← → turn, A D strafe, click the view for mouse look (left = staff, right = fireball) |
+| First person | ← → turn, PgUp / PgDn look up and down (Home levels out), A D strafe, click the view for mouse look (left = staff, right = fireball) |
+| Xbox controller | A staff · X or RT fireball · B potion · Y next view · LB previous view · left stick move · right stick look (swings the camera in HD-2D) · d-pad moves · Menu pause · View pixelate. Rumbles when you're hit. |
 | HD-2D | Q / E swing the camera, F tilt-shift on/off |
 | Pixelate | P (per view) |
 | Pause / music | Esc / M |

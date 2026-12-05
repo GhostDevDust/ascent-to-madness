@@ -80,6 +80,17 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     }
   } };
 
+  // ---- ceiling: dark stone vaults, only drawn in first person (the overhead views look in from above)
+  const ceilC = document.createElement("canvas"); ceilC.width = ceilC.height = 32;
+  { const g = ceilC.getContext("2d");
+    for (const [ox, oy] of [[0, 0], [16, 0], [0, 16], [16, 16]]) g.drawImage(wallTop(ox * 3 + oy), ox, oy);
+    g.fillStyle = PAL["1"]; g.fillRect(0, 0, 32, 3); g.fillRect(0, 0, 3, 32); // beams
+    g.fillStyle = PAL["5"]; g.fillRect(0, 3, 32, 1); g.fillRect(3, 0, 1, 32); }
+  const ceilTex = nearest(new THREE.CanvasTexture(ceilC)); ceilTex.wrapS = ceilTex.wrapT = THREE.RepeatWrapping; ceilTex.repeat.set(m.w / 2, m.h / 2);
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: ceilTex }));
+  ceiling.rotation.x = Math.PI / 2; ceiling.position.set(m.w / 2, wallH, m.h / 2); ceiling.visible = false;
+  scene.add(ceiling);
+
   // ---- pillars, slime, torches
   const pillarMat = new THREE.MeshLambertMaterial({ map: faceTexes[1] });
   const pillarGeo = new THREE.CylinderGeometry(0.28, 0.32, wallH, 10);
@@ -226,6 +237,7 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     view = f;
     const L = (a, b) => a + (b - a) * f;
     lowWalls.set(f);
+    ceiling.visible = f > 0.9;
     hemi.intensity = L(HD.ambient, FP.ambient);
     scene.fog.density = L(HD.fog, FP.fog);
     motes.material.size = L(HD.mote, FP.mote);

@@ -59,7 +59,8 @@
     <tr><td>Fireball</td><td>K / X</td></tr>
     <tr><td>Drink a potion</td><td>R</td></tr>
     <tr><td>Switch view</td><td>1 2 3 / Tab</td></tr>
-    <tr><td>First person</td><td>← → turn · A D strafe · click for mouse (left staff, right fire)</td></tr>
+    <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right fire)</td></tr>
+    <tr><td>Xbox controller</td><td>A staff · X / RT fireball · B potion · Y / LB view · sticks move &amp; look · Menu pause</td></tr>
     <tr><td>Pause · music</td><td>Esc · M</td></tr>
   </table>
   <p class="go">Press any key</p>
@@ -102,7 +103,7 @@ function start() {
   runStart = performance.now();
 }
 start();
-window.dc = () => ({ s, view, fpBlend, Wd, renderer }); // for tests
+window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -115,12 +116,15 @@ addEventListener("resize", size); size();
 
 // ---------- views ----------
 let view = HD, from = HD, tT = 1, tLen = 1;
-let camYaw = 0, camYawT = 0, bobT = 0, shake = 0;
+let camYaw = 0, camYawT = 0, bobT = 0, shake = 0, pitch = 0; // pitch: first-person look up (+) / down (-)
+const PITCH_MAX = 1.0;
+const lookUpDown = (d) => { pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch + d)); };
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 function hdPose() { return { pos: v3(s.p.x + Math.sin(camYaw) * 13.5, 7.4, s.p.y + Math.cos(camYaw) * 13.5), look: v3(s.p.x, 0.6, s.p.y), fov: 30 }; }
 function fpPose() {
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face), bob = Math.sin(bobT) * 0.035;
-  return { pos: v3(s.p.x, EYE + bob, s.p.y), look: v3(s.p.x + fx, EYE + bob - 0.02, s.p.y + fy), fov: 72 };
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  return { pos: v3(s.p.x, EYE + bob, s.p.y), look: v3(s.p.x + fx * cp, EYE + bob - 0.02 + sp, s.p.y + fy * cp), fov: 72 };
 }
 const camPos = v3(0, 0, 0), camLook = v3(0, 0, 0);
 let fpBlend = 0;
@@ -150,21 +154,58 @@ let locked = false, mouseMelee = false, mouseFire = false;
 cv.addEventListener("click", () => { if (started && view === FP) cv.requestPointerLock?.(); });
 cv.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("pointerlockchange", () => { locked = document.pointerLockElement === cv; });
-addEventListener("mousemove", (e) => { if (locked && view === FP && tT >= 1 && !paused) s.p.face += e.movementX * 0.0025; });
+addEventListener("mousemove", (e) => { if (locked && view === FP && tT >= 1 && !paused) { s.p.face += e.movementX * 0.0025; lookUpDown(-e.movementY * 0.0022); } });
+
+// ---------- Xbox / standard controller ----------
+// A staff · X or RT fireball · B potion · Y next view · LB previous view · left stick move · right stick look (camera in HD-2D)
+// Menu pause / start · View pixelate · d-pad also moves
+const pad = { cur: [], prev: [], axes: [0, 0, 0, 0], gp: null };
+const PB = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+function pollPad() {
+  const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected) || null;
+  pad.gp = gp;
+  pad.cur = gp ? gp.buttons.map((b) => b.pressed || b.value > 0.5) : [];
+  pad.axes = gp ? [0, 1, 2, 3].map((i) => { const a = gp.axes[i] || 0; return Math.abs(a) < 0.18 ? 0 : (a - Math.sign(a) * 0.18) / 0.82; }) : [0, 0, 0, 0];
+}
+const padHeld = (b) => !!pad.cur[b];
+const padHit = (b) => !!pad.cur[b] && !pad.prev[b];
+function rumble(strong, weak, ms) { try { pad.gp?.vibrationActuator?.playEffect("dual-rumble", { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); } catch {} }
+addEventListener("gamepadconnected", () => toast("Controller connected. A staff · X fireball · B potion · Y switch view", 4));
+// menu-type buttons go through the same handler as the keyboard
+function padMenus() {
+  if (!pad.gp) return;
+  if (!started) { if ([PB.A, PB.B, PB.X, PB.Y, PB.MENU].some(padHit)) { handleKey("Enter"); pad.prev = pad.cur; } return; } // the start press doesn't also swing
+  if (padHit(PB.MENU) || (paused && padHit(PB.B))) { handleKey("Escape"); return; }
+  if (paused) return;
+  if (padHit(PB.Y)) handleKey("Tab");
+  if (padHit(PB.LB)) handleKey("PrevView");
+  if (padHit(PB.VIEW)) handleKey("KeyP");
+}
 addEventListener("mousedown", (e) => { if (!locked) return; if (e.button === 2) mouseFire = true; else mouseMelee = true; });
 
 function readInput(dt) {
+  const [lx, ly, rx, ry] = pad.axes;
+  const dx = (padHeld(PB.RIGHT) ? 1 : 0) - (padHeld(PB.LEFT) ? 1 : 0), dy = (padHeld(PB.DOWN) ? 1 : 0) - (padHeld(PB.UP) ? 1 : 0);
   const L = kb.held("ArrowLeft", "KeyA") ? 1 : 0, Rt = kb.held("ArrowRight", "KeyD") ? 1 : 0;
   const U = kb.held("ArrowUp", "KeyW") ? 1 : 0, Dn = kb.held("ArrowDown", "KeyS") ? 1 : 0;
-  const base = { melee: kb.hit("Space", "KeyJ", "KeyZ") || mouseMelee, fire: kb.hit("KeyK", "KeyX", "KeyC") || mouseFire, drink: kb.hit("KeyR") };
-  if (view === TOP) return { ...base, mx: Rt - L, my: Dn - U };
+  const base = {
+    melee: kb.hit("Space", "KeyJ", "KeyZ") || mouseMelee || padHit(PB.A) || padHit(PB.RB),
+    fire: kb.hit("KeyK", "KeyX", "KeyC") || mouseFire || padHit(PB.X) || padHit(PB.RT),
+    drink: kb.hit("KeyR") || padHit(PB.B),
+  };
+  // keyboard and stick add up, then get clamped to length 1 by the game
+  const ix = Rt - L + lx + dx, iy = Dn - U + ly + dy;
+  if (view === TOP) return { ...base, mx: ix, my: iy };
   if (view === HD) {
-    const ix = Rt - L, iy = Dn - U, c = Math.cos(camYaw), sn = Math.sin(camYaw);
+    camYawT += rx * 2.2 * dt; // right stick swings the camera
+    const c = Math.cos(camYaw), sn = Math.sin(camYaw);
     return { ...base, mx: ix * c + iy * sn, my: -ix * sn + iy * c };
   }
-  s.p.face += ((kb.held("ArrowRight") ? 1 : 0) - (kb.held("ArrowLeft") ? 1 : 0)) * 2.4 * dt;
+  // first person: arrows / right stick turn and look; WASD / left stick walk and strafe
+  s.p.face += ((kb.held("ArrowRight") ? 1 : 0) - (kb.held("ArrowLeft") ? 1 : 0) + rx * 1.25) * 2.4 * dt;
+  lookUpDown(((kb.held("PageUp") ? 1 : 0) - (kb.held("PageDown") ? 1 : 0) - ry) * 1.8 * dt);
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face);
-  const fwd = U - Dn, str = (kb.held("KeyD", "KeyE") ? 1 : 0) - (kb.held("KeyA", "KeyQ") ? 1 : 0);
+  const fwd = U - Dn - ly - dy, str = (kb.held("KeyD", "KeyE") ? 1 : 0) - (kb.held("KeyA", "KeyQ") ? 1 : 0) + lx + dx;
   return { ...base, mx: (fx * fwd - fy * str) * 0.8, my: (fy * fwd + fx * str) * 0.8, aim: { x: fx, y: fy } };
 }
 
@@ -238,10 +279,10 @@ function onEvents() {
       case "rise": hint("rose", "Skeletons get back up unless their bones are burned.", 3.5); break;
       case "burn": Wd.burst(e.x, e.y, 20, ["9", "a", "b", "8"], 0.4, 1.2); top.burst(e.x, e.y, 18, ["9", "a", "b"]); break;
       case "boom": boomFx(e.x, e.y, e.big); break;
-      case "slam": Wd.burst(e.x, e.y, 16, ["6", "7", "5"], 0.1, 1.2); shake = Math.max(shake, 0.5); top.kick(0.8); break;
+      case "slam": rumble(0.5, 0.3, 160); Wd.burst(e.x, e.y, 16, ["6", "7", "5"], 0.1, 1.2); shake = Math.max(shake, 0.5); top.kick(0.8); break;
       case "urn": Wd.burst(e.x, e.y, 12, ["6", "7", "3", "4"], 0.4); top.burst(e.x, e.y, 10, ["6", "7", "4"]); break;
       case "chest": Wd.burst(e.x, e.y, 20, ["9", "8", "a"], 0.6, 1.2); top.burst(e.x, e.y, 16, ["9", "8"]); break;
-      case "hurt": post.o.hurt = 1; shake = Math.max(shake, 0.25); top.kick(0.5); break;
+      case "hurt": rumble(0.7, 0.5, 220); post.o.hurt = 1; shake = Math.max(shake, 0.25); top.kick(0.5); break;
       case "secret": Wd.burst(e.x, e.y, 30, ["6", "7", "5", "9"], 0.9, 1.2); top.burst(e.x, e.y, 24, ["6", "7", "9"]); toast("The cracked wall crumbles! A hidden alcove…"); shake = Math.max(shake, 0.3); break;
       case "room": banner(e.name, s.seenRooms.size === 1 ? "Level 1" : ""); if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800); break;
       case "boss": banner("The Bone Warden", "Guardian of the chapel", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
@@ -293,10 +334,12 @@ function showEnd(win) {
 }
 function showPause() {
   paused = true; document.exitPointerLock?.();
-  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Fireball", "K / X")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · A D strafe · click for mouse")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc to carry on</p>`;
+  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Fireball", "K / X")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look")}${statRow("Xbox controller", "A staff · X / RT fireball · B potion · Y / LB view · sticks move &amp; look · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc / Menu to carry on</p>`;
   ov.hidden = false;
 }
-addEventListener("keydown", (e) => {
+addEventListener("keydown", (e) => handleKey(e.code));
+function handleKey(code) {
+  const e = { code };
   if (e.code === "KeyM") { const m = toggleMute(); toast(m ? "Sound off" : "Sound on", 1.2); return; }
   if (e.code === "KeyP" && view !== TOP) { pixelFor[view] = pixelFor[view] > 1 ? 1 : 3; post.setPixel(pixelFor[view]); tip(); return; }
   if (e.code === "KeyF" && view === HD) { tiltOn = !tiltOn; tip(); return; }
@@ -307,6 +350,8 @@ addEventListener("keydown", (e) => {
     if (e.code === "Digit2") setView(HD);
     if (e.code === "Digit3") setView(FP);
     if (e.code === "Tab" || e.code === "KeyV") setView((view + 1) % 3);
+    if (e.code === "PrevView") setView((view + 2) % 3);
+    if (e.code === "Home") pitch = 0;
     return;
   }
   if (endT > 0) return;
@@ -315,7 +360,7 @@ addEventListener("keydown", (e) => {
   else if (mode === "dead") respawn(s);
   else setTimeout(() => toast("Space: staff strike · K: fireball · 1 2 3: switch view", 5), 2800);
   mode = "play"; started = true; ov.hidden = true;
-});
+}
 document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && view === FP && !paused) { /* Esc in the browser just frees the mouse */ } });
 syncViewUi();
 
@@ -323,6 +368,7 @@ syncViewUi();
 let last = performance.now(), T = 0;
 function loop(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
+  pollPad(); padMenus();
   if (!paused) T += dt;
   endT = Math.max(0, endT - dt);
   if ((toastT -= dt) <= 0) toastEl.hidden = true;
@@ -391,6 +437,7 @@ function loop(now) {
   if (!(view === TOP && !switching)) post.render(Wd.scene, camera, T);
   if (view === TOP || (switching && from === TOP)) top.draw(s, dt);
   kb.endFrame();
+  pad.prev = pad.cur;
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
