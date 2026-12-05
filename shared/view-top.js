@@ -89,6 +89,14 @@ export function createTopView(cv) {
       else g.drawImage(sprite(it.type), X, Y);
     }
 
+    // danger rings while an enemy winds up a strike
+    for (const e of s.enemies) {
+      if (!e.alive || e.state !== "wind") continue;
+      const reach = (e.type === "warden" ? 1.85 : 1.3) * T, k = Math.min(1, Math.max(0, 1 - e.st / (e.type === "warden" ? 0.6 : 0.45)));
+      const r = reach * (0.6 + 0.4 * k), n = Math.round(r * 0.9);
+      for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + s.time * 2; px(k > 0.7 ? "9" : "a", e.x * T + Math.cos(a) * r, e.y * T + Math.sin(a) * r * 0.8, 1, 1); }
+    }
+
     // actors, drawn back to front
     const actors = [];
     for (const e of s.enemies) {

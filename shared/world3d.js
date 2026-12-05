@@ -178,6 +178,15 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
   const bbs = new Map(); // thing -> billboard
   const bbFor = (thing, size, shadow) => { let b = bbs.get(thing); if (!b) { b = billboard(size, shadow); bbs.set(thing, b); } return b; };
 
+  // danger rings on the floor while an enemy winds up a strike (radius = its reach)
+  const ringGeo = new THREE.RingGeometry(0.92, 1, 48);
+  const rings = new Map();
+  const ringFor = (e) => {
+    let r = rings.get(e);
+    if (!r) { r = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x39ff6a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide })); r.rotation.x = -Math.PI / 2; scene.add(r); rings.set(e, r); }
+    return r;
+  };
+
   // glowing fireball sprites
   const fireSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("fire", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
   const fireSprites = new Map();
@@ -250,7 +259,7 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     for (const e of s.enemies) {
       const size = e.type === "warden" ? 2.5 : 1.25;
       const b = bbFor(e, size);
-      if (!e.alive) { b.hide(true); continue; }
+      if (!e.alive) { b.hide(true); if (rings.has(e)) rings.get(e).visible = false; continue; }
       b.hide(false);
       const flip = !fp && e.face < 0;
       let name = e.type, frame = Math.floor(e.t * (e.type === "skeleton" ? 5 : 4)), lift = 0.1;
@@ -262,6 +271,13 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
       }
       if (e.type === "warden") { if (["wind", "strike", "volley"].includes(e.state)) name = "warden_atk"; lift = 0; }
       b.set(sprite(name, frame, flip), e.x, e.y, lift, faceCam(e.x, e.y));
+      const ring = ringFor(e);
+      ring.visible = e.state === "wind";
+      if (ring.visible) {
+        const reach = e.type === "warden" ? 1.85 : 1.3, k = Math.min(1, Math.max(0, 1 - e.st / (e.type === "warden" ? 0.6 : 0.45)));
+        ring.scale.setScalar(reach * (0.6 + 0.4 * k)); ring.position.set(e.x, 0.03, e.y);
+        ring.material.opacity = 0.35 + 0.5 * k;
+      }
       const windFlash = (e.state === "wind" || e.state === "volley") && Math.floor(t * 16) % 2;
       b.flash((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || windFlash, windFlash ? 0x2a6a3a : 0x39ff6a);
     }

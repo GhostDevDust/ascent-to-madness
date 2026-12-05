@@ -271,8 +271,12 @@ function showEnd(win) {
   if (win) {
     const secs = Math.round((performance.now() - runStart) / 1000);
     const st = s.stats;
+    let best = 0; try { best = +localStorage.getItem("dc-best-1") || 0; } catch {}
+    const newBest = !best || secs < best;
+    if (newBest) try { localStorage.setItem("dc-best-1", secs); } catch {}
+    const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
     ov.innerHTML = `<h1>You escaped</h1><p class="sub">Level 1 complete</p><p>The stairs spiral down into the deeper dark…</p>
-      <table>${statRow("Time", `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`)}${statRow("Enemies destroyed", st.kills)}${statRow("Secrets found", `${st.secrets} / 1`)}${statRow("Upgrades", `${st.upgrades} / 2`)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
+      <table>${statRow("Time", fmt(secs) + (newBest ? (best ? "  new best!" : "") : `  (best ${fmt(best)})`))}${statRow("Enemies destroyed", st.kills)}${statRow("Secrets found", `${st.secrets} / 1`)}${statRow("Upgrades", `${st.upgrades} / 2`)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
       ${st.secrets ? "" : "<p>(Something in the library is hiding. Look closely next time.)</p>"}
       <p class="go">Press any key to play again</p>`;
     mode = "won";
