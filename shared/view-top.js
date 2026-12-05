@@ -74,7 +74,7 @@ export function createTopView(cv) {
 
   function digits(n, x, y) { String(n).split("").forEach((d, i) => g.drawImage(sprite("d" + d), x + i * 4, y)); }
 
-  function draw(s, dt) {
+  function draw(s, dt, mapping = false) {
     const m = s.m, p = s.p;
     if (!base || lastS !== s || lastOpen !== openCount(s)) buildBase(s);
     const isWall = (x, y) => "#T".includes(m.cells[y]?.[x] ?? "#");
@@ -233,9 +233,23 @@ export function createTopView(cv) {
 
     parts = parts.filter((q) => (q.life -= dt) > 0);
     for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.9; q.vy *= 0.9; px(q.c, q.x, q.y, q.life > 0.3 ? 2 : 1, q.life > 0.3 ? 2 : 1); }
+    // wisps
+    for (const w of s.wisps) { const X = Math.round(w.x * T), Y = Math.round(w.y * T - w.h * HP), f = Math.floor(s.time * 10) % 3; px("a", X - 2, Y - 2 - (f === 1), 4, 4); px("9", X - 1, Y - 3 - f % 2, 2, 4); px("8", X - 1, Y, 1, 1); }
+    // the ward: a dotted shimmer around you
+    if (p.ward > 0) for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + s.time * 2; px(i % 2 ? "4" : "8", p.x * T + Math.cos(a) * 9, p.y * T - p.h * HP - 6 + Math.sin(a) * 9); }
+    // the scrying map: unexplored places are blank parchment-dark, enemies show through walls, noticed cracked walls carry a rune
+    if (mapping) {
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!s.seen[y * m.w + x]) { px("1", x * T, y * T, T, T); if ((x + y) % 3 === 0) px("2", x * T + 7, y * T + 7, 2, 2); }
+      for (const sec of Object.values(s.secrets)) if (sec.noticed && !sec.open) { const X = sec.x * T, Y = sec.y * T; if (Math.floor(s.time * 3) % 2) { px("9", X + 7, Y + 3, 2, 10); px("9", X + 4, Y + 5, 8, 2); } }
+      for (const e of s.enemies) {
+        if (!e.alive || Math.hypot(e.x - p.x, e.y - p.y) > 14) continue;
+        const X = Math.round(e.x * T), Y = Math.round(e.y * T), k = Math.floor(s.time * 4 + e.t) % 2;
+        px("1", X - 3, Y - 3, 6, 6); px(e.type === "dragon" ? "9" : k ? "8" : "4", X - 2, Y - 2, 4, 4);
+      }
+    }
     // darkness: everything is dim except around lights (lit torches, you, your flame, fireballs, glowing things)
     dg.globalCompositeOperation = "source-over"; dg.clearRect(0, 0, dark.width, dark.height);
-    dg.fillStyle = "rgba(8,5,14,.88)"; dg.fillRect(0, 0, dark.width, dark.height);
+    dg.fillStyle = mapping ? "rgba(8,5,14,0)" : "rgba(8,5,14,.88)"; dg.fillRect(0, 0, dark.width, dark.height);
     dg.globalCompositeOperation = "destination-out";
     const light = (x, y, r, a = 1) => {
       const sx = (x * T - camX) / 2, sy = (y * T - camY) / 2, rr = r * T / 2;
@@ -246,6 +260,7 @@ export function createTopView(cv) {
     };
     for (const t of m.torches) if (s.lit.has(`${t.x},${t.y}`)) light(t.x + 0.5, t.y + 1, 4.2);
     light(p.x, p.y - p.h * HP / T, p.torch ? 5 : 1.9);
+    for (const w of s.wisps) light(w.x, w.y - w.h * HP / T, 4.5 * Math.min(1, w.life / 2));
     for (const sh of s.shots) if (sh.kind !== "bone") light(sh.x, sh.y - (sh.h ?? 0.6) * HP / T, sh.kind === "fire" ? 2.2 : 1.2, 0.8);
     for (const it of s.items) if (!it.taken && it.type !== "potion") light(it.x, it.y, 1.3, 0.7);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const c = m.cells[y][x]; if (c === "~" && (x + y) % 2 === 0) light(x + 0.5, y + 0.5, 1.4, 0.35); if (c === "X") light(x + 0.5, y + 0.5, 2.2); }

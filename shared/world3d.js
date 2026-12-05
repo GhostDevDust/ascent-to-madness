@@ -223,6 +223,11 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   }
 
   const selfLight = new THREE.PointLight(0xc8ffd8, 1, 3.2, 1.3); scene.add(selfLight);
+  // wisps (floating flames from the Fire + Levitate weave) and the ward bubble
+  const wispLights = [0, 1].map(() => { const L = new THREE.PointLight(0x39ff6a, 0, 6, 1.3); scene.add(L); return L; });
+  const wispSprites = [];
+  const wardBubble = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 12), new THREE.MeshBasicMaterial({ color: 0x9a86c4, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  wardBubble.visible = false; scene.add(wardBubble);
   const staffFlame = new THREE.Sprite(flameMats[0]); staffFlame.scale.set(0.36, 0.36, 1); staffFlame.visible = false; scene.add(staffFlame);
   // a fixed pool of torch lights, moved to the torches nearest the camera each frame (keeps the shader cheap)
   const torchLights = Array.from({ length: TORCH_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 7, 1.2); scene.add(L); return L; });
@@ -484,6 +489,19 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     mp.needsUpdate = true;
 
     tickBridges(dt, camYaw);
+    // wisps hover and bob, lighting the room
+    while (wispSprites.length < s.wisps.length) { const sp = new THREE.Sprite(flameMats[0]); sp.scale.set(0.5, 0.5, 1); scene.add(sp); wispSprites.push(sp); }
+    wispSprites.forEach((sp, i) => {
+      const w = s.wisps[i];
+      sp.visible = !!w;
+      if (!w) return;
+      const bob = Math.sin(w.t * 2.3 + i) * 0.12, fade = Math.min(1, w.life / 2);
+      sp.material = flameMats[Math.floor(t * 10 + i) % 3]; sp.position.set(w.x, w.h + bob, w.y); sp.scale.setScalar(0.5 * (0.7 + 0.3 * fade));
+      if (Math.random() < 0.3) burst(w.x, w.y, 1, ["9", "a"], w.h + bob, 0.2, 0.04);
+    });
+    wispLights.forEach((L, i) => { const w = s.wisps[s.wisps.length - 1 - i]; L.intensity = w ? 6 * Math.min(1, w.life / 2) : 0; if (w) L.position.set(w.x, w.h, w.y); });
+    wardBubble.visible = s.p.ward > 0 && view < 0.8;
+    if (wardBubble.visible) { wardBubble.position.set(s.p.x, s.p.h + 0.75, s.p.y); wardBubble.material.opacity = 0.14 + 0.06 * Math.sin(t * 5) + (s.p.ward > 1 ? 0.06 : 0); }
     // your own light: a faint glow around you, and a bright flame when you hold one up on the staff
     const p = s.p;
     selfLight.position.set(p.x, p.h + 1.2, p.y);
@@ -599,7 +617,15 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   }
 
   blend(0);
-  return { scene, tick, blend, burst, bolt, wallH, bridges };
+  // a ring of fire around a point (Purging Flame)
+  function fireRing(x, z, r, h = 0.3) {
+    for (let i = 0; i < 40; i++) {
+      const a = i / 40 * Math.PI * 2, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "9" : "a"]);
+      p.scale.setScalar(0.12); p.position.set(x + Math.cos(a) * r * 0.3, h, z + Math.sin(a) * r * 0.3); scene.add(p);
+      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * r * 2.4, 1.2 + Math.random(), Math.sin(a) * r * 2.4), life: 0.45 });
+    }
+  }
+  return { scene, tick, blend, burst, bolt, fireRing, wallH, bridges };
 }
 
 // ---------- post: render to a texture, then tilt-shift + bloom + vignette + grain ----------

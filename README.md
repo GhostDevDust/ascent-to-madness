@@ -31,6 +31,28 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 
 You start with Fireball and Heal. The Scroll of Levitate is in the Hall of Pillars (a potion floats out in its slime pit) and the Scroll of Lightning is in the Silent Library.
 
+## Views
+
+- **1 · Scrying map** (the handheld view): only shows places you've explored, shows enemies through walls, and marks cracked walls you've walked past. The world slows to a crawl while it's open, but it draws on your mana, and you can't attack in it. Paths drawn on the map are real while you're looking at it.
+- **2 · Explore** (HD-2D): looking around and solving puzzles.
+- **3 · Combat** (first person): fighting, aiming up and down, reading runes.
+- **Tab** switches explore / combat; **1** opens and closes the map.
+
+## Weaving spells
+
+Pick a spell (4-7), then **Shift + another spell's number** to weave it in, then cast. A weave costs one less mana than both spells. A plain number key goes back to a single spell. Controller: hold LT and press RB.
+
+| Weave | |
+|---|---|
+| Fireball + Lightning | **Storm Orb**: a fireball that bursts into chain lightning |
+| Fireball + Levitate | **Wisp**: a floating flame that lights the room (and torches) and burns what comes close, for 20 s |
+| Fireball + Heal | **Purging Flame**: a ring of fire that sears the undead and heals you |
+| Heal + Lightning | **Quickening**: +1 heart and a burst of speed |
+| Heal + Levitate | **Ward**: a bubble that blocks the next two hits |
+| Levitate + Lightning | **Skybolt**: lightning that arcs up to anything perched above you, in any view |
+
+Discovered weaves are listed in the pause menu.
+
 ## Tricks with the views
 
 - **Darkness:** most rooms start dark. Hit a wall torch with a fireball to light it, or **hold the cast button with Fireball selected** to raise a flame on your staff (a torch that lights the way and any torch it touches; it slowly uses mana). A tap still throws a fireball.

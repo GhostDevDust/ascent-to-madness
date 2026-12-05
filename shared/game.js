@@ -13,6 +13,17 @@ export const SPELLS = {
   levitate: { name: "Levitate", cost: 2 },
 };
 export const SPELL_ORDER = ["fire", "lightning", "heal", "levitate"];
+// Weaving: two spells cast together make something new (costs one less than both)
+export const COMBOS = {
+  "fire+lightning": { name: "Storm Orb", cost: 2, desc: "a fireball that bursts into chain lightning" },
+  "fire+levitate": { name: "Wisp", cost: 2, desc: "a floating flame that lights the room and burns what comes close" },
+  "fire+heal": { name: "Purging Flame", cost: 3, desc: "a ring of fire that sears the undead and heals you" },
+  "heal+lightning": { name: "Quickening", cost: 4, desc: "+1 heart and a burst of speed" },
+  "heal+levitate": { name: "Ward", cost: 4, desc: "a bubble that blocks the next two hits" },
+  "levitate+lightning": { name: "Skybolt", cost: 3, desc: "lightning that arcs up to anything perched above you" },
+};
+export const comboKey = (a, b) => [a, b].sort().join("+");
+const MAP_SLOW = 0.2, MAP_DRAIN = 1.5; // the scrying map slows the world and draws on your mana
 const RAISE_TIME = 7, RAISE_RANGE = 7.5; // Levitate near a broken walkway lifts its stones into place for a while
 const LEVITATE_TIME = 4, BOLT_RANGE = 6, BOLT_CHAIN = 2.8, BOLT_DMG = 2;
 const STEP = 0.4, GRAV = 14, WALL_H = 3.6, TORCH_DRAIN = 2.5, HOLD = 0.3;
@@ -37,7 +48,7 @@ export function newGame() {
   const s = {
     m: { w, h, cells: [], exit: null, torches: [] },
     rooms: ROOMS, enemies: [], items: [], props: {}, shots: [], doors: {},
-    secrets: {}, hidden: {}, struct: {}, lit: new Set(), view: 1, camYaw: 0, boss: "idle", bossRef: null, room: null, seenRooms: new Set(), hints: new Set(),
+    secrets: {}, hidden: {}, struct: {}, lit: new Set(), view: 1, camYaw: 0, boss: "idle", wisps: [], weavesFound: new Set(), seen: new Uint8Array(w * h), bossRef: null, room: null, seenRooms: new Set(), hints: new Set(),
     checkpoint: null, time: 0, events: [], won: false, dead: false,
     stats: { kills: 0, secrets: 0, potions: 0, upgrades: 0, deaths: 0 },
   };
@@ -91,7 +102,7 @@ export function newGame() {
 }
 
 function newPlayer(x, y) {
-  return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, torchT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0, spells: ["fire", "heal"], spell: "fire", lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
+  return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, torchT: 0, weave: null, ward: 0, wardT: 0, quickT: 0, mapT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0, spells: ["fire", "heal"], spell: "fire", lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
     walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
 }
 function newEnemy(type, x, y, i) {
@@ -294,6 +305,7 @@ function kill(s, e, byFire) {
 function hurtPlayer(s, fromX, fromY, dmg = 1) {
   const p = s.p;
   if (p.inv > 0 || s.dead) return;
+  if (p.ward > 0) { p.ward--; p.inv = 0.6; ev(s, "wardblock", { left: p.ward }); sfx("hit"); return; } // the ward takes it
   p.hp -= dmg; p.inv = 1.1;
   const dx = p.x - fromX, dy = p.y - fromY, d = Math.hypot(dx, dy) || 1;
   p.kx = (dx / d) * 9; p.ky = (dy / d) * 9;
@@ -321,6 +333,18 @@ export function update(s, dt, input) {
   if (s.won || s.dead) return;
   if (input.view !== undefined) s.view = input.view;
   if (input.camYaw !== undefined) s.camYaw = input.camYaw;
+  // the scrying map: you move as normal while the world crawls, and it draws on your mana
+  const mapping = !!input.map, wdt = mapping ? dt * MAP_SLOW : dt;
+  if (mapping) {
+    p.manaT = 0;
+    if ((p.mapT += dt) >= MAP_DRAIN) { p.mapT = 0; p.mana = Math.max(0, p.mana - 1); if (p.mana === 0) ev(s, "mapfade"); }
+  }
+  p.quickT = Math.max(0, p.quickT - dt);
+  if (p.wardT > 0 && (p.wardT -= dt) <= 0) { p.ward = 0; ev(s, "wardend"); }
+  for (const sec of Object.values(s.secrets)) if (!sec.open && !sec.noticed && Math.hypot(sec.x + 0.5 - p.x, sec.y + 0.5 - p.y) < 2.6) sec.noticed = true;
+  // remember what you've seen, for the map
+  { const cx = Math.floor(p.x), cy = Math.floor(p.y), W = s.m.w;
+    for (let y = cy - 5; y <= cy + 5; y++) for (let x = cx - 5; x <= cx + 5; x++) if (x >= 0 && y >= 0 && x < W && y < s.m.h) s.seen[y * W + x] = 1; }
 
   // walking and facing
   let { mx = 0, my = 0 } = input;
@@ -331,7 +355,7 @@ export function update(s, dt, input) {
   else if (p.moving && p.melee <= 0) p.face = Math.atan2(my, mx);
   p.dir = dirOf(p.face);
   if (p.moving) p.walk += dt * 7;
-  const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1);
+  const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1) * (p.quickT > 0 ? 1.4 : 1);
   move(s, p, mx * SPEED * slow * dt + p.kx * dt, my * SPEED * slow * dt + p.ky * dt, R, p.lev > 0, true);
   // standing, climbing a stair, or falling (off a ledge, or when an illusory bridge vanishes under you)
   const under = structAt(s, p.x, p.y);
@@ -361,6 +385,7 @@ export function update(s, dt, input) {
   const fireAim = input.aim || { x: Math.cos(p.face), y: Math.sin(p.face) };
   p.aim = p.cast > 0 ? fireAim : meleeAim;
 
+  if (mapping) { input = { ...input, melee: false, cast: false, fire: false, castDown: false }; }
   // staff strike
   if (input.melee && p.melee <= 0 && p.cast <= 0) {
     p.melee = MELEE; p.meleeId++; ev(s, "swing"); sfx("swing");
@@ -389,10 +414,20 @@ export function update(s, dt, input) {
   }
 
   // spells: choose, then cast the chosen one
-  if (input.nextSpell) { const i = p.spells.indexOf(p.spell); p.spell = p.spells[(i + 1) % p.spells.length]; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
-  if (input.pickSpell && p.spells.includes(input.pickSpell) && p.spell !== input.pickSpell) { p.spell = input.pickSpell; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
+  // choosing a spell on its own clears any weave
+  if (input.nextSpell) { const i = p.spells.indexOf(p.spell); p.spell = p.spells[(i + 1) % p.spells.length]; p.weave = null; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
+  if (input.pickSpell && p.spells.includes(input.pickSpell) && (p.spell !== input.pickSpell || p.weave)) { p.spell = input.pickSpell; p.weave = null; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
+  // weave a second spell into the chosen one
+  if (input.weaveSpell && p.spells.includes(input.weaveSpell) && input.weaveSpell !== p.spell && p.weave !== input.weaveSpell) {
+    p.weave = input.weaveSpell; ev(s, "spell", { spell: p.spell, weave: p.weave }); sfx("empty");
+  }
+  if (input.nextWeave) {
+    const others = p.spells.filter((x) => x !== p.spell);
+    const i = others.indexOf(p.weave);
+    p.weave = i + 1 < others.length ? others[i + 1] : null; ev(s, "spell", { spell: p.spell, weave: p.weave }); sfx("empty");
+  }
   // Fireball: a tap throws it; holding the button raises a flame on the staff instead (a torch that slowly uses mana)
-  const holdable = input.castDown !== undefined && p.spell === "fire";
+  const holdable = input.castDown !== undefined && p.spell === "fire" && !p.weave;
   if (holdable && input.cast && p.fireCd <= 0 && p.melee <= 0) p.charging = 0;
   let release = false;
   if (p.charging >= 0) {
@@ -411,7 +446,8 @@ export function update(s, dt, input) {
     }
   }
   const wantCast = (input.cast && !holdable) || input.fire || release;
-  if (wantCast && p.fireCd <= 0 && p.melee <= 0) {
+  if (wantCast && p.weave && !input.fire && p.fireCd <= 0 && p.melee <= 0) castWeave(s, input, fireAim);
+  else if (wantCast && p.fireCd <= 0 && p.melee <= 0) {
     const spell = input.fire && !input.cast ? "fire" : p.spell, cost = SPELLS[spell].cost;
     if (spell === "heal" && p.hp >= p.maxHp) { ev(s, "fullhp"); p.fireCd = 0.25; }
     else if (p.mana < cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); }
@@ -439,14 +475,99 @@ export function update(s, dt, input) {
     else ev(s, p.potions > 0 ? "fullhp" : "nopotion");
   }
 
+  updateWisps(s, wdt);
   for (const st of s.bridgeList) if (st.raisedT > 0) {
-    st.raisedT -= dt;
+    st.raisedT -= wdt;
     if (st.raisedT < 1.5 && !st.warned) { st.warned = true; ev(s, "raisewarn"); }
     if (st.raisedT <= 0) { st.raisedT = 0; ev(s, "raiseend"); }
   }
-  updateShots(s, dt);
-  updateEnemies(s, dt);
+  updateShots(s, wdt);
+  updateEnemies(s, wdt);
   updateWorld(s, dt);
+}
+
+// ---------- weaves: two spells at once ----------
+function castWeave(s, input, aim) {
+  const p = s.p, key = comboKey(p.spell, p.weave), c = COMBOS[key];
+  if (!c) return;
+  if (p.mana < c.cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); return; }
+  if ((key === "heal+lightning") && p.hp >= p.maxHp && false) return;
+  p.mana -= c.cost; p.fireCd = FIRE_CD + 0.1; p.cast = CAST; p.aim = aim;
+  if (!s.weavesFound.has(key)) { s.weavesFound.add(key); ev(s, "newweave", { key, name: c.name, desc: c.desc }); }
+  ev(s, "weave", { key, name: c.name }); sfx("power");
+  const pitch = input.pitch || 0, eye = p.h + (input.pitch !== undefined ? 0.95 : 0.6);
+  if (key === "fire+lightning") { // Storm Orb
+    const f = FIRE[p.fireLv], cp = Math.cos(pitch);
+    s.shots.push({ kind: "fire", storm: true, x: p.x + aim.x * 0.35, y: p.y + aim.y * 0.35, h: eye, vh: Math.sin(pitch) * 7, vx: aim.x * 7 * cp, vy: aim.y * 7 * cp, r: 0.24, dmg: f.dmg + 1, blast: 1.2, life: 1.6, lv: 2, t: 0 });
+    sfx("cast");
+  } else if (key === "fire+levitate") { // Wisp
+    s.wisps.push({ x: p.x + aim.x * 0.9, y: p.y + aim.y * 0.9, h: p.h + 1.5, life: 20, t: 0 });
+  } else if (key === "fire+heal") { // Purging Flame
+    for (const e of s.enemies) {
+      if (!e.alive || (e.type !== "dragon" && Math.abs((e.h || 0) - p.h) > 1)) continue;
+      const near = hitCircles(e).some((cc) => Math.hypot(cc.x - p.x, cc.y - p.y) < 2.3 + cc.r);
+      if (!near) continue;
+      if (e.state === "bones") burnBones(s, e);
+      else damageEnemy(s, e, e.type === "dragon" ? 1 : 2, p.x, p.y, true, 6);
+    }
+    p.hp = Math.min(p.maxHp, p.hp + 1);
+    ev(s, "purge", { x: p.x, y: p.y }); sfx("boom");
+  } else if (key === "heal+lightning") { // Quickening
+    p.hp = Math.min(p.maxHp, p.hp + 1); p.quickT = 6; ev(s, "quick");
+  } else if (key === "heal+levitate") { // Ward
+    p.ward = 2; p.wardT = 12; ev(s, "ward");
+  } else if (key === "levitate+lightning") { // Skybolt: everything above you, any view
+    const pts = [[p.x, p.y, eye]], hit = [];
+    for (const e of s.enemies) {
+      if (!e.alive || (e.h || 0) < p.h + 0.8) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d > 8 || !sight(s, p.x, p.y, e.x, e.y, eye, (e.h || 0) + 0.55)) continue;
+      hit.push([d, e]);
+    }
+    hit.sort((a, b) => a[0] - b[0]);
+    for (const [, e] of hit.slice(0, 3)) {
+      pts.push([e.x, e.y, (e.h || 0) + 0.55]);
+      if (e.state === "bones") burnBones(s, e); else { damageEnemy(s, e, 3, p.x, p.y, true, 2); if (e.alive) e.stun = 1.5; }
+    }
+    if (hit.length === 0) pts.push([p.x + aim.x * 0.5, p.y + aim.y * 0.5, WALL_H - 0.1]);
+    ev(s, "bolt", { pts, hits: hit.length }); sfx("boom");
+  }
+}
+
+// chain lightning from a point (the Storm Orb's burst)
+function chainFrom(s, x, y, h) {
+  const pts = [[x, y, h]], hit = new Set();
+  let cx = x, cy = y, ch = h;
+  for (let n = 0; n < 3; n++) {
+    let best = null, bd = 3.6;
+    for (const e of s.enemies) {
+      if (!e.alive || hit.has(e)) continue;
+      const eh = (e.h || 0) + 0.55, d = Math.hypot(e.x - cx, e.y - cy);
+      if (d < bd && (e.type === "dragon" || Math.abs(eh - ch) < 1.2)) { best = e; bd = d; }
+    }
+    if (!best) break;
+    hit.add(best); const bh = best.type === "dragon" ? 1.2 : (best.h || 0) + 0.55;
+    pts.push([best.x, best.y, bh]);
+    if (best.state === "bones") burnBones(s, best); else { damageEnemy(s, best, 2, cx, cy, true, 3); if (best.alive) best.stun = 1.0; }
+    cx = best.x; cy = best.y; ch = bh;
+  }
+  if (pts.length > 1) ev(s, "bolt", { pts, hits: hit.size });
+}
+
+// wisps: floating flames that light the room and burn whatever comes close
+function updateWisps(s, dt) {
+  for (const w of s.wisps) {
+    w.life -= dt; w.t += dt;
+    for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - w.x, t.y + 0.5 - w.y) < 1.6) lightTorch(s, t.x, t.y);
+    for (const e of s.enemies) {
+      if (!e.alive || Math.abs((e.h || 0) + 0.55 - w.h) > 1.6) continue;
+      if (!hitCircles(e).some((c) => Math.hypot(c.x - w.x, c.y - w.y) < 0.9 + c.r)) continue;
+      if (e.state === "bones") { burnBones(s, e); continue; }
+      if ((e.wispT = (e.wispT || 0) - dt) <= 0) { e.wispT = 0.8; damageEnemy(s, e, 1, w.x, w.y, true, 4); }
+    }
+    if (w.life <= 0) ev(s, "wispout", { x: w.x, y: w.y });
+  }
+  s.wisps = s.wisps.filter((w) => w.life > 0);
 }
 
 // lightning: the nearest enemy in front of you that you can see, then it jumps to up to two more nearby
@@ -489,6 +610,7 @@ function castLightning(s, aim, pitch) {
 
 function explode(s, sh) {
   ev(s, "boom", { x: sh.x, y: sh.y, big: sh.blast > 0 }); sfx(sh.blast > 0 ? "boom" : "fizzle");
+  if (sh.storm) chainFrom(s, sh.x, sh.y, sh.h ?? 0.6);
   if (sh.blast > 0) {
     for (const e of s.enemies) {
       if (!e.alive) continue;
@@ -622,6 +744,7 @@ function updateWorld(s, dt) {
   const room = s.rooms.find((r) => p.x >= r.x0 && p.x < r.x1 + 1 && p.y >= r.y0 && p.y < r.y1 + 1) || null;
   if (room && room !== s.room) {
     s.checkpoint = room.spawn;
+    for (let y = room.y0 - 1; y <= room.y1 + 1; y++) for (let x = room.x0 - 1; x <= room.x1 + 1; x++) s.seen[y * s.m.w + x] = 1;
     if (!s.seenRooms.has(room.name)) {
       s.seenRooms.add(room.name);
       const dark = !s.m.torches.some((t) => s.lit.has(`${t.x},${t.y}`) && t.x >= room.x0 - 1 && t.x <= room.x1 + 1 && t.y >= room.y0 - 1 && t.y <= room.y1 + 1);
@@ -674,7 +797,7 @@ export function respawn(s) {
   const p = s.p;
   [p.x, p.y] = s.checkpoint;
   p.hp = p.maxHp; p.mana = p.maxMana; p.inv = 1.5; p.kx = p.ky = 0; p.melee = p.cast = 0; p.lev = 0; p.safeX = p.x; p.safeY = p.y;
-  p.h = topAt(s, p.x, p.y); p.falling = false; p.vh = 0; p.torch = false; p.charging = -1;
+  p.h = topAt(s, p.x, p.y); p.falling = false; p.vh = 0; p.torch = false; p.charging = -1; p.quickT = 0;
   s.shots = [];
   for (const e of s.enemies) {
     if (!e.alive) continue;
@@ -688,10 +811,10 @@ export function respawn(s) {
 
 // Keyboard state shared by the views
 export function keyboard() {
-  const down = new Set(); let pressed = new Set();
+  const down = new Set(); let pressed = new Set(), shifted = new Set();
   addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(e.code)) e.preventDefault();
-    if (!down.has(e.code)) pressed.add(e.code);
+    if (!down.has(e.code)) { pressed.add(e.code); if (e.shiftKey) shifted.add(e.code); } // remember if Shift was down at that moment
     down.add(e.code);
   });
   addEventListener("keyup", (e) => down.delete(e.code));
@@ -699,6 +822,7 @@ export function keyboard() {
   return {
     held: (...c) => c.some((k) => down.has(k)),
     hit: (...c) => c.some((k) => pressed.has(k)),
-    endFrame() { pressed = new Set(); },
+    shiftHit: (...c) => c.some((k) => shifted.has(k)),
+    endFrame() { pressed = new Set(); shifted = new Set(); },
   };
 }

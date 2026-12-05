@@ -38,6 +38,12 @@
 .spells .slot b { position: absolute; left: 3px; top: 1px; font-size: .7rem; color: #7a64a3; }
 .spells .slot i { position: absolute; right: 3px; bottom: 1px; font-size: .7rem; font-style: normal; color: #9a86c4; }
 .spells .name { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); white-space: nowrap; color: #d8d8e0; font-weight: bold; letter-spacing: .1em; text-transform: uppercase; font-size: .8rem; text-shadow: 2px 2px 0 #0e0a16; }
+.mapbadge { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; color: #9a86c4; letter-spacing: .12em; text-transform: uppercase; font-size: .78rem; background: rgba(14,10,22,.85); border: 2px solid #4b3a6b; padding: 6px 12px; pointer-events: none; }
+.mapbadge b { color: #39ff6a; }
+.mapbadge[hidden] { display: none; }
+#wardglow { position: fixed; inset: 0; pointer-events: none; z-index: 2; box-shadow: inset 0 0 70px 18px rgba(154,134,196,.45); opacity: 0; transition: opacity .3s; }
+.spells .slot.weave { border-color: #9a86c4; box-shadow: 0 0 12px rgba(154,134,196,.6); }
+.spells .plus { align-self: center; color: #9a86c4; font-weight: bold; font-size: 1.2rem; }
 .overlay table { margin: 10px auto 0; border-collapse: collapse; color: #9a9aa8; }
 .overlay td { padding: 2px 12px; text-align: left; }
 .overlay td + td { color: #d8d8e0; text-align: right; }
@@ -49,9 +55,9 @@
 <canvas id="hand" width="60" height="160"></canvas>
 <div id="cross"></div>
 <nav class="views" id="views" aria-label="Views">
-  <button type="button" data-v="0"><b>1</b>Top-down</button>
-  <button type="button" data-v="1"><b>2</b>HD-2D</button>
-  <button type="button" data-v="2"><b>3</b>First person</button>
+  <button type="button" data-v="0"><b>1</b>Map</button>
+  <button type="button" data-v="1"><b>2</b>Explore</button>
+  <button type="button" data-v="2"><b>3</b>Combat</button>
 </nav>
 <div class="banner" id="banner" hidden><small id="banner-sub"></small><span id="banner-t"></span></div>
 <div class="bossbar" id="bossbar" hidden><b>Vorthrax, the Gloom Wyrm</b><div><i id="bosshp"></i></div></div>
@@ -65,14 +71,17 @@
     <tr><td>Staff strike</td><td>Space / J</td></tr>
     <tr><td>Cast spell</td><td>K / X · hold with Fireball for a torch flame · change spell L or 4-7</td></tr>
     <tr><td>Drink a potion</td><td>R</td></tr>
-    <tr><td>Switch view</td><td>1 2 3 / Tab</td></tr>
+    <tr><td>Views</td><td>1 scrying map · 2 explore · 3 combat · Tab switches</td></tr>
+    <tr><td>Weave spells</td><td>Shift + 4-7 adds a second spell, then cast both as one</td></tr>
     <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right fire)</td></tr>
-    <tr><td>Xbox controller</td><td>A staff · X / RT cast · RB next spell · B potion · Y / LB view · sticks move &amp; look · Menu pause</td></tr>
+    <tr><td>Xbox controller</td><td>A staff · X / RT cast · RB next spell · LT + RB weave · B potion · Y explore/combat · LB map · sticks move &amp; look · Menu pause</td></tr>
     <tr><td>Pause · music</td><td>Esc · M</td></tr>
   </table>
   <p class="go">Press any key</p>
 </div>
 <div class="hud" id="hud"></div>
+<div class="mapbadge" id="mapbadge" hidden>Scrying map · the world slows · your mana drains · <b>1</b> to close</div>
+<div id="wardglow"></div>
 <div class="spells" id="spells"></div>
 <div class="tip" id="tip"></div>
 <script type="module">
@@ -80,7 +89,7 @@ import * as THREE from "three";
 import { PAL, sprite, staffItem, music, toggleMute, sfx } from "./shared/art.js";
 import { wizardHD } from "./shared/hd-wizard.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
-import { newGame, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive } from "./shared/game.js";
+import { newGame, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, COMBOS, comboKey } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
 
@@ -151,19 +160,22 @@ const camPos = v3(0, 0, 0), camLook = v3(0, 0, 0);
 let fpBlend = 0;
 const ease = (t) => t * t * (3 - 2 * t);
 const seenViews = new Set([HD]);
+let mapReturn = HD;
 function setView(v) {
+  if (v === TOP && view !== TOP) mapReturn = view;
   if (v === view || tT < 1 || !started) return;
   from = view; view = v; tT = 0;
   tLen = (from === TOP || view === TOP) ? FADE : SWOOP;
   if (view !== FP) document.exitPointerLock?.();
   if (from === TOP && view !== TOP) { fpBlend = view === FP ? 1 : 0; Wd.blend(fpBlend); post.setPixel(pixelFor[view]); }
   syncViewUi();
-  const why = { [TOP]: "Top-down: see the whole room and every enemy around you.", [HD]: "HD-2D: the castle in torchlight.", [FP]: "First person: up close, you notice things on the walls." }[view];
+  const why = { [TOP]: "The scrying map: only places you've explored, enemies show through walls, and the world slows while you look. It draws on your mana.", [HD]: "Explore: the castle in torchlight. Best for looking around and solving puzzles.", [FP]: "Combat: up close and personal. Look up and down to aim; runes show on cracked walls." }[view];
   if (!seenViews.has(view)) { seenViews.add(view); toast(why, 2.6); }
 }
 function syncViewUi() {
   document.querySelectorAll("#views button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === view));
   topCv.classList.toggle("on", view === TOP);
+  $("mapbadge").hidden = view !== TOP;
   $("hud").style.visibility = view === TOP ? "hidden" : "visible";
   spellKey = "";
   tip();
@@ -209,6 +221,10 @@ addEventListener("mousedown", (e) => { if (!locked) return; if (e.button === 2) 
 addEventListener("mouseup", (e) => { if (e.button === 2) mouseFireHeld = false; });
 
 function readInput(dt) {
+  const digits = { Digit4: "fire", Digit5: "lightning", Digit6: "heal", Digit7: "levitate" };
+  const hitCode = Object.keys(digits).find((c) => kb.hit(c));
+  const shift = hitCode ? kb.shiftHit(hitCode) : kb.shiftHit("KeyL") || kb.held("ShiftLeft", "ShiftRight");
+  const numSpell = hitCode ? digits[hitCode] : null;
   const [lx, ly, rx, ry] = pad.axes;
   const dx = (padHeld(PB.RIGHT) ? 1 : 0) - (padHeld(PB.LEFT) ? 1 : 0), dy = (padHeld(PB.DOWN) ? 1 : 0) - (padHeld(PB.UP) ? 1 : 0);
   const L = kb.held("ArrowLeft", "KeyA") ? 1 : 0, Rt = kb.held("ArrowRight", "KeyD") ? 1 : 0;
@@ -218,8 +234,11 @@ function readInput(dt) {
     cast: kb.hit("KeyK", "KeyX", "KeyC") || mouseFire || padHit(PB.X) || padHit(PB.RT),
     castDown: kb.held("KeyK", "KeyX", "KeyC") || mouseFireHeld || padHeld(PB.X) || padHeld(PB.RT),
     view, camYaw: view === HD ? camYaw : 0,
-    nextSpell: kb.hit("KeyL") || wheelSpell || padHit(PB.RB),
-    pickSpell: kb.hit("Digit4") ? "fire" : kb.hit("Digit5") ? "lightning" : kb.hit("Digit6") ? "heal" : kb.hit("Digit7") ? "levitate" : null,
+    nextSpell: (kb.hit("KeyL") && !shift) || wheelSpell || (padHit(PB.RB) && !padHeld(PB.LT)),
+    nextWeave: (kb.hit("KeyL") && shift) || (padHit(PB.RB) && padHeld(PB.LT)),
+    pickSpell: shift ? null : numSpell,
+    weaveSpell: shift ? numSpell : null,
+    map: view === TOP,
     drink: kb.hit("KeyR") || padHit(PB.B),
   };
   // keyboard and stick add up, then get clamped to length 1 by the game
@@ -254,7 +273,7 @@ function tip() {
 const big = (cv, n) => { const c = document.createElement("canvas"); c.width = cv.width * n; c.height = cv.height * n; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, c.width, c.height); c.style.width = c.width + "px"; c.style.height = c.height + "px"; return c; };
 let hudKey = "";
 function drawHud() {
-  const p = s.p, k = [p.hp, p.maxHp, p.mana, p.maxMana, p.potions, p.hasKey, p.staffLv, p.fireLv].join();
+  const p = s.p, k = [p.hp, p.maxHp, p.mana, p.maxMana, p.potions, p.hasKey, p.staffLv, p.fireLv, p.ward, p.quickT > 0].join();
   if (k !== hudKey) {
     hudKey = k;
     const h = $("hud"); h.innerHTML = "";
@@ -268,6 +287,8 @@ function drawHud() {
     if (p.fireLv > 1) row.appendChild(big(sprite("tome"), 2.5));
     if (p.staffLv > 1) row.appendChild(big(staffItem(), 2.5));
     if (p.hasKey) row.appendChild(big(sprite("key"), 2.5));
+    if (p.ward > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "WARD ×" + p.ward }));
+    if (p.quickT > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "QUICK" }));
   }
   const b = s.bossRef, showBoss = s.boss === "fight" && b?.alive && view !== TOP;
   $("bossbar").hidden = !showBoss;
@@ -277,20 +298,21 @@ function drawHud() {
 // ---------- spell bar ----------
 let spellKey = "";
 function drawSpells() {
-  const p = s.p, k = [p.spells.join(), p.spell, p.mana].join("|");
+  const p = s.p, k = [p.spells.join(), p.spell, p.weave, p.mana].join("|");
   if (k === spellKey) return; spellKey = k;
   const el = $("spells"); el.innerHTML = "";
   el.style.visibility = view === TOP ? "hidden" : "visible";
   for (const id of SPELL_ORDER) {
     if (!p.spells.includes(id)) continue;
     const slot = document.createElement("div");
-    slot.className = "slot" + (id === p.spell ? " on" : "") + (p.mana < SPELLS[id].cost ? " poor" : "");
+    slot.className = "slot" + (id === p.spell ? " on" : "") + (id === p.weave ? " weave" : "") + (p.mana < SPELLS[id].cost ? " poor" : "");
     slot.appendChild(big(sprite("icon_" + id), 4));
     slot.appendChild(Object.assign(document.createElement("b"), { textContent: 4 + SPELL_ORDER.indexOf(id) }));
     slot.appendChild(Object.assign(document.createElement("i"), { textContent: SPELLS[id].cost }));
     el.appendChild(slot);
   }
-  el.appendChild(Object.assign(document.createElement("span"), { className: "name", textContent: SPELLS[p.spell].name }));
+  const combo = p.weave && COMBOS[comboKey(p.spell, p.weave)];
+  el.appendChild(Object.assign(document.createElement("span"), { className: "name", textContent: combo ? `${s.weavesFound.has(comboKey(p.spell, p.weave)) ? combo.name : SPELLS[p.spell].name + " + " + SPELLS[p.weave].name} · ${combo.cost}` : SPELLS[p.spell].name }));
 }
 
 // ---------- the staff in your hand (first person): a wooden branch with a root ball ----------
@@ -337,7 +359,15 @@ function onEvents() {
       case "levend": toast("Your feet touch the stones again.", 1.6); break;
       case "fall": toast("You drop into the slime and scramble back out!", 2.2); break;
       case "learn": banner("Scroll of " + SPELLS[e.spell].name, { lightning: "Cast with K: it leaps between enemies and stuns them", levitate: "Cast with K: float over slime for a few seconds" }[e.spell] || ""); setTimeout(() => toast("Change spells with L, mouse wheel, RB, or keys 4-7.", 4), 2600); break;
-      case "spell": spellKey = ""; break;
+      case "spell": spellKey = ""; if (e.weave) hint("weavehow", "Woven! Cast now to fire both spells as one. It stays woven until you pick a single spell (plain number key).", 4); break;
+      case "newweave": banner(e.name, "New weave: " + e.desc); break;
+      case "purge": Wd.fireRing(s.p.x, s.p.y, 2.3, (s.p.h || 0) + 0.3); top.burst(s.p.x, s.p.y, 30, ["9", "a", "8"], 2); shake = Math.max(shake, 0.4); top.kick(0.6); break;
+      case "quick": Wd.burst(s.p.x, s.p.y, 18, ["9", "8"], (s.p.h || 0) + 0.6, 1.2, 0.06); toast("Quickening: +1 heart, and you're fast for a few seconds.", 2.2); break;
+      case "ward": Wd.burst(s.p.x, s.p.y, 18, ["4", "8", "7"], (s.p.h || 0) + 0.8, 0.8, 0.06); toast("A ward shimmers around you. It will stop two hits.", 2.2); break;
+      case "wardblock": shake = Math.max(shake, 0.25); Wd.burst(s.p.x, s.p.y, 12, ["4", "8"], (s.p.h || 0) + 0.8, 1, 0.06); toast(e.left ? "The ward holds!" : "The ward shatters!", 1.4); break;
+      case "wardend": toast("Your ward fades.", 1.4); break;
+      case "wispout": Wd.burst(e.x, e.y, 8, ["9", "a"], 1.4, 0.6, 0.05); break;
+      case "mapfade": setView(mapReturn); toast("Your mana is spent. The map fades.", 2); break;
       case "torch": Wd.burst(e.x, e.y, 14, ["9", "a", "8"], 1.6, 0.8, 0.06); top.burst(e.x, e.y, 10, ["9", "a"]); hint("torchlit", "The torch catches. Light them all to see the room.", 3); break;
       case "torchon": hint("torchon", "You hold up a flame. It lights your way, and any torch you touch. (It slowly uses mana.)", 4); break;
       case "illusion": toast("The walkway was never there…", 2); rumble(0.3, 0.2, 150); break;
@@ -408,7 +438,11 @@ function showEnd(win) {
 }
 function showPause() {
   paused = true; document.exitPointerLock?.();
-  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Cast spell", "K / X (hold with Fireball: a torch flame)")}${statRow("Change spell", "L · mouse wheel · 4 Fire 5 Lightning 6 Heal 7 Levitate")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look")}${statRow("Xbox controller", "A staff · X / RT cast · RB next spell · B potion · Y / LB view · sticks move &amp; look · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc / Menu to carry on</p>`;
+  const weaves = Object.entries(COMBOS).map(([k, c]) => {
+    const [a, b] = k.split("+"), found = s.weavesFound.has(k);
+    return statRow(`${SPELLS[a].name} + ${SPELLS[b].name}`, found ? `<b style="color:#39ff6a">${c.name}</b> · ${c.desc}` : "? ? ?");
+  }).join("");
+  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Cast spell", "K / X (hold with Fireball: a torch flame)")}${statRow("Change spell", "L · mouse wheel · 4 Fire 5 Lightning 6 Heal 7 Levitate")}${statRow("Drink a potion", "R")}${statRow("Views", "1 map · Tab switch explore / combat")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look")}${statRow("Xbox controller", "A staff · X / RT cast · RB next spell · LT + RB weave · B potion · Y explore/combat · LB map · sticks move &amp; look · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}${statRow("Weave two spells", "Shift + 4-7 (or Shift + L · hold LT + RB), then cast")}</table><p class="sub" style="margin-top:12px">Weaves</p><table>${weaves}</table><p class="go">Esc / Menu to carry on</p>`;
   ov.hidden = false;
 }
 addEventListener("keydown", (e) => handleKey(e.code));
@@ -420,11 +454,11 @@ function handleKey(code) {
   if (started) {
     if (e.code === "Escape") { if (paused) { paused = false; ov.hidden = true; } else showPause(); return; }
     if (paused) return;
-    if (e.code === "Digit1") setView(TOP);
+    if (e.code === "Digit1") setView(view === TOP ? mapReturn : TOP);
     if (e.code === "Digit2") setView(HD);
     if (e.code === "Digit3") setView(FP);
-    if (e.code === "Tab" || e.code === "KeyV") setView((view + 1) % 3);
-    if (e.code === "PrevView") setView((view + 2) % 3);
+    if (e.code === "Tab" || e.code === "KeyV") setView(view === HD ? FP : HD);
+    if (e.code === "PrevView") setView(view === TOP ? mapReturn : TOP);
     if (e.code === "Home") pitch = 0;
     return;
   }
@@ -516,7 +550,8 @@ function loop(now) {
   Wd.tick(T, dt, camera, wizTex, camYaw);
   drawHud(); drawSpells();
   if (!(view === TOP && !switching)) post.render(Wd.scene, camera, T);
-  if (view === TOP || (switching && from === TOP)) top.draw(s, dt);
+  if (view === TOP || (switching && from === TOP)) top.draw(s, dt, true);
+  $("wardglow").style.opacity = s.p.ward > 0 && view === FP ? (s.p.ward > 1 ? 1 : 0.55) : 0;
   kb.endFrame();
   pad.prev = pad.cur;
   requestAnimationFrame(loop);
