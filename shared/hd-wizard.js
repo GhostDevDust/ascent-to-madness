@@ -126,20 +126,34 @@ function drawSide(px, f) {
   hat(px, 31, 16, 14, 7.5, -7, oy, false);
 }
 
-// ---- the staff ----
+// ---- the staff: a crooked branch with a gnarled root ball on top (the runed upgrade adds green runes and a glowing stone) ----
+export function rootBall(px, gx, gy, r, lv, bright, z, seed = 1) {
+  // a knot of twisted roots: a few blobs, then curling tendrils
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2 + seed, d = r * 0.45;
+    px.ellipse(gx + Math.cos(a) * d, gy + Math.sin(a) * d * 0.8, r * 0.55, r * 0.5, "wood", 1, 5.5, z + (Math.sin(a) < 0 ? 0 : 0.3));
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2 + seed * 2, len = r * (1.1 + hash(i, seed, 3) * 0.6);
+    px.line(gx + Math.cos(a) * r * 0.6, gy + Math.sin(a) * r * 0.6, gx + Math.cos(a + 0.5) * len, gy + Math.sin(a + 0.5) * len, 1, (x, y) => RAMP.wood[2 + (i % 3)], z + 0.4);
+  }
+  if (lv > 1 || bright) { // a stone glowing inside the roots
+    px.ellipse(gx, gy, r * 0.42, r * 0.42, "green", bright ? 4 : 3, 7, z + 0.6);
+    px.set(gx - 1, gy - 1, RAMP.green[7], z + 1);
+  }
+}
 function staff(px, hx, hy, ang, len, lv, bright, z) {
-  const dx = Math.cos(ang), dy = Math.sin(ang);
+  const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
   const tx = hx + dx * len, ty = hy + dy * len, bx = hx - dx * 12, by = hy - dy * 12;
+  // a slightly crooked shaft: bends a pixel or two along its length
   px.line(bx, by, tx, ty, 2, (x, y, k) => {
-    const knot = hash(Math.round(k * 20), 0, 3) < 0.25;
-    return lv > 1 && Math.round(k * 30) % 7 === 0 ? GR[5] : knot ? G[2] : pick("grey", 2, 5, 0.6 - k * 0.3, Math.round(x), Math.round(y));
+    const knot = hash(Math.round(k * 24), 0, 3) < 0.22;
+    if (lv > 1 && Math.round(k * 30) % 6 === 0) return RAMP.green[5];
+    return knot ? RAMP.wood[1] : Px.pick("wood", 2, 5, 0.75 - k * 0.25 + (hash(Math.round(x), Math.round(y), 4) - 0.5) * 0.2, Math.round(x), Math.round(y));
   }, z);
-  // claw around the gem
-  const nx = -dy, ny = dx;
-  for (const s of [-1, 1]) px.line(tx - dx * 1.5 + nx * s * 1.5, ty - dy * 1.5 + ny * s * 1.5, tx + dx * 2.5 + nx * s * 3, ty + dy * 2.5 + ny * s * 3, 1, G[5], z + 0.1);
-  const gx = tx + dx * 2, gy = ty + dy * 2, gr = lv > 1 ? 3 : 2.5;
-  px.ellipse(gx, gy, gr, gr, "green", bright ? 4 : 2, bright ? 7 : 6, z + 0.5);
-  px.set(gx - 1, gy - 1, RAMP.green[7], z + 2);
+  for (const k of [0.3, 0.62]) { const sx = bx + (tx - bx) * k, sy = by + (ty - by) * k; px.set(sx + nx * 1.5, sy + ny * 1.5, RAMP.wood[3], z + 0.1); px.set(sx + nx * 2.5, sy + ny * 2.5 - 1, RAMP.wood[2], z + 0.1); } // little twig stubs
+  const gx = tx + dx * 2.5, gy = ty + dy * 2.5;
+  rootBall(px, gx, gy, lv > 1 ? 4 : 3.6, lv, bright, z + 0.2);
   return [gx, gy];
 }
 

@@ -6,6 +6,7 @@
 <script type="module">
 // Preview of the detailed sprites, drawn 4x. Open http://localhost:8091/tools/sheet.html
 import { wizardHD } from "../shared/hd-wizard.js";
+import { fpStaff } from "../shared/fp-staff.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, dragonBodyTop, dragonHeadTop, neckTop } from "../shared/dragon-art.js";
 const out = document.getElementById("out");
 const show = (label, cv, k = 4) => { const c = document.createElement("canvas"); c.width = cv.width * k; c.height = cv.height * k; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, c.width, c.height); c.title = label; out.appendChild(c); };
@@ -19,6 +20,8 @@ h("swing / cast / runed staff");
 for (const m of [0.25, 0.15, 0.05]) show("swing", snap(wizardHD({ dir: "down", moving: false, walk: 0, melee: m, cast: 0, aim: { x: 0, y: 1 }, staffLv: 2 })));
 show("castR", snap(wizardHD({ dir: "right", moving: false, walk: 0, melee: 0, cast: 0.2, aim: { x: 1, y: 0 }, staffLv: 2 })));
 show("castD", snap(wizardHD({ dir: "down", moving: false, walk: 0, melee: 0, cast: 0.2, aim: { x: 0, y: 1 }, staffLv: 1 })));
+h("first-person staff: plain, plain casting, runed");
+show("fp1", fpStaff(1, 0), 3); show("fp1c", fpStaff(1, 1), 3); show("fp2", fpStaff(2, 0), 3);
 h("dragon: body walk frames");
 for (let f = 0; f < 4; f++) show("body" + f, dragonBody(f), 3);
 show("front", dragonBodyFacing("front", 0), 3); show("back", dragonBodyFacing("back", 0), 3);

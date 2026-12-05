@@ -4,7 +4,16 @@ import { sfx, music, MELEE, CAST } from "./art.js";
 import { MAP, ROOMS } from "./level1.js";
 
 export const R = 0.3; // player radius
-const SPEED = 3.2, FIRE_CD = 0.32, MANA_REGEN = 1.3, POTION_HEAL = 2, MAX_POTIONS = 3;
+const SPEED = 3.2, FIRE_CD = 0.32, MANA_REGEN = 1.1, POTION_HEAL = 2, MAX_POTIONS = 3;
+// spells: cast the selected one with the cast button; scrolls in the castle teach new ones
+export const SPELLS = {
+  fire: { name: "Fireball", cost: 1 },
+  lightning: { name: "Lightning", cost: 2 },
+  heal: { name: "Heal", cost: 3 },
+  levitate: { name: "Levitate", cost: 2 },
+};
+export const SPELL_ORDER = ["fire", "lightning", "heal", "levitate"];
+const LEVITATE_TIME = 4, BOLT_RANGE = 6, BOLT_CHAIN = 2.8, BOLT_DMG = 2;
 const STAFF = { 1: { reach: 1.15, dmg: 1, cone: 0.25, knock: 7 }, 2: { reach: 1.5, dmg: 2, cone: -0.1, knock: 10 } };
 const FIRE = { 1: { speed: 7.5, r: 0.17, dmg: 1, blast: 0 }, 2: { speed: 8.5, r: 0.24, dmg: 2, blast: 1.15 } };
 const ENEMY = {
@@ -42,6 +51,9 @@ export function newGame() {
         c = MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : ".";
       }
       else if (c === "p") { s.items.push({ type: "potion", ...at }); c = "."; }
+      else if (c === "q") { s.items.push({ type: "potion", ...at }); c = "~"; } // floating over a slime pit
+      else if (c === "v") { s.items.push({ type: "scroll", spell: "levitate", ...at }); c = "."; }
+      else if (c === "l") { s.items.push({ type: "scroll", spell: "lightning", ...at }); c = "."; }
       else if (c === "F") { s.items.push({ type: "tome", ...at }); c = "H"; }
       else if (c === "u" || c === "U") { s.props[key(x, y)] = { kind: "urn", x, y, broken: false, potion: c === "U" }; c = "u"; }
       else if (c === "C") { s.props[key(x, y)] = { kind: "chest", x, y, open: false, content: "staff" }; }
@@ -58,7 +70,7 @@ export function newGame() {
 }
 
 function newPlayer(x, y) {
-  return { x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 4, maxMana: 4, manaT: 0, inv: 0, melee: 0, cast: 0, fireCd: 0,
+  return { x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0, spells: ["fire", "heal"], spell: "fire", lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
     walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
 }
 function newEnemy(type, x, y, i) {
@@ -158,9 +170,10 @@ export const cellAt = (s, x, y) => s.m.cells[Math.floor(y)]?.[Math.floor(x)];
 const propAt = (s, x, y) => s.props[`${Math.floor(x)},${Math.floor(y)}`];
 const doorAt = (s, x, y) => s.doors[`${Math.floor(x)},${Math.floor(y)}`];
 // what stops a walker
-export function solidAt(s, x, y) {
+export function solidAt(s, x, y, fly = false) {
   const c = cellAt(s, x, y);
-  if (c === undefined || c === "#" || c === "T" || c === "|" || c === "~" || c === "b") return true;
+  if (c === "~") return !fly; // levitating carries you over slime
+  if (c === undefined || c === "#" || c === "T" || c === "|" || c === "b") return true;
   if (c === "S") return !s.secretOpen;
   if (c === "D" || c === "G") return !doorAt(s, x, y).open;
   if (c === "u") return !propAt(s, x, y).broken;
@@ -178,8 +191,8 @@ function sight(s, ax, ay, bx, by) {
   for (let i = 1; i < n; i++) { const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n; if (shotSolid(s, x, y) && cellAt(s, x, y) !== "u") return false; }
   return true;
 }
-function move(s, o, dx, dy, r = R) {
-  const hit = (x, y) => solidAt(s, x - r, y - r) || solidAt(s, x + r, y - r) || solidAt(s, x - r, y + r) || solidAt(s, x + r, y + r);
+function move(s, o, dx, dy, r = R, fly = false) {
+  const hit = (x, y) => solidAt(s, x - r, y - r, fly) || solidAt(s, x + r, y - r, fly) || solidAt(s, x - r, y + r, fly) || solidAt(s, x + r, y + r, fly);
   if (!hit(o.x + dx, o.y)) o.x += dx;
   if (!hit(o.x, o.y + dy)) o.y += dy;
 }
@@ -249,8 +262,17 @@ export function update(s, dt, input) {
   else if (p.moving && p.melee <= 0) p.face = Math.atan2(my, mx);
   p.dir = dirOf(p.face);
   if (p.moving) p.walk += dt * 7;
-  const slow = p.melee > 0 ? 0.45 : 1;
-  move(s, p, mx * SPEED * slow * dt + p.kx * dt, my * SPEED * slow * dt + p.ky * dt);
+  const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1);
+  move(s, p, mx * SPEED * slow * dt + p.kx * dt, my * SPEED * slow * dt + p.ky * dt, R, p.lev > 0);
+  // levitation: remember the last solid ground; if it runs out over slime you drop in
+  if (p.lev > 0) {
+    p.lev -= dt;
+    if (p.lev <= 0) {
+      p.lev = 0; ev(s, "levend");
+      if (cellAt(s, p.x, p.y) === "~" || solidAt(s, p.x, p.y)) { p.x = p.safeX; p.y = p.safeY; ev(s, "fall"); p.inv = 0; hurtPlayer(s, p.x, p.y); }
+    }
+  }
+  if (!solidAt(s, p.x - R, p.y - R) && !solidAt(s, p.x + R, p.y + R) && !solidAt(s, p.x + R, p.y - R) && !solidAt(s, p.x - R, p.y + R)) { p.safeX = p.x; p.safeY = p.y; }
   p.kx *= Math.pow(0.001, dt); p.ky *= Math.pow(0.001, dt);
   p.inv = Math.max(0, p.inv - dt);
   p.cast = Math.max(0, p.cast - dt);
@@ -287,14 +309,24 @@ export function update(s, dt, input) {
     }
   }
 
-  // fireball
-  if (input.fire && p.fireCd <= 0 && p.melee <= 0) {
-    if (p.mana > 0) {
-      const f = FIRE[p.fireLv];
-      p.mana--; p.fireCd = FIRE_CD; p.cast = CAST; p.aim = fireAim;
-      s.shots.push({ kind: "fire", x: p.x + fireAim.x * 0.35, y: p.y + fireAim.y * 0.35, vx: fireAim.x * f.speed, vy: fireAim.y * f.speed, r: f.r, dmg: f.dmg, blast: f.blast, life: 1.5, lv: p.fireLv, t: 0 });
-      ev(s, "cast"); sfx("cast");
-    } else { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); }
+  // spells: choose, then cast the chosen one
+  if (input.nextSpell) { const i = p.spells.indexOf(p.spell); p.spell = p.spells[(i + 1) % p.spells.length]; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
+  if (input.pickSpell && p.spells.includes(input.pickSpell) && p.spell !== input.pickSpell) { p.spell = input.pickSpell; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
+  const wantCast = input.cast || input.fire;
+  if (wantCast && p.fireCd <= 0 && p.melee <= 0) {
+    const spell = input.fire && !input.cast ? "fire" : p.spell, cost = SPELLS[spell].cost;
+    if (spell === "heal" && p.hp >= p.maxHp) { ev(s, "fullhp"); p.fireCd = 0.25; }
+    else if (p.mana < cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); }
+    else {
+      p.mana -= cost; p.fireCd = FIRE_CD; p.cast = CAST; p.aim = fireAim;
+      if (spell === "fire") {
+        const f = FIRE[p.fireLv];
+        s.shots.push({ kind: "fire", x: p.x + fireAim.x * 0.35, y: p.y + fireAim.y * 0.35, vx: fireAim.x * f.speed, vy: fireAim.y * f.speed, r: f.r, dmg: f.dmg, blast: f.blast, life: 1.5, lv: p.fireLv, t: 0 });
+        ev(s, "cast"); sfx("cast");
+      } else if (spell === "lightning") castLightning(s, fireAim);
+      else if (spell === "heal") { p.hp = Math.min(p.maxHp, p.hp + 1); ev(s, "heal"); sfx("potion"); }
+      else if (spell === "levitate") { p.lev = LEVITATE_TIME; ev(s, "levitate"); sfx("power"); }
+    }
   }
 
   // potion
@@ -306,6 +338,36 @@ export function update(s, dt, input) {
   updateShots(s, dt);
   updateEnemies(s, dt);
   updateWorld(s, dt);
+}
+
+// lightning: the nearest enemy in front of you that you can see, then it jumps to up to two more nearby
+function castLightning(s, aim) {
+  const p = s.p, hit = new Set(), pts = [[p.x + aim.x * 0.4, p.y + aim.y * 0.4]];
+  const nearest = (fx, fy, range, cone) => {
+    let best = null, bd = range;
+    for (const e of s.enemies) {
+      if (!e.alive || hit.has(e)) continue;
+      for (const c of hitCircles(e)) {
+        const dx = c.x - fx, dy = c.y - fy, d = Math.hypot(dx, dy);
+        if (d > bd || (cone && (dx * aim.x + dy * aim.y) / (d || 1) < 0.45) || !sight(s, fx, fy, c.x, c.y)) continue;
+        best = { e, c }; bd = d;
+      }
+    }
+    return best;
+  };
+  let cur = nearest(p.x, p.y, BOLT_RANGE, true);
+  for (let n = 0; cur && n < 3; n++) {
+    hit.add(cur.e); pts.push([cur.c.x, cur.c.y]);
+    const e = cur.e;
+    if (e.state === "bones") burnBones(s, e);
+    else { damageEnemy(s, e, BOLT_DMG * cur.c.mul, p.x, p.y, true, 3, cur.c); if (e.alive) e.stun = e.type === "dragon" ? 1.2 : 1.0; }
+    cur = nearest(cur.c.x, cur.c.y, BOLT_CHAIN, false);
+  }
+  if (pts.length === 1) { // nothing to hit: the bolt cracks into the dark ahead
+    let d = 0; while (d < BOLT_RANGE && !shotSolid(s, p.x + aim.x * (d + 0.25), p.y + aim.y * (d + 0.25))) d += 0.25;
+    pts.push([p.x + aim.x * d, p.y + aim.y * d]);
+  }
+  ev(s, "bolt", { pts, hits: hit.size }); sfx("boom"); sfx("cast");
 }
 
 function explode(s, sh) {
@@ -365,6 +427,11 @@ function updateEnemies(s, dt) {
   for (const e of s.enemies) {
     if (!e.alive) continue;
     e.t += dt; e.hurt = Math.max(0, e.hurt - dt); e.cd = Math.max(0, e.cd - dt);
+    // stunned by lightning: frozen in place (the dragon drops whatever it was doing and its head sags)
+    if (e.stun > 0) {
+      if (e.type === "dragon") { if (e.state !== "idle") { e.state = "recover"; e.st = Math.max(e.st, e.stun); e.mouth = 0; } e.stun = 0; }
+      else { e.stun -= dt; if (e.state === "wind" || e.state === "strike") e.state = "walk"; continue; }
+    }
     const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 0.001;
     if (Math.abs(dx) > 0.05) e.face = dx > 0 ? 1 : -1;
     const sees = d < 9 && sight(s, e.x, e.y, p.x, p.y);
@@ -439,6 +506,7 @@ function updateWorld(s, dt) {
     } else if (it.type === "key") { p.hasKey = true; it.taken = true; ev(s, "key"); sfx("key"); }
     else if (it.type === "tome") { p.fireLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "tome"); sfx("power"); }
     else if (it.type === "staff") { p.staffLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "staff"); sfx("power"); }
+    else if (it.type === "scroll") { if (!p.spells.includes(it.spell)) p.spells.push(it.spell); p.spells.sort((a, b) => SPELL_ORDER.indexOf(a) - SPELL_ORDER.indexOf(b)); p.spell = it.spell; it.taken = true; s.stats.upgrades++; ev(s, "learn", { spell: it.spell }); sfx("power"); }
   }
   // chests open when you walk up to them
   for (const pr of Object.values(s.props)) {
@@ -461,7 +529,7 @@ function updateWorld(s, dt) {
 export function respawn(s) {
   const p = s.p;
   [p.x, p.y] = s.checkpoint;
-  p.hp = p.maxHp; p.mana = p.maxMana; p.inv = 1.5; p.kx = p.ky = 0; p.melee = p.cast = 0;
+  p.hp = p.maxHp; p.mana = p.maxMana; p.inv = 1.5; p.kx = p.ky = 0; p.melee = p.cast = 0; p.lev = 0; p.safeX = p.x; p.safeY = p.y;
   s.shots = [];
   for (const e of s.enemies) {
     if (!e.alive) continue;

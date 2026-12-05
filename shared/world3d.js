@@ -15,7 +15,9 @@ export function spriteTex(canvas) {
 const HD = { ambient: 2.2, fog: 0.022, mote: 0.05 }, FP = { ambient: 0.85, fog: 0.085, mote: 0.012 };
 const TORCH_LIGHTS = 10, SHOT_LIGHTS = 4, ITEM_LIGHTS = 3;
 
-export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {}) {
+export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } = {}) {
+  const TORCH_Y = 1.45; // torches hang at a fixed height however tall the walls are
+  const HD_WALL = 2.0;  // in HD-2D every wall sinks to this height (near walls lower still) so the camera can see in
   const m = s.m;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(PAL["1"]);
@@ -73,13 +75,19 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
   };
   const wallBatches = wallSlots.map((slots, i) => ({ slots, im: batch(wallGeo, wallMats[i], slots, () => wallH / 2) }));
   shelfSlots.forEach((slots, i) => batch(shelfGeo, shelfMats[i], slots, () => 0.75));
+  // sink walls into the floor for HD-2D (f = 0) and raise them to full height for first person (f = 1)
+  const sinkFor = (top, f) => -(wallH - top) * (1 - f);
   const lowWalls = { set(f) {
     for (const { slots, im } of wallBatches) {
       if (!im) continue;
-      slots.forEach((sl, i) => { if (sl.low) im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 - (wallH - cutLow) * (1 - f), sl.y + 0.5)); });
+      slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(sl.low ? cutLow : HD_WALL, f), sl.y + 0.5)));
       im.instanceMatrix.needsUpdate = true;
     }
+    if (pillarIm) { pillarSpots.forEach((sl, i) => pillarIm.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(HD_WALL, f), sl.y + 0.5))); pillarIm.instanceMatrix.needsUpdate = true; }
+    if (capIm) { capSpots.forEach((sl, i) => capIm.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, sl.yy > 1 ? sl.yy + sinkFor(HD_WALL, f) : sl.yy, sl.y + 0.5))); capIm.instanceMatrix.needsUpdate = true; }
+    doorSink = sinkFor(HD_WALL, f);
   } };
+  let pillarIm = null, capIm = null, doorSink = 0;
 
   // ---- ceiling: dark stone vaults, only drawn in first person (the overhead views look in from above)
   const ceilC = document.createElement("canvas"); ceilC.width = ceilC.height = 32;
@@ -121,15 +129,15 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
       for (const [dx, dy] of faces) {
         sconceSpots.push({ x: x + dx * 0.56, y: y + dy * 0.56 });
         const fl = new THREE.Sprite(flameMats[0]); fl.scale.set(0.42, 0.42, 1);
-        fl.position.set(x + 0.5 + dx * 0.58, wallH * 0.55 + 0.22, y + 0.5 + dy * 0.58); scene.add(fl);
+        fl.position.set(x + 0.5 + dx * 0.58, TORCH_Y + 0.22, y + 0.5 + dy * 0.58); scene.add(fl);
         flames.push({ fl, ph: Math.random() * 10 });
       }
-      if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: wallH * 0.62, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10 }); }
+      if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10 }); }
     }
   }
-  batch(pillarGeo, pillarMat, pillarSpots, () => wallH / 2);
-  batch(capGeo, capMat, capSpots, (sl) => sl.yy);
-  batch(new THREE.BoxGeometry(0.16, 0.12, 0.16), capMat, sconceSpots, () => wallH * 0.55);
+  pillarIm = batch(pillarGeo, pillarMat, pillarSpots, () => wallH / 2);
+  capIm = batch(capGeo, capMat, capSpots, (sl) => sl.yy);
+  batch(new THREE.BoxGeometry(0.16, 0.12, 0.16), capMat, sconceSpots, () => TORCH_Y);
 
   // a fixed pool of torch lights, moved to the torches nearest the camera each frame (keeps the shader cheap)
   const torchLights = Array.from({ length: TORCH_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 7, 1.2); scene.add(L); return L; });
@@ -175,7 +183,7 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
   // ---- drifting motes
   const N = 420, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
   const green = new THREE.Color(PAL["9"]), lilac = new THREE.Color(PAL["4"]);
-  for (let i = 0; i < N; i++) { pos.set([Math.random() * m.w, Math.random() * wallH * 1.4, Math.random() * m.h], i * 3); (Math.random() < 0.45 ? green : lilac).toArray(col, i * 3); }
+  for (let i = 0; i < N; i++) { pos.set([Math.random() * m.w, Math.random() * Math.min(wallH, 2.6), Math.random() * m.h], i * 3); (Math.random() < 0.45 ? green : lilac).toArray(col, i * 3); }
   const mg = new THREE.BufferGeometry();
   mg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   mg.setAttribute("color", new THREE.BufferAttribute(col, 3));
@@ -308,6 +316,33 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     }
   }
 
+  const boltMat = new THREE.MeshBasicMaterial({ color: 0xc8ffd8, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const boltGlowMat = new THREE.MeshBasicMaterial({ color: 0x39ff6a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const boltLight = new THREE.PointLight(0xb8ffcc, 0, 9, 1.2); scene.add(boltLight);
+  const segGeo = new THREE.BoxGeometry(1, 1, 1);
+  let bolts = [];
+  // pts: [[x, z, height], ...] from the staff to each enemy struck
+  function bolt(pts) {
+    const meshes = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az, ah] = pts[i], [bx, bz, bh] = pts[i + 1];
+      // break each leg into jagged pieces
+      const n = 7, path = [[ax, ah, az]];
+      for (let k = 1; k < n; k++) { const t = k / n, j = 0.22; path.push([ax + (bx - ax) * t + (Math.random() - 0.5) * j, ah + (bh - ah) * t + (Math.random() - 0.5) * j, az + (bz - az) * t + (Math.random() - 0.5) * j]); }
+      path.push([bx, bh, bz]);
+      for (let k = 0; k < path.length - 1; k++) {
+        const a = new THREE.Vector3(...path[k]), b = new THREE.Vector3(...path[k + 1]), len = a.distanceTo(b);
+        for (const [mat, w] of [[boltMat, 0.035], [boltGlowMat, 0.11]]) {
+          const m = new THREE.Mesh(segGeo, mat); m.scale.set(w, w, len); m.position.copy(a).lerp(b, 0.5); m.lookAt(b); scene.add(m); meshes.push(m);
+        }
+      }
+      burst(bx, bz, 10, ["8", "9", "a"], bh, 1, 0.06);
+    }
+    const [lx, lz, lh] = pts[pts.length - 1];
+    boltLight.position.set(lx, lh + 0.3, lz); boltLight.intensity = 12;
+    bolts.push({ meshes, life: 0.22 });
+  }
+
   let view = 0;
   function blend(f) {
     view = f;
@@ -344,21 +379,24 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     }
     exitLight.intensity = 2.6 + Math.sin(t * 3) * 0.6;
     for (const { d, mesh } of doors) {
-      if (d.kind === "D") mesh.position.y = d.open ? Math.max(-wallH / 2 + 0.02, mesh.position.y - dt * 1.5) : wallH / 2;
-      else mesh.position.y = wallH / 2 + d.t * (wallH - 0.15);
+      if (d.kind === "D") { d._drop = d.open ? Math.min(wallH - 0.02, (d._drop || 0) + dt * 2.5) : 0; mesh.position.y = wallH / 2 + doorSink - d._drop; }
+      else mesh.position.y = wallH / 2 + doorSink + d.t * (wallH - 0.15);
     }
-    if (secretWall && s.secretOpen) secretWall.position.y = Math.max(-wallH / 2, secretWall.position.y - dt * 2);
+    if (secretWall) { secretWall._drop = s.secretOpen ? Math.min(wallH, (secretWall._drop || 0) + dt * 3) : 0; secretWall.position.y = wallH / 2 + doorSink - secretWall._drop; }
     rune.visible = !s.secretOpen;
     rune.material.opacity = view >= 1 ? 0.55 + 0.3 * Math.sin(t * 2.5) : 0;
     const mp = motes.geometry.attributes.position;
-    for (let i = 0; i < N; i++) { let y = mp.getY(i) + dt * 0.08; if (y > wallH * 1.5) y = 0; mp.setY(i, y); mp.setX(i, mp.getX(i) + Math.sin(t * 0.5 + i) * dt * 0.05); }
+    for (let i = 0; i < N; i++) { let y = mp.getY(i) + dt * 0.08; if (y > Math.min(wallH, 2.6)) y = 0; mp.setY(i, y); mp.setX(i, mp.getX(i) + Math.sin(t * 0.5 + i) * dt * 0.05); }
     mp.needsUpdate = true;
 
     // the wizard (hidden in first person)
     const p = s.p, me = bbFor(p, 1.65);
     if (!me.mesh.material.userData.lit) { me.mesh.material.userData.lit = true; me.mesh.material.emissiveIntensity = 1; }
     me.mesh.material.emissiveMap = wizardTex; me.mesh.material.emissive.setHex(p.inv > 0 ? 0x666666 : 0x4a4a4a);
-    me.set(wizardTex, p.x, p.y, -0.08, camYaw);
+    const levK = Math.min(1, p.lev * 2);
+    me.set(wizardTex, p.x, p.y, -0.08 + levK * (0.38 + Math.sin(t * 3) * 0.05), camYaw);
+    me.sh.position.y = 0.015;
+    if (p.lev > 0 && Math.random() < 0.4) burst(p.x + (Math.random() - 0.5) * 0.4, p.y + (Math.random() - 0.5) * 0.4, 1, ["9", "4"], 0.15, 0.25, 0.05);
     me.hide(view > 0.8 || (p.inv > 0 && Math.floor(p.inv * 20) % 2));
     me.sh.scale.set(0.75, 0.8, 1);
 
@@ -440,6 +478,10 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     for (const [sh, spr] of fireSprites) if (!live.has(sh)) { scene.remove(spr); fireSprites.delete(sh); }
     for (const [thing, b] of bbs) if (thing.kind && thing.life !== undefined && !live.has(thing)) { b.dispose(); bbs.delete(thing); }
 
+    // lightning fades
+    boltLight.intensity = Math.max(0, boltLight.intensity - dt * 60);
+    bolts = bolts.filter((b) => { b.life -= dt; const o = Math.max(0, b.life / 0.22); boltMat.opacity = o; boltGlowMat.opacity = o * 0.5; if (b.life <= 0) { for (const m of b.meshes) scene.remove(m); return false; } return true; });
+
     // particles
     parts = parts.filter((q) => {
       q.life -= dt; q.v.y -= 6 * dt; q.p.position.addScaledVector(q.v, dt);
@@ -450,7 +492,7 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
   }
 
   blend(0);
-  return { scene, tick, blend, burst, wallH };
+  return { scene, tick, blend, burst, bolt, wallH };
 }
 
 // ---------- post: render to a texture, then tilt-shift + bloom + vignette + grain ----------

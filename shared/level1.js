@@ -5,20 +5,21 @@
 // F  ember tome in the hidden alcove (fireball upgrade)       C  chest (runed staff: melee upgrade)
 // P  start   h  hollow   s  skeleton   W  Vorthrax the Gloom Wyrm (dragon boss, drops the key)
 // p  potion  u  urn      U  urn with a potion inside          X  stairs out
+// v  scroll of Levitate   l  scroll of Lightning   q  potion floating over the slime (levitate to reach it)
 export const MAP = [
   "######################################",
   "##################T###T######T####T###",
-  "################p........###........##",
+  "################l........###........##",
   "################.........###.....X..##",
   "###############T.bbb.bbb.SF#..rrr...##",
   "################....s....###..rrr...##",
   "################.........###..rrr...##",
   "###T####T###T###.bbb.bbb.T#####.######",
-  "##p...........##.......h.####T#D#T####",
+  "##v...........##.......h.####T#D#T####",
   "##......h................##U........##",
   "##..|..~~~.|..#############...rrr...##",
   "#T.....~~~....#############.|.rrr.|.##",
-  "##.....~~~...hT############...rWr...##",
+  "##.....~q~...hT############...rWr...##",
   "##..|..~~~.|..############T...rrr...T#",
   "##............#############...rrr...##",
   "##....h.......#############.|.rrr.|.##",

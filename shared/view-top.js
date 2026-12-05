@@ -8,7 +8,7 @@ const VIEW_H = 128, T = 16;
 export function createTopView(cv) {
   const g = cv.getContext("2d");
   g.imageSmoothingEnabled = false;
-  let parts = [], base = null, lastS = null, lastOpen = false, shake = 0;
+  let parts = [], base = null, lastS = null, lastOpen = false, shake = 0, bolts = [];
 
   // floors, walls, shelves and pillars, drawn once (and again when the cracked wall breaks)
   function buildBase(s) {
@@ -149,7 +149,9 @@ export function createTopView(cv) {
       if (p.inv > 0 && Math.floor(p.inv * 20) % 2) return;
       const X = Math.round(p.x * T), Y = Math.round(p.y * T);
       shadow(X, Y);
-      g.drawImage(wizardFrame(p), X - 16, Y - 20);
+      const lift = p.lev > 0 ? Math.round(5 + Math.sin(s.time * 3)) : 0;
+      if (lift && Math.random() < 0.5) parts.push({ x: X + (Math.random() - 0.5) * 8, y: Y + 4, vx: 0, vy: 10, life: 0.3, c: Math.random() < 0.5 ? "9" : "4" });
+      g.drawImage(wizardFrame(p), X - 16, Y - 20 - lift);
     } });
     actors.sort((a, b) => a.y - b.y).forEach((a) => a.draw());
 
@@ -166,6 +168,19 @@ export function createTopView(cv) {
       } else g.drawImage(sprite("bone", Math.floor(sh.t * 10)), X - 4, Y - 4);
     }
 
+    // lightning: a jagged white-green line from the staff to each enemy it jumps to
+    bolts = bolts.filter((b) => (b.life -= dt) > 0);
+    for (const b of bolts) for (let i = 0; i < b.pts.length - 1; i++) {
+      const [ax, ay] = b.pts[i], [bx, by] = b.pts[i + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay) * T / 3);
+      let lx = ax * T, ly = ay * T - 6;
+      for (let k = 1; k <= n; k++) {
+        const x = (ax + (bx - ax) * k / n) * T + (k < n ? (Math.random() - 0.5) * 6 : 0), y = (ay + (by - ay) * k / n) * T - 6 + (k < n ? (Math.random() - 0.5) * 6 : 0);
+        const m = Math.max(Math.abs(x - lx), Math.abs(y - ly));
+        for (let j = 0; j <= m; j++) { px("8", lx + (x - lx) * j / m, ly + (y - ly) * j / m); px("9", lx + (x - lx) * j / m + 1, ly + (y - ly) * j / m); }
+        lx = x; ly = y;
+      }
+    }
+
     parts = parts.filter((q) => (q.life -= dt) > 0);
     for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.9; q.vy *= 0.9; px(q.c, q.x, q.y, q.life > 0.3 ? 2 : 1, q.life > 0.3 ? 2 : 1); }
     g.restore();
@@ -177,8 +192,9 @@ export function createTopView(cv) {
     for (let i = 0; i < p.maxMana; i++) g.drawImage(sprite(i < p.mana ? "mana" : "mana_empty"), mx + i * 7, VIEW_H + 5);
     const ix = mx + p.maxMana * 7 + 4;
     g.drawImage(sprite("potion"), ix - 3, VIEW_H, 12, 12); g.drawImage(sprite("dx"), ix + 8, VIEW_H + 6); digits(p.potions, ix + 12, VIEW_H + 6);
-    if (p.fireLv > 1) g.drawImage(sprite("tome"), ix + 18, VIEW_H + 1, 12, 12);
-    if (p.staffLv > 1) g.drawImage(staffItem(), ix + 29, VIEW_H + 1, 12, 12);
+    px("1", ix + 19, VIEW_H + 3, 12, 11); g.drawImage(sprite("icon_" + p.spell), ix + 21, VIEW_H + 4);
+    if (p.fireLv > 1) g.drawImage(sprite("tome"), ix + 32, VIEW_H + 1, 12, 12);
+    if (p.staffLv > 1) g.drawImage(staffItem(), ix + 42, VIEW_H + 1, 12, 12);
     if (p.hasKey) g.drawImage(sprite("key"), W - 15, VIEW_H, 14, 14);
     // boss bar across the top
     const b = s.bossRef;
@@ -188,5 +204,5 @@ export function createTopView(cv) {
     }
   }
 
-  return { draw, burst, kick, reset() { parts = []; base = null; } };
+  return { draw, burst, kick, bolt(pts) { bolts.push({ pts, life: 0.2 }); }, reset() { parts = []; base = null; bolts = []; } };
 }

@@ -10,14 +10,26 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 |---|---|
 | Move | Arrows / WASD |
 | Staff strike | Space / J |
-| Fireball | K / X (costs 1 mana; mana refills on its own) |
+| Cast spell | K / X (mana refills on its own) |
+| Change spell | L, mouse wheel, or 4 Fireball · 5 Lightning · 6 Heal · 7 Levitate |
 | Drink a potion | R (+2 hearts; carry up to 3) |
 | Switch view | 1 2 3 / Tab |
 | First person | ← → turn, PgUp / PgDn look up and down (Home levels out), A D strafe, click the view for mouse look (left = staff, right = fireball) |
-| Xbox controller | A staff · X or RT fireball · B potion · Y next view · LB previous view · left stick move · right stick look (swings the camera in HD-2D) · d-pad moves · Menu pause · View pixelate. Rumbles when you're hit. |
+| Xbox controller | A staff · X or RT cast · RB next spell · B potion · Y next view · LB previous view · left stick move · right stick look (swings the camera in HD-2D) · d-pad moves · Menu pause · View pixelate. Rumbles when you're hit. |
 | HD-2D | Q / E swing the camera, F tilt-shift on/off |
 | Pixelate | P (per view) |
 | Pause / music | Esc / M |
+
+## Spells
+
+| Spell | Mana | |
+|---|---|---|
+| Fireball | 1 | flies straight; the Ember Tome makes it explode |
+| Lightning | 2 | instant; hits the nearest enemy in front and jumps to two more; stuns, burns bones, interrupts the dragon |
+| Heal | 3 | +1 heart |
+| Levitate | 2 | float for 4 s over slime pits; drop back to solid ground if it runs out over slime |
+
+You start with Fireball and Heal. The Scroll of Levitate is in the Hall of Pillars (a potion floats out in its slime pit) and the Scroll of Lightning is in the Silent Library.
 
 ## Level 1: The Lower Halls
 

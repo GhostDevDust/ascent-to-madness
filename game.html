@@ -8,7 +8,7 @@
 <style>
 #top { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .3s; z-index: 1; pointer-events: none; box-shadow: 0 0 0 100vmax #0e0a16; }
 #top.on { opacity: 1; }
-#hand { position: fixed; right: 14vw; bottom: -6vh; height: min(62vh, 70vw); width: auto; transform-origin: 50% 95%; pointer-events: none; z-index: 2; transition: opacity .2s; }
+#hand { position: fixed; right: 12vw; bottom: -4vh; height: min(78vh, 85vw); width: auto; transform-origin: 50% 95%; pointer-events: none; z-index: 2; transition: opacity .2s; }
 #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; background: #39ff6a; opacity: .5; z-index: 2; pointer-events: none; box-shadow: 0 0 6px #39ff6a; }
 .views { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: rgba(14,10,22,.75); border: 2px solid #2a1f3d; z-index: 4; }
 .views button { font: inherit; font-size: .85rem; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; color: #7a64a3; background: none; border: 0; padding: 6px 12px; cursor: pointer; }
@@ -31,6 +31,13 @@
 .bossbar b { display: block; letter-spacing: .3em; text-transform: uppercase; font-size: .8rem; color: #39ff6a; margin-bottom: 4px; text-shadow: 2px 2px 0 #0e0a16; }
 .bossbar div { height: 10px; background: #2a1f3d; border: 2px solid #0e0a16; box-shadow: 0 0 0 2px #4b3a6b; }
 .bossbar i { display: block; height: 100%; background: #39ff6a; box-shadow: 0 0 12px #39ff6a; transition: width .15s; }
+.spells { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 3; pointer-events: none; align-items: flex-end; }
+.spells .slot { position: relative; width: 46px; height: 46px; display: grid; place-items: center; background: rgba(14,10,22,.8); border: 2px solid #2a1f3d; }
+.spells .slot.on { border-color: #39ff6a; box-shadow: 0 0 12px rgba(57,255,106,.5); }
+.spells .slot.poor canvas { opacity: .35; }
+.spells .slot b { position: absolute; left: 3px; top: 1px; font-size: .7rem; color: #7a64a3; }
+.spells .slot i { position: absolute; right: 3px; bottom: 1px; font-size: .7rem; font-style: normal; color: #9a86c4; }
+.spells .name { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); white-space: nowrap; color: #d8d8e0; font-weight: bold; letter-spacing: .1em; text-transform: uppercase; font-size: .8rem; text-shadow: 2px 2px 0 #0e0a16; }
 .overlay table { margin: 10px auto 0; border-collapse: collapse; color: #9a9aa8; }
 .overlay td { padding: 2px 12px; text-align: left; }
 .overlay td + td { color: #d8d8e0; text-align: right; }
@@ -39,7 +46,7 @@
 </head>
 <body>
 <canvas id="top" width="160" height="144"></canvas>
-<canvas id="hand" width="40" height="96"></canvas>
+<canvas id="hand" width="60" height="160"></canvas>
 <div id="cross"></div>
 <nav class="views" id="views" aria-label="Views">
   <button type="button" data-v="0"><b>1</b>Top-down</button>
@@ -56,27 +63,29 @@
   <table>
     <tr><td>Move</td><td>Arrows / WASD</td></tr>
     <tr><td>Staff strike</td><td>Space / J</td></tr>
-    <tr><td>Fireball</td><td>K / X</td></tr>
+    <tr><td>Cast spell</td><td>K / X · change spell L or 4-7 (Fireball, Lightning, Heal, Levitate)</td></tr>
     <tr><td>Drink a potion</td><td>R</td></tr>
     <tr><td>Switch view</td><td>1 2 3 / Tab</td></tr>
     <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right fire)</td></tr>
-    <tr><td>Xbox controller</td><td>A staff · X / RT fireball · B potion · Y / LB view · sticks move &amp; look · Menu pause</td></tr>
+    <tr><td>Xbox controller</td><td>A staff · X / RT cast · RB next spell · B potion · Y / LB view · sticks move &amp; look · Menu pause</td></tr>
     <tr><td>Pause · music</td><td>Esc · M</td></tr>
   </table>
   <p class="go">Press any key</p>
 </div>
 <div class="hud" id="hud"></div>
+<div class="spells" id="spells"></div>
 <div class="tip" id="tip"></div>
 <script type="module">
 import * as THREE from "three";
 import { PAL, sprite, staffItem, music, toggleMute } from "./shared/art.js";
 import { wizardHD } from "./shared/hd-wizard.js";
-import { newGame, update, keyboard, respawn } from "./shared/game.js";
+import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
+import { newGame, update, keyboard, respawn, SPELLS, SPELL_ORDER } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
 
 const TOP = 0, HD = 1, FP = 2;
-const EYE = 0.72, SWOOP = 0.65, FADE = 0.32;
+const EYE = 1.1, SWOOP = 0.65, FADE = 0.32;
 const $ = (id) => document.getElementById(id);
 
 // ---------- renderers ----------
@@ -95,7 +104,7 @@ const kb = keyboard();
 let s, Wd, wizTex, lantern, runStart = 0;
 function start() {
   s = newGame();
-  Wd = buildWorld(s, { wallH: 2, torchLight: 5.5 });
+  Wd = buildWorld(s, { wallH: 3.6, torchLight: 5.5 });
   wizTex = new THREE.CanvasTexture(wizardHD({ ...s.p }));
   wizTex.magFilter = wizTex.minFilter = THREE.NearestFilter; wizTex.colorSpace = THREE.SRGBColorSpace;
   lantern = new THREE.PointLight(0xbfa8ff, 0, 5, 1.5);
@@ -104,7 +113,7 @@ function start() {
   runStart = performance.now();
 }
 start();
-window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started }); // for tests
+window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started, camera, THREE }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -133,8 +142,8 @@ function hdPose() {
 }
 function fpPose() {
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face), bob = Math.sin(bobT) * 0.035;
-  const cp = Math.cos(pitch), sp = Math.sin(pitch);
-  return { pos: v3(s.p.x, EYE + bob, s.p.y), look: v3(s.p.x + fx * cp, EYE + bob - 0.02 + sp, s.p.y + fy * cp), fov: 72 };
+  const cp = Math.cos(pitch), sp = Math.sin(pitch), lev = Math.min(1, s.p.lev * 2) * 0.35;
+  return { pos: v3(s.p.x, EYE + bob + lev, s.p.y), look: v3(s.p.x + fx * cp, EYE + bob + lev - 0.02 + sp, s.p.y + fy * cp), fov: 72 };
 }
 const camPos = v3(0, 0, 0), camLook = v3(0, 0, 0);
 let fpBlend = 0;
@@ -154,20 +163,22 @@ function syncViewUi() {
   document.querySelectorAll("#views button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === view));
   topCv.classList.toggle("on", view === TOP);
   $("hud").style.visibility = view === TOP ? "hidden" : "visible";
+  spellKey = "";
   tip();
 }
 $("views").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(+b.dataset.v); });
 
 // ---------- input ----------
 const cv = renderer.domElement;
-let locked = false, mouseMelee = false, mouseFire = false;
+let locked = false, mouseMelee = false, mouseFire = false, wheelSpell = false;
+addEventListener("wheel", (e) => { if (started && view === FP && Math.abs(e.deltaY) > 2) wheelSpell = true; }, { passive: true });
 cv.addEventListener("click", () => { if (started && view === FP) cv.requestPointerLock?.(); });
 cv.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("pointerlockchange", () => { locked = document.pointerLockElement === cv; });
 addEventListener("mousemove", (e) => { if (locked && view === FP && tT >= 1 && !paused) { s.p.face += e.movementX * 0.0025; lookUpDown(-e.movementY * 0.0022); } });
 
 // ---------- Xbox / standard controller ----------
-// A staff · X or RT fireball · B potion · Y next view · LB previous view · left stick move · right stick look (camera in HD-2D)
+// A staff · X or RT cast spell · RB next spell · B potion · Y next view · LB previous view · left stick move · right stick look (camera in HD-2D)
 // Menu pause / start · View pixelate · d-pad also moves
 const pad = { cur: [], prev: [], axes: [0, 0, 0, 0], gp: null };
 const PB = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
@@ -180,7 +191,7 @@ function pollPad() {
 const padHeld = (b) => !!pad.cur[b];
 const padHit = (b) => !!pad.cur[b] && !pad.prev[b];
 function rumble(strong, weak, ms) { try { pad.gp?.vibrationActuator?.playEffect("dual-rumble", { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); } catch {} }
-addEventListener("gamepadconnected", () => toast("Controller connected. A staff · X fireball · B potion · Y switch view", 4));
+addEventListener("gamepadconnected", () => toast("Controller connected. A staff · X cast · RB next spell · B potion · Y switch view", 4));
 // menu-type buttons go through the same handler as the keyboard
 function padMenus() {
   if (!pad.gp) return;
@@ -199,8 +210,10 @@ function readInput(dt) {
   const L = kb.held("ArrowLeft", "KeyA") ? 1 : 0, Rt = kb.held("ArrowRight", "KeyD") ? 1 : 0;
   const U = kb.held("ArrowUp", "KeyW") ? 1 : 0, Dn = kb.held("ArrowDown", "KeyS") ? 1 : 0;
   const base = {
-    melee: kb.hit("Space", "KeyJ", "KeyZ") || mouseMelee || padHit(PB.A) || padHit(PB.RB),
-    fire: kb.hit("KeyK", "KeyX", "KeyC") || mouseFire || padHit(PB.X) || padHit(PB.RT),
+    melee: kb.hit("Space", "KeyJ", "KeyZ") || mouseMelee || padHit(PB.A),
+    cast: kb.hit("KeyK", "KeyX", "KeyC") || mouseFire || padHit(PB.X) || padHit(PB.RT),
+    nextSpell: kb.hit("KeyL") || wheelSpell || padHit(PB.RB),
+    pickSpell: kb.hit("Digit4") ? "fire" : kb.hit("Digit5") ? "lightning" : kb.hit("Digit6") ? "heal" : kb.hit("Digit7") ? "levitate" : null,
     drink: kb.hit("KeyR") || padHit(PB.B),
   };
   // keyboard and stick add up, then get clamped to length 1 by the game
@@ -255,24 +268,34 @@ function drawHud() {
   if (showBoss) $("bosshp").style.width = (100 * b.hp / b.maxHp) + "%";
 }
 
-// ---------- the staff in your hand (first person) ----------
+// ---------- spell bar ----------
+let spellKey = "";
+function drawSpells() {
+  const p = s.p, k = [p.spells.join(), p.spell, p.mana].join("|");
+  if (k === spellKey) return; spellKey = k;
+  const el = $("spells"); el.innerHTML = "";
+  el.style.visibility = view === TOP ? "hidden" : "visible";
+  for (const id of SPELL_ORDER) {
+    if (!p.spells.includes(id)) continue;
+    const slot = document.createElement("div");
+    slot.className = "slot" + (id === p.spell ? " on" : "") + (p.mana < SPELLS[id].cost ? " poor" : "");
+    slot.appendChild(big(sprite("icon_" + id), 4));
+    slot.appendChild(Object.assign(document.createElement("b"), { textContent: 4 + SPELL_ORDER.indexOf(id) }));
+    slot.appendChild(Object.assign(document.createElement("i"), { textContent: SPELLS[id].cost }));
+    el.appendChild(slot);
+  }
+  el.appendChild(Object.assign(document.createElement("span"), { className: "name", textContent: SPELLS[p.spell].name }));
+}
+
+// ---------- the staff in your hand (first person): a wooden branch with a root ball ----------
 const hand = $("hand"), hg = hand.getContext("2d");
+hand.width = FP_W; hand.height = FP_H;
 function drawHand(t) {
-  const p = s.p, lv = p.staffLv;
-  hg.clearRect(0, 0, 40, 96);
-  const P = (ch, x, y, w = 1, h = 1) => { hg.fillStyle = PAL[ch]; hg.fillRect(x, y, w, h); };
-  // shaft
-  P("2", 18, 18, 5, 78); P(lv > 1 ? "4" : "3", 19, 18, 3, 78); P(lv > 1 ? "7" : "4", 19, 18, 1, 78);
-  if (lv > 1) for (let y = 28; y < 90; y += 12) P("9", 19, y, 3, 2);
-  // claw holding the gem
-  P("6", 14, 14, 3, 8); P("6", 24, 14, 3, 8); P("7", 15, 12, 2, 3); P("7", 24, 12, 2, 3); P("6", 16, 20, 9, 3);
-  // gem
-  const glow = p.cast > 0 ? 1 : 0.5 + 0.2 * Math.sin(t * 4);
-  P("b", 15, 4, 11, 11); P("a", 16, 5, 9, 9); P("9", 17, 6, 7, 7); P("8", 18, 7, 3, 3);
-  if (glow > 0.9) { P("8", 17, 6, 7, 7); P("9", 13, 8, 2, 3); P("9", 26, 8, 2, 3); P("9", 19, 1, 3, 2); }
-  // hand
-  P("7", 15, 60, 11, 10); P("8", 16, 61, 9, 2); P("3", 13, 66, 15, 30); P("4", 13, 66, 15, 2);
-  hand.style.filter = `drop-shadow(0 0 ${8 + glow * 18}px rgba(57,255,106,${0.25 + glow * 0.35}))`;
+  const p = s.p, glow = p.cast > 0 ? 1 : 0;
+  hg.clearRect(0, 0, FP_W, FP_H);
+  hg.drawImage(fpStaff(p.staffLv, glow), 0, 0);
+  const g = p.cast > 0 ? 0.9 : p.staffLv > 1 ? 0.35 + 0.15 * Math.sin(t * 3) : 0;
+  hand.style.filter = g > 0 ? `drop-shadow(0 0 ${6 + g * 18}px rgba(57,255,106,${0.2 + g * 0.4}))` : "drop-shadow(0 0 4px rgba(0,0,0,.6))";
 }
 
 // ---------- effects ----------
@@ -286,10 +309,23 @@ function onEvents() {
         top.burst(e.x, e.y, 16, e.kind === "hollow" ? ["4", "3", "9"] : ["7", "8", "9"]);
         break;
       case "hit": Wd.burst(e.x, e.y, 6, ["8", "9"], 0.6, 0.8); top.burst(e.x, e.y, 6, ["8", "9"]); break;
-      case "collapse": Wd.burst(e.x, e.y, 14, ["7", "8", "6"], 0.5); top.burst(e.x, e.y, 10, ["7", "8"]); hint("bones", "It fell apart… but the bones are twitching. Burn them with a fireball (K) before it rises!", 4.5); break;
+      case "collapse": Wd.burst(e.x, e.y, 14, ["7", "8", "6"], 0.5); top.burst(e.x, e.y, 10, ["7", "8"]); hint("bones", "It fell apart… but the bones are twitching. Burn them with fire or lightning before it rises!", 4.5); break;
       case "rise": hint("rose", "Skeletons get back up unless their bones are burned.", 3.5); break;
       case "burn": Wd.burst(e.x, e.y, 20, ["9", "a", "b", "8"], 0.4, 1.2); top.burst(e.x, e.y, 18, ["9", "a", "b"]); break;
       case "boom": boomFx(e.x, e.y, e.big); break;
+      case "bolt": {
+        const D = s.bossRef, hh = (pt, i) => i === 0 ? (fpBlend > 0.5 ? EYE - 0.15 : 1.25) : (D && D.alive && Math.hypot(pt[0] - D.head.x, pt[1] - D.head.y) < 0.1 ? D.headH : 0.7);
+        Wd.bolt(e.pts.map((pt, i) => [pt[0], pt[1], hh(pt, i)])); top.bolt(e.pts);
+        shake = Math.max(shake, 0.3); top.kick(0.5); rumble(0.3, 0.6, 120);
+        if (!e.hits) hint("bolt-miss", "Lightning finds the nearest enemy in front of you.", 3);
+        break;
+      }
+      case "heal": Wd.burst(s.p.x, s.p.y, 22, ["9", "8", "a"], 0.3, 0.8, 0.07); top.burst(s.p.x, s.p.y, 16, ["9", "8"]); toast("Heal: +1 heart", 1.6); break;
+      case "levitate": Wd.burst(s.p.x, s.p.y, 16, ["9", "4", "8"], 0.1, 0.7, 0.06); hint("lev", "You rise off the floor. Float over the slime, but land before it wears off!", 3.5); break;
+      case "levend": toast("Your feet touch the stones again.", 1.6); break;
+      case "fall": toast("You drop into the slime and scramble back out!", 2.2); break;
+      case "learn": banner("Scroll of " + SPELLS[e.spell].name, { lightning: "Cast with K: it leaps between enemies and stuns them", levitate: "Cast with K: float over slime for a few seconds" }[e.spell] || ""); setTimeout(() => toast("Change spells with L, mouse wheel, RB, or keys 4-7.", 4), 2600); break;
+      case "spell": spellKey = ""; break;
       case "coil": hint("bite", "It's coiling to bite! Get off the ring.", 3); break;
       case "rear": hint("breath", "It rears back… fire! Run across the stream, not away from it.", 3.5); break;
       case "bite": shake = Math.max(shake, 0.35); top.kick(0.6); rumble(0.4, 0.4, 120); Wd.burst(e.x, e.y, 10, ["6", "7", "4"], 0.3, 1); break;
@@ -305,9 +341,9 @@ function onEvents() {
       case "bossdown": banner("The Wyrm Falls", "The portcullis rises", true); shake = 0.9; rumble(1, 1, 600); setTimeout(() => toast("Something glints where it fell: a key."), 2200); break;
       case "potion": hint("potion", "Potion stored. Press R to drink it (+2 hearts).", 3.5) || toast("Potion stored."); break;
       case "drink": toast("You drink the potion. +2 hearts"); break;
-      case "fullhp": toast("You're already at full health."); break;
+      case "fullhp": toast("You're already at full health.", 1.6); break;
       case "nopotion": toast("No potions."); break;
-      case "nomana": hint("mana", "Out of mana. It comes back by itself, give it a moment.", 3); break;
+      case "nomana": if (!hint("mana", "Not enough mana. It comes back by itself, give it a moment.", 3)) toast("Not enough mana", 1); break;
       case "key": toast("You took the wyrm's key. The iron door is north."); break;
       case "locked": toast("Locked. The key must be somewhere in the castle."); break;
       case "door": toast("The iron door grinds open."); break;
@@ -350,7 +386,7 @@ function showEnd(win) {
 }
 function showPause() {
   paused = true; document.exitPointerLock?.();
-  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Fireball", "K / X")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look")}${statRow("Xbox controller", "A staff · X / RT fireball · B potion · Y / LB view · sticks move &amp; look · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc / Menu to carry on</p>`;
+  ov.innerHTML = `<h1>Paused</h1><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J")}${statRow("Cast spell", "K / X")}${statRow("Change spell", "L · mouse wheel · 4 Fire 5 Lightning 6 Heal 7 Levitate")}${statRow("Drink a potion", "R")}${statRow("Switch view", "1 2 3 / Tab")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look")}${statRow("Xbox controller", "A staff · X / RT cast · RB next spell · B potion · Y / LB view · sticks move &amp; look · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · F tilt-shift")}${statRow("Pixelate · music", "P · M")}</table><p class="go">Esc / Menu to carry on</p>`;
   ov.hidden = false;
 }
 addEventListener("keydown", (e) => handleKey(e.code));
@@ -374,7 +410,7 @@ function handleKey(code) {
   music("explore");
   if (mode === "won") { start(); once.clear(); }
   else if (mode === "dead") respawn(s);
-  else setTimeout(() => toast("Space: staff strike · K: fireball · 1 2 3: switch view", 5), 2800);
+  else setTimeout(() => toast("Space: staff strike · K: cast a spell · 1 2 3: switch view", 5), 2800);
   mode = "play"; started = true; ov.hidden = true;
 }
 document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && view === FP && !paused) { /* Esc in the browser just frees the mouse */ } });
@@ -397,7 +433,7 @@ function loop(now) {
   if (switching) tT = Math.min(1, tT + dt / tLen);
   if (started && !switching && !paused) { update(s, dt, readInput(dt)); onEvents(); }
   else if (!started) s.time += dt;
-  mouseMelee = mouseFire = false;
+  mouseMelee = mouseFire = wheelSpell = false;
   if (s.p.moving && view === FP && !paused) bobT += dt * 9;
   post.o.hurt = Math.max(0, post.o.hurt - dt * 2.5);
   shake = Math.max(0, shake - dt * 1.5);
@@ -449,7 +485,7 @@ function loop(now) {
   }
 
   Wd.tick(T, dt, camera, wizTex, camYaw);
-  drawHud();
+  drawHud(); drawSpells();
   if (!(view === TOP && !switching)) post.render(Wd.scene, camera, T);
   if (view === TOP || (switching && from === TOP)) top.draw(s, dt);
   kb.endFrame();
