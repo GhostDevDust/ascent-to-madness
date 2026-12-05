@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dark Castle sprite sheet</title>
+<style>body{margin:0;background:#2a2633;color:#ccc;font:12px monospace}canvas{image-rendering:pixelated;margin:4px;background:#3d3848}h3{margin:6px}</style>
+<div id="out"></div>
+<script type="module">
+// Preview of the detailed sprites, drawn 4x. Open http://localhost:8091/tools/sheet.html
+import { wizardHD } from "../shared/hd-wizard.js";
+import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, dragonBodyTop, dragonHeadTop, neckTop } from "../shared/dragon-art.js";
+const out = document.getElementById("out");
+const show = (label, cv, k = 4) => { const c = document.createElement("canvas"); c.width = cv.width * k; c.height = cv.height * k; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, c.width, c.height); c.title = label; out.appendChild(c); };
+const h = (t) => out.appendChild(Object.assign(document.createElement("h3"), { textContent: t }));
+const snap = (cv) => { const c = document.createElement("canvas"); c.width = cv.width; c.height = cv.height; c.getContext("2d").drawImage(cv, 0, 0); return c; };
+h("wizard: idle down / up / right / left, walk frames");
+for (const dir of ["down", "up", "right", "left"]) show(dir, snap(wizardHD({ dir, moving: false, walk: 0, melee: 0, cast: 0, aim: { x: 0, y: 1 }, staffLv: 1 })));
+for (let f = 0; f < 4; f++) show("walk" + f, snap(wizardHD({ dir: "down", moving: true, walk: f / 0.9 + 0.01, melee: 0, cast: 0, aim: { x: 0, y: 1 }, staffLv: 1 })));
+for (let f = 0; f < 4; f++) show("walkR" + f, snap(wizardHD({ dir: "right", moving: true, walk: f / 0.9 + 0.01, melee: 0, cast: 0, aim: { x: 1, y: 0 }, staffLv: 1 })));
+h("swing / cast / runed staff");
+for (const m of [0.25, 0.15, 0.05]) show("swing", snap(wizardHD({ dir: "down", moving: false, walk: 0, melee: m, cast: 0, aim: { x: 0, y: 1 }, staffLv: 2 })));
+show("castR", snap(wizardHD({ dir: "right", moving: false, walk: 0, melee: 0, cast: 0.2, aim: { x: 1, y: 0 }, staffLv: 2 })));
+show("castD", snap(wizardHD({ dir: "down", moving: false, walk: 0, melee: 0, cast: 0.2, aim: { x: 0, y: 1 }, staffLv: 1 })));
+h("dragon: body walk frames");
+for (let f = 0; f < 4; f++) show("body" + f, dragonBody(f), 3);
+show("front", dragonBodyFacing("front", 0), 3); show("back", dragonBodyFacing("back", 0), 3);
+h("dragon: heads (side closed/open, front closed/open, back), neck, hurt");
+for (const [v, o] of [["side", 0], ["side", 1], ["front", 0], ["front", 1], ["back", 0]]) show(v + o, dragonHead(v, o), 4);
+show("neck", neckSegment(0), 4); show("neck1", neckSegment(1), 4); show("hurt", dragonHead("side", 0, true), 4);
+h("dragon: top-down");
+show("btop", dragonBodyTop(0), 4); show("htop", dragonHeadTop(0), 4); show("htop open", dragonHeadTop(1), 4); show("ntop", neckTop(), 4);
+window.sheetDone = true;
+</script>

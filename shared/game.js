@@ -10,7 +10,7 @@ const FIRE = { 1: { speed: 7.5, r: 0.17, dmg: 1, blast: 0 }, 2: { speed: 8.5, r:
 const ENEMY = {
   hollow: { hp: 2, r: 0.28, speed: 1.4 },
   skeleton: { hp: 3, r: 0.3, speed: 1.75 },
-  warden: { hp: 26, r: 0.45, speed: 1.25 },
+  dragon: { hp: 44, r: 0.85, speed: 0.55 },
 };
 
 const DIRV = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
@@ -37,7 +37,7 @@ export function newGame() {
       const at = { x: x + 0.5, y: y + 0.5 };
       if (c === "P") { s.p = newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; c = "."; }
       else if (c === "h" || c === "s" || c === "W") {
-        const type = { h: "hollow", s: "skeleton", W: "warden" }[c];
+        const type = { h: "hollow", s: "skeleton", W: "dragon" }[c];
         s.enemies.push(newEnemy(type, at.x, at.y, s.enemies.length));
         c = MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : ".";
       }
@@ -53,7 +53,7 @@ export function newGame() {
     }
     s.m.cells.push(row);
   }
-  s.bossRef = s.enemies.find((e) => e.type === "warden");
+  s.bossRef = s.enemies.find((e) => e.type === "dragon");
   return s;
 }
 
@@ -62,8 +62,95 @@ function newPlayer(x, y) {
     walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
 }
 function newEnemy(type, x, y, i) {
-  return { type, x, y, hx: x, hy: y, hp: ENEMY[type].hp, maxHp: ENEMY[type].hp, r: ENEMY[type].r, alive: true, state: type === "warden" ? "idle" : "walk",
-    st: 0, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1, aggro: false, cd: 0, volleyCd: 4, face: 1 };
+  const e = { type, x, y, hx: x, hy: y, hp: ENEMY[type].hp, maxHp: ENEMY[type].hp, r: ENEMY[type].r, alive: true, state: type === "dragon" ? "idle" : "walk",
+    st: 0, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1, aggro: false, cd: 0, face: 1 };
+  if (type === "dragon") resetDragon(e);
+  return e;
+}
+
+// ---------- the dragon: a slow body, and a neck of segments that follows its head like a rope ----------
+const NECK = 10, SEG = 0.36, REACH = NECK * SEG;
+function resetDragon(e) {
+  e.bodyAng = Math.PI / 2; // facing down the chapel, toward the door
+  const ax = e.x + Math.cos(e.bodyAng) * 0.7, ay = e.y + Math.sin(e.bodyAng) * 0.7;
+  e.neck = Array.from({ length: NECK + 1 }, (_, i) => ({ x: ax, y: ay + i * SEG * 0.25 }));
+  e.head = e.neck[NECK]; e.headAng = e.bodyAng; e.headH = 0.8; e.mouth = 0; e.cd = 1.5; e.aimX = e.x; e.aimY = e.y + 2; e.breathAng = e.bodyAng; e.flameT = 0;
+}
+const turn = (a, b, max) => { let d = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI; return a + Math.max(-max, Math.min(max, d)); };
+function solveNeck(e) {
+  const n = e.neck, ax = e.x + Math.cos(e.bodyAng) * 0.7, ay = e.y + Math.sin(e.bodyAng) * 0.7;
+  // keep the head within reach of the shoulder
+  const hx = e.head.x - ax, hy = e.head.y - ay, hd = Math.hypot(hx, hy);
+  if (hd > REACH * 0.97) { e.head.x = ax + hx / hd * REACH * 0.97; e.head.y = ay + hy / hd * REACH * 0.97; }
+  n[NECK] = e.head;
+  for (let i = NECK - 1; i >= 0; i--) { const a = n[i], b = n[i + 1], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 1; a.x = b.x + dx / d * SEG; a.y = b.y + dy / d * SEG; }
+  n[0].x = ax; n[0].y = ay;
+  for (let i = 1; i <= NECK; i++) { const a = n[i], b = n[i - 1], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 1; a.x = b.x + dx / d * SEG; a.y = b.y + dy / d * SEG; }
+  e.head = n[NECK];
+}
+// everything you can hit on an enemy: one circle for most, body + neck + head for the dragon
+export function hitCircles(e) {
+  if (e.type !== "dragon") return [{ x: e.x, y: e.y, r: e.r, mul: 1 }];
+  const out = [{ x: e.x, y: e.y, r: 0.85, mul: 1 }];
+  for (let i = 3; i < NECK; i += 2) out.push({ x: e.neck[i].x, y: e.neck[i].y, r: 0.3, mul: 1 });
+  out.push({ x: e.head.x, y: e.head.y, r: 0.45, mul: 1.5, head: true });
+  return out;
+}
+function updateDragon(s, e, dt, d, dx, dy) {
+  const p = s.p, angry = e.hp <= e.maxHp / 2;
+  e.st -= dt;
+  const toP = Math.atan2(dy, dx);
+  let speedH = 4, wantH = 1.35 + Math.sin(e.t * 1.7) * 0.15, tx, ty;
+  const ax = e.x + Math.cos(e.bodyAng) * 0.7, ay = e.y + Math.sin(e.bodyAng) * 0.7;
+  const fwd = (k) => [ax + Math.cos(toP) * k, ay + Math.sin(toP) * k];
+  let vx = 0, vy = 0;
+  if (e.state === "idle") { [tx, ty] = [ax + Math.cos(e.bodyAng) * 1.2 + Math.sin(e.t * 0.8) * 0.3, ay + Math.sin(e.bodyAng) * 1.2]; wantH = 0.6; speedH = 1.5; }
+  else {
+    e.bodyAng = turn(e.bodyAng, toP, (angry ? 0.9 : 0.6) * dt);
+    if (e.state === "walk") {
+      // the head sways side to side as it hunts you, like a snake
+      const [bx, by] = fwd(Math.min(Math.max(d - 1.0, 1.2), 2.6)), sway = Math.sin(e.t * (angry ? 3 : 2.2)) * 0.95;
+      tx = bx - Math.sin(toP) * sway; ty = by + Math.cos(toP) * sway;
+      if (d > 3.0) { vx = Math.cos(e.bodyAng) * ENEMY.dragon.speed * (angry ? 1.3 : 1); vy = Math.sin(e.bodyAng) * ENEMY.dragon.speed * (angry ? 1.3 : 1); }
+      if (e.cd <= 0) {
+        if (d < REACH + 0.4 && (Math.random() < 0.6 || d < 2.2)) { e.state = "coil"; e.st = angry ? 0.45 : 0.6; e.aimX = p.x; e.aimY = p.y; ev(s, "coil", { x: e.head.x, y: e.head.y }); sfx("roar"); }
+        else if (d < 8) { e.state = "rear"; e.st = 0.65; ev(s, "rear", { x: e.head.x, y: e.head.y }); sfx("roar"); }
+      }
+    } else if (e.state === "coil") {
+      [tx, ty] = fwd(0.55); wantH = 1.7; speedH = 6; e.mouth = Math.min(1, e.mouth + dt * 4);
+      if (e.st <= 0) { e.state = "bite"; e.st = 0.28; }
+    } else if (e.state === "bite") {
+      tx = e.aimX; ty = e.aimY; wantH = 0.6; speedH = 18;
+      if (Math.hypot(e.head.x - p.x, e.head.y - p.y) < 0.65) hurtPlayer(s, e.head.x, e.head.y);
+      if (e.st <= 0) { e.state = "recover"; e.st = angry ? 0.5 : 0.8; e.mouth = 0; ev(s, "bite", { x: e.head.x, y: e.head.y }); sfx("hit"); }
+    } else if (e.state === "recover") {
+      tx = e.head.x; ty = e.head.y; wantH = 0.55; speedH = 1; // head lingers low: the moment to strike it
+      if (e.st <= 0) { e.state = "walk"; e.cd = angry ? 0.9 : 1.4; }
+    } else if (e.state === "rear") {
+      [tx, ty] = fwd(0.4); wantH = 2.1; speedH = 5; e.mouth = Math.min(1, e.mouth + dt * 3); e.breathAng = toP;
+      if (e.st <= 0) { e.state = "breath"; e.st = angry ? 2.0 : 1.6; e.flameT = 0; }
+    } else if (e.state === "breath") {
+      // a stream of green fire that sweeps after you
+      e.breathAng = turn(e.breathAng, toP, (angry ? 1.4 : 1.0) * dt);
+      [tx, ty] = fwd(1.6); wantH = 1.5; speedH = 3;
+      if ((e.flameT -= dt) <= 0) {
+        e.flameT = 0.055;
+        const a = e.breathAng + (Math.random() - 0.5) * (angry ? 0.45 : 0.25), sp = 5.2 + Math.random();
+        s.shots.push({ kind: "flame", x: e.head.x + Math.cos(a) * 0.3, y: e.head.y + Math.sin(a) * 0.3, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 0.2, life: 0.8, t: 0 });
+      }
+      if (e.st <= 0) { e.state = "walk"; e.cd = angry ? 1.4 : 2.0; e.mouth = 0; }
+    }
+  }
+  // move the head toward its target, then let the neck follow
+  const k = Math.min(1, dt * speedH);
+  e.head.x += (tx - e.head.x) * k; e.head.y += (ty - e.head.y) * k;
+  e.headH += (wantH - e.headH) * Math.min(1, dt * (speedH > 10 ? 14 : 4));
+  const hx = e.head.x - e.neck[NECK - 1].x, hy = e.head.y - e.neck[NECK - 1].y;
+  if (Math.hypot(hx, hy) > 0.01) e.headAng = Math.atan2(hy, hx);
+  solveNeck(e);
+  // the body is solid and hurts to touch
+  if (d < 0.85 + R) { hurtPlayer(s, e.x, e.y); const push = 0.85 + R - d; move(s, p, (-dx / d) * push, (-dy / d) * push); }
+  return [vx, vy];
 }
 
 // ---------- the grid ----------
@@ -99,13 +186,14 @@ function move(s, o, dx, dy, r = R) {
 const ev = (s, type, extra) => s.events.push({ type, ...extra });
 
 // ---------- damage ----------
-function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock) {
+function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
   if (!e.alive || e.state === "bones" || e.state === "rise") return;
   e.hp -= dmg; e.hurt = 0.22; e.aggro = true;
+  if (part?.head) ev(s, "headhit", { x: part.x, y: part.y });
   const dx = e.x - fromX, dy = e.y - fromY, d = Math.hypot(dx, dy) || 1;
-  const k = e.type === "warden" ? knock * 0.15 : knock;
+  const k = e.type === "dragon" ? 0 : knock;
   e.kx = (dx / d) * k; e.ky = (dy / d) * k;
-  if (e.hp > 0) { ev(s, "hit", { x: e.x, y: e.y, fire: byFire }); sfx("hit"); return; }
+  if (e.hp > 0) { ev(s, "hit", { x: part ? part.x : e.x, y: part ? part.y : e.y, fire: byFire }); sfx("hit"); return; }
   if (e.type === "skeleton" && !byFire) {
     // knocked apart, not destroyed: it gets back up unless you burn the bones
     e.state = "bones"; e.st = 5; ev(s, "collapse", { x: e.x, y: e.y }); sfx("bones");
@@ -116,7 +204,7 @@ function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock) {
 function kill(s, e, byFire) {
   e.alive = false; e.state = "dead"; s.stats.kills++;
   ev(s, "kill", { x: e.x, y: e.y, kind: e.type, fire: byFire }); sfx(e.type === "skeleton" ? "bones" : "kill");
-  if (e.type === "warden") {
+  if (e.type === "dragon") {
     s.boss = "done";
     s.items.push({ type: "key", x: e.x, y: e.y, pop: 0 });
     for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true;
@@ -188,10 +276,13 @@ export function update(s, dt, input) {
     const st = STAFF[p.staffLv];
     for (const e of s.enemies) {
       if (!e.alive || e.hit === p.meleeId) continue;
-      const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
-      if (d < st.reach + e.r * 0.6 && (dx * meleeAim.x + dy * meleeAim.y) / (d || 1) > st.cone) {
-        e.hit = p.meleeId;
-        damageEnemy(s, e, st.dmg, p.x, p.y, false, st.knock);
+      for (const c of hitCircles(e)) {
+        const dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy);
+        if (d < st.reach + c.r * 0.6 && (dx * meleeAim.x + dy * meleeAim.y) / (d || 1) > st.cone) {
+          e.hit = p.meleeId;
+          damageEnemy(s, e, st.dmg * c.mul, p.x, p.y, false, st.knock, c);
+          break;
+        }
       }
     }
   }
@@ -222,8 +313,8 @@ function explode(s, sh) {
   if (sh.blast > 0) {
     for (const e of s.enemies) {
       if (!e.alive) continue;
-      const d = Math.hypot(e.x - sh.x, e.y - sh.y);
-      if (d < sh.blast + e.r) { if (e.state === "bones") burnBones(s, e); else if (e !== sh.hitEnemy) damageEnemy(s, e, 1, sh.x, sh.y, true, 6); }
+      const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < sh.blast + c.r);
+      if (c) { if (e.state === "bones") burnBones(s, e); else if (e !== sh.hitEnemy) damageEnemy(s, e, 1, sh.x, sh.y, true, 6, c); }
     }
     for (const pr of Object.values(s.props)) if (Math.hypot(pr.x + 0.5 - sh.x, pr.y + 0.5 - sh.y) < sh.blast) breakProp(s, pr);
     if (s.m.secret && Math.hypot(s.m.secret.x + 0.5 - sh.x, s.m.secret.y + 0.5 - sh.y) < sh.blast + 0.3) openSecret(s);
@@ -248,15 +339,16 @@ function updateShots(s, dt) {
         if (sh.kind === "fire") { if (pr) breakProp(s, pr); if (cellAt(s, sh.x, sh.y) === "S") openSecret(s); }
         sh.x -= sh.vx * dt / steps; sh.y -= sh.vy * dt / steps;
         sh.life = 0;
-        if (sh.kind === "fire") explode(s, sh); else ev(s, "clatter", { x: sh.x, y: sh.y });
+        if (sh.kind === "fire") explode(s, sh); else if (sh.kind === "flame") ev(s, "flamewall", { x: sh.x, y: sh.y }); else ev(s, "clatter", { x: sh.x, y: sh.y });
         break;
       }
       if (sh.kind === "fire") {
         for (const e of s.enemies) {
           if (!e.alive) continue;
-          if (Math.hypot(e.x - sh.x, e.y - sh.y) < e.r + sh.r) {
+          const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < c.r + sh.r);
+          if (c) {
             if (e.state === "bones") burnBones(s, e);
-            else damageEnemy(s, e, sh.dmg, sh.x - sh.vx, sh.y - sh.vy, true, 5);
+            else damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, true, 5, c);
             sh.hitEnemy = e; sh.life = 0; explode(s, sh); break;
           }
         }
@@ -304,37 +396,15 @@ function updateEnemies(s, dt) {
         }
         if (e.hurt > 0) { vx = vy = 0; }
       }
-    } else if (e.type === "warden") {
-      e.st -= dt; e.volleyCd -= dt;
-      const angry = e.hp <= e.maxHp / 2;
-      const sp = def.speed * (angry ? 1.35 : 1);
-      if (e.state === "idle") { /* waits on the dais until you come in */ }
-      else if (e.state === "wind") {
-        if (e.st <= 0) { e.state = "strike"; e.st = 0.3; if (d < 1.85) hurtPlayer(s, e.x, e.y); ev(s, "slam", { x: e.x + dx / d * 0.9, y: e.y + dy / d * 0.9 }); sfx("boom"); }
-      } else if (e.state === "strike") {
-        if (e.st <= 0) { e.state = "walk"; e.cd = angry ? 0.5 : 0.9; }
-      } else if (e.state === "volley") {
-        if (e.st <= 0) {
-          const n = angry ? 7 : 5, base = Math.atan2(dy, dx);
-          for (let i = 0; i < n; i++) {
-            const a = base + (i - (n - 1) / 2) * 0.22;
-            s.shots.push({ kind: "bone", x: e.x + Math.cos(a) * 0.5, y: e.y + Math.sin(a) * 0.5, vx: Math.cos(a) * 4.6, vy: Math.sin(a) * 4.6, r: 0.14, life: 3, t: 0 });
-          }
-          ev(s, "volley", { x: e.x, y: e.y }); sfx("bones");
-          e.state = "walk"; e.volleyCd = angry ? 3.2 : 4.6;
-        }
-      } else {
-        if (e.volleyCd <= 0 && d > 2.2 && sees) { e.state = "volley"; e.st = 0.55; }
-        else if (d < 1.6 && e.cd <= 0) { e.state = "wind"; e.st = angry ? 0.45 : 0.6; }
-        else if (d > 1.1) { vx = dx / d * sp; vy = dy / d * sp; }
-      }
+    } else if (e.type === "dragon") {
+      [vx, vy] = updateDragon(s, e, dt, d, dx, dy);
     }
 
     move(s, e, vx * dt + e.kx * dt, vy * dt + e.ky * dt, e.r);
     e.kx *= Math.pow(0.0005, dt); e.ky *= Math.pow(0.0005, dt);
   }
   // keep enemies from stacking on each other
-  const live = s.enemies.filter((e) => e.alive && e.state !== "bones");
+  const live = s.enemies.filter((e) => e.alive && e.state !== "bones" && e.type !== "dragon");
   for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
     const a = live[i], b = live[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
     if (d > 0 && d < min) { const push = (min - d) / 2; move(s, a, -dx / d * push, -dy / d * push, a.r); move(s, b, dx / d * push, dy / d * push, b.r); }
@@ -352,7 +422,7 @@ function updateWorld(s, dt) {
   s.room = room || s.room;
   // the boss fight starts when you step past the pillars, and the portcullis drops behind you
   if (room?.boss && s.boss === "idle" && p.x > room.x0 + 1.2 && s.bossRef?.alive) {
-    s.boss = "fight"; s.bossRef.state = "walk"; s.bossRef.aggro = true; s.bossRef.volleyCd = 2.2;
+    s.boss = "fight"; s.bossRef.state = "walk"; s.bossRef.aggro = true; s.bossRef.cd = 1.8;
     for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = false;
     ev(s, "boss"); sfx("gate"); sfx("roar"); music("boss");
   }
@@ -396,7 +466,8 @@ export function respawn(s) {
   for (const e of s.enemies) {
     if (!e.alive) continue;
     e.x = e.hx; e.y = e.hy; e.hp = e.maxHp; e.aggro = false; e.kx = e.ky = 0;
-    e.state = e.type === "warden" ? "idle" : "walk";
+    e.state = e.type === "dragon" ? "idle" : "walk";
+    if (e.type === "dragon") resetDragon(e);
   }
   if (s.boss === "fight") { s.boss = "idle"; for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true; music("explore"); }
   s.dead = false;

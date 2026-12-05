@@ -47,7 +47,7 @@
   <button type="button" data-v="2"><b>3</b>First person</button>
 </nav>
 <div class="banner" id="banner" hidden><small id="banner-sub"></small><span id="banner-t"></span></div>
-<div class="bossbar" id="bossbar" hidden><b>The Bone Warden</b><div><i id="bosshp"></i></div></div>
+<div class="bossbar" id="bossbar" hidden><b>Vorthrax, the Gloom Wyrm</b><div><i id="bosshp"></i></div></div>
 <div class="toast" id="toast" hidden></div>
 <div class="overlay" id="ov">
   <h1>Dark Castle</h1>
@@ -69,7 +69,8 @@
 <div class="tip" id="tip"></div>
 <script type="module">
 import * as THREE from "three";
-import { PAL, sprite, wizardFrame, staffItem, music, toggleMute } from "./shared/art.js";
+import { PAL, sprite, staffItem, music, toggleMute } from "./shared/art.js";
+import { wizardHD } from "./shared/hd-wizard.js";
 import { newGame, update, keyboard, respawn } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
@@ -95,7 +96,7 @@ let s, Wd, wizTex, lantern, runStart = 0;
 function start() {
   s = newGame();
   Wd = buildWorld(s, { wallH: 2, torchLight: 5.5 });
-  wizTex = new THREE.CanvasTexture(wizardFrame(s.p));
+  wizTex = new THREE.CanvasTexture(wizardHD({ ...s.p }));
   wizTex.magFilter = wizTex.minFilter = THREE.NearestFilter; wizTex.colorSpace = THREE.SRGBColorSpace;
   lantern = new THREE.PointLight(0xbfa8ff, 0, 5, 1.5);
   Wd.scene.add(lantern);
@@ -120,7 +121,16 @@ let camYaw = 0, camYawT = 0, bobT = 0, shake = 0, pitch = 0; // pitch: first-per
 const PITCH_MAX = 1.0;
 const lookUpDown = (d) => { pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch + d)); };
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
-function hdPose() { return { pos: v3(s.p.x + Math.sin(camYaw) * 13.5, 7.4, s.p.y + Math.cos(camYaw) * 13.5), look: v3(s.p.x, 0.6, s.p.y), fov: 30 }; }
+// HD-2D camera: close and low like the inspiration; in the boss fight it pulls back to frame you and the dragon together
+function focus() {
+  const b = s.bossRef;
+  if (s.boss === "fight" && b?.alive) { const k = 0.45; return { x: s.p.x + (b.x - s.p.x) * k, y: s.p.y + (b.y - s.p.y) * k, zoom: 1 + Math.min(0.45, Math.hypot(b.x - s.p.x, b.y - s.p.y) * 0.07) }; }
+  return { x: s.p.x, y: s.p.y, zoom: 1 };
+}
+function hdPose() {
+  const f = focus(), d = 11.5 * f.zoom;
+  return { pos: v3(f.x + Math.sin(camYaw) * d, 6.4 * f.zoom, f.y + Math.cos(camYaw) * d), look: v3(f.x, 0.7, f.y), fov: 30 };
+}
 function fpPose() {
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face), bob = Math.sin(bobT) * 0.035;
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -271,7 +281,8 @@ function onEvents() {
   for (const e of s.events) {
     switch (e.type) {
       case "kill":
-        Wd.burst(e.x, e.y, e.kind === "warden" ? 60 : 18, e.kind === "hollow" ? ["4", "3", "9", "2"] : ["7", "8", "6", "9"], 0.7, e.kind === "warden" ? 1.8 : 1);
+        if (e.kind === "dragon") { const D = s.bossRef; for (const n of D.neck) Wd.burst(n.x, n.y, 8, ["4", "3", "9", "8"], 1.2, 1.4); Wd.burst(e.x, e.y, 60, ["4", "3", "9", "2", "8"], 1.2, 2); }
+        else Wd.burst(e.x, e.y, 18, e.kind === "hollow" ? ["4", "3", "9", "2"] : ["7", "8", "6", "9"], 0.7, 1);
         top.burst(e.x, e.y, 16, e.kind === "hollow" ? ["4", "3", "9"] : ["7", "8", "9"]);
         break;
       case "hit": Wd.burst(e.x, e.y, 6, ["8", "9"], 0.6, 0.8); top.burst(e.x, e.y, 6, ["8", "9"]); break;
@@ -279,20 +290,25 @@ function onEvents() {
       case "rise": hint("rose", "Skeletons get back up unless their bones are burned.", 3.5); break;
       case "burn": Wd.burst(e.x, e.y, 20, ["9", "a", "b", "8"], 0.4, 1.2); top.burst(e.x, e.y, 18, ["9", "a", "b"]); break;
       case "boom": boomFx(e.x, e.y, e.big); break;
+      case "coil": hint("bite", "It's coiling to bite! Get off the ring.", 3); break;
+      case "rear": hint("breath", "It rears back… fire! Run across the stream, not away from it.", 3.5); break;
+      case "bite": shake = Math.max(shake, 0.35); top.kick(0.6); rumble(0.4, 0.4, 120); Wd.burst(e.x, e.y, 10, ["6", "7", "4"], 0.3, 1); break;
+      case "headhit": hint("head", "A hit to the head! It takes extra damage there.", 3); break;
+      case "flamewall": if (Math.random() < 0.3) Wd.burst(e.x, e.y, 3, ["9", "a"], 0.5, 0.6); break;
       case "slam": rumble(0.5, 0.3, 160); Wd.burst(e.x, e.y, 16, ["6", "7", "5"], 0.1, 1.2); shake = Math.max(shake, 0.5); top.kick(0.8); break;
       case "urn": Wd.burst(e.x, e.y, 12, ["6", "7", "3", "4"], 0.4); top.burst(e.x, e.y, 10, ["6", "7", "4"]); break;
       case "chest": Wd.burst(e.x, e.y, 20, ["9", "8", "a"], 0.6, 1.2); top.burst(e.x, e.y, 16, ["9", "8"]); break;
       case "hurt": rumble(0.7, 0.5, 220); post.o.hurt = 1; shake = Math.max(shake, 0.25); top.kick(0.5); break;
       case "secret": Wd.burst(e.x, e.y, 30, ["6", "7", "5", "9"], 0.9, 1.2); top.burst(e.x, e.y, 24, ["6", "7", "9"]); toast("The cracked wall crumbles! A hidden alcove…"); shake = Math.max(shake, 0.3); break;
       case "room": banner(e.name, s.seenRooms.size === 1 ? "Level 1" : ""); if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800); break;
-      case "boss": banner("The Bone Warden", "Guardian of the chapel", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
-      case "bossdown": banner("Warden Destroyed", "The portcullis rises", true); shake = 0.8; setTimeout(() => toast("It dropped a key."), 2200); break;
+      case "boss": banner("Vorthrax", "The Gloom Wyrm wakes", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
+      case "bossdown": banner("The Wyrm Falls", "The portcullis rises", true); shake = 0.9; rumble(1, 1, 600); setTimeout(() => toast("Something glints where it fell: a key."), 2200); break;
       case "potion": hint("potion", "Potion stored. Press R to drink it (+2 hearts).", 3.5) || toast("Potion stored."); break;
       case "drink": toast("You drink the potion. +2 hearts"); break;
       case "fullhp": toast("You're already at full health."); break;
       case "nopotion": toast("No potions."); break;
       case "nomana": hint("mana", "Out of mana. It comes back by itself, give it a moment.", 3); break;
-      case "key": toast("You took the Warden's key. The iron door is north."); break;
+      case "key": toast("You took the wyrm's key. The iron door is north."); break;
       case "locked": toast("Locked. The key must be somewhere in the castle."); break;
       case "door": toast("The iron door grinds open."); break;
       case "tome": banner("Ember Tome", "Fireballs burst into flame and hit harder"); break;
@@ -416,7 +432,7 @@ function loop(now) {
   const ca = Math.cos(rel), sa = Math.sin(rel), aim = s.p.aim;
   const relFace = s.p.face + rel;
   const kk = Math.round(relFace / (Math.PI / 2));
-  wizardFrame({ ...s.p, dir: ["right", "down", "left", "up"][((kk % 4) + 4) % 4], aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } });
+  wizardHD({ ...s.p, dir: ["right", "down", "left", "up"][((kk % 4) + 4) % 4], aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } });
   wizTex.needsUpdate = true;
 
   // the staff in your hand

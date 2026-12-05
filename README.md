@@ -21,11 +21,11 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 
 ## Level 1: The Lower Halls
 
-Crypt Gate (start) → Hall of Pillars (hollows) → Silent Library (a cracked wall that only shows its rune in first person; break it for the **Ember Tome**) → Ossuary (skeletons; a chest with the **Runed Staff**) → Chapel of Bones (the **Bone Warden**; the portcullis drops behind you) → its key opens the iron door → Stair Vault (exit).
+Crypt Gate (start) → Hall of Pillars (hollows) → Silent Library (a cracked wall that only shows its rune in first person; break it for the **Ember Tome**) → Ossuary (skeletons; a chest with the **Runed Staff**) → Chapel of Bones (**Vorthrax the Gloom Wyrm**, a dragon; the portcullis drops behind you) → its key opens the iron door → Stair Vault (exit).
 
 - **Hollows**: ghosts that drift at you and hurt on touch. 2 hits.
 - **Skeletons**: wind up a strike (green ring on the floor = step back). Knocked apart by the staff, they get back up after 5 s unless you burn the bones with a fireball.
-- **Bone Warden**: slams (big ring), throws fans of bones (pillars block them), gets faster at half health. Drops the key.
+- **Vorthrax the Gloom Wyrm**: a slow, heavy body with a long neck that weaves like a snake. It coils and bites (a ring marks where; its head lingers low afterwards, so hit it then) and rears up to sweep green fire after you (run across the stream). The head takes 1.5x damage. Faster and wider fire at half health. Drops the key.
 - **Upgrades**: Ember Tome (fireballs explode, 2 damage, splash). Runed Staff (2 damage, longer and wider swing). Both systems take more levels later.
 - You come back at the last room you entered if you fall; a boss fight resets.
 
@@ -34,6 +34,7 @@ Crypt Gate (start) → Hall of Pillars (hollows) → Silent Library (a cracked w
 - `game.html`: the page: input, view switching and camera swoops, HUD, messages, the first-person staff.
 - `shared/level1.js`: the map (one character per tile, legend at the top) and room names. Edit the strings to change the level.
 - `shared/game.js`: all game rules (player, enemies, boss, shots, items, doors, checkpoints). No drawing.
+- `shared/painter.js`, `shared/hd-wizard.js`, `shared/dragon-art.js`: the detailed shaded sprites (HD-2D wizard, the dragon). Preview them all at http://localhost:8091/tools/sheet.html
 - `shared/art.js`: palette, every sprite and tile (drawn in code from character grids), sound effects and music.
 - `shared/view-top.js`: the 160×144 top-down renderer.
 - `shared/world3d.js`: the three.js castle used by HD-2D and first person, plus the post-processing (tilt-shift, bloom, vignette).

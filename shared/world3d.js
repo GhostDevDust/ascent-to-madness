@@ -2,6 +2,7 @@
 // Pixel-art sprites stand in the world as lit billboards; a small post pipeline adds tilt-shift, bloom and a vignette.
 import * as THREE from "three";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile } from "./art.js";
+import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
 const nearest = (tex) => { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapNearestFilter; tex.colorSpace = THREE.SRGBColorSpace; return tex; };
 const texCache = new Map();
@@ -214,6 +215,81 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     return r;
   };
 
+  // ---- the dragon: body sprite, neck segment sprites, head sprite, a green light in its mouth
+  const DRAGON_H = 3.2, DRAGON_W = DRAGON_H * BODY_W / BODY_H;
+  let dragon = null;
+  function dragonParts() {
+    if (dragon) return dragon;
+    const mk = (w, h) => { const mat = new THREE.MeshLambertMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0x000000 }); mat.userData.dragon = true; const m = new THREE.Mesh(planeGeo, mat); m.scale.set(w, h, 1); scene.add(m); return m; };
+    const body = mk(DRAGON_W, DRAGON_H);
+    const neck = Array.from({ length: 10 }, (_, i) => mk(1, 1));
+    const head = mk(1.8, 1.8 * 36 / 48);
+    const sh = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.scale.set(3.2, 3.2, 1); scene.add(sh);
+    const mouth = new THREE.PointLight(0x39ff6a, 0, 4, 1.5); scene.add(mouth);
+    dragon = { body, neck, head, sh, mouth, all: [body, ...neck, head, sh] };
+    return dragon;
+  }
+  const camRight = new THREE.Vector3(), camFwd = new THREE.Vector3();
+  function drawDragon(e, t) {
+    const D = dragonParts();
+    for (const m of D.all) m.visible = e.alive;
+    if (!e.alive) { D.mouth.intensity = 0; return; }
+    camRight.setFromMatrixColumn(cameraRef.matrixWorld, 0); camRight.y = 0; camRight.normalize();
+    camFwd.set(-camRight.z, 0, camRight.x); // forward on the floor plane (away from the camera)
+    const yaw = Math.atan2(-camFwd.x, -camFwd.z);
+    const bx = Math.cos(e.bodyAng), bz = Math.sin(e.bodyAng);
+    const sideDot = bx * camRight.x + bz * camRight.z, towardCam = bx * camFwd.x + bz * camFwd.z < 0;
+    const faceRight = sideDot >= 0, bodyView = Math.abs(sideDot) > 0.55 ? "side" : towardCam ? "front" : "back";
+    const walking = e.state === "walk" && Math.hypot(e.x - (e._lx ?? e.x), e.y - (e._ly ?? e.y)) > 0.0005;
+    e._lx = e.x; e._ly = e.y;
+    e._wf = (e._wf || 0) + (walking ? 0.12 : 0);
+    const hurt = e.hurt > 0 && Math.floor(e.hurt * 30) % 2;
+    // body: place it so its neck socket sits on the first neck segment
+    const side = bodyView === "side", sock = side ? NECK_SOCKET : SOCKET_FRONT;
+    const sockX = (sock[0] / BODY_W - 0.5) * DRAGON_W * (side && !faceRight ? -1 : 1);
+    const n0 = e.neck[0], wf = Math.floor(e._wf) % 4;
+    const bodyCv = side ? flipCanvas(dragonBody(wf, !!hurt), !faceRight) : dragonBodyFacing(bodyView, wf, !!hurt);
+    D.body.material.map = spriteTex(bodyCv);
+    // in front view the body sits behind the neck base; from behind, in front of it
+    const back = side ? 0 : (bodyView === "front" ? 0.45 : -0.45);
+    D.body.position.set(n0.x - camRight.x * sockX + camFwd.x * back, DRAGON_H / 2, n0.y - camRight.z * sockX + camFwd.z * back);
+    D.body.rotation.y = yaw;
+    D.sh.position.set(e.x, 0.016, e.y);
+    // neck: rises from the shoulder to the head, thinning as it goes
+    const sockH = (1 - sock[1] / BODY_H) * DRAGON_H;
+    // a touch of self-light so the dragon reads in the gloom
+    for (const m of D.all) if (m.material.userData.dragon) { m.material.emissiveMap = m.material.map; m.material.emissive.setHex(hurt ? 0x888888 : 0x303030); }
+    e.neck.forEach((n, i) => {
+      if (i === 0 || i >= D.neck.length) { if (i === 0) D.neck[0].visible = false; return; } // the head sits on the last point
+      const k = i / 10, m = D.neck[i];
+      const size = 0.95 - k * 0.4;
+      m.scale.set(size, size, 1);
+      m.material.map = spriteTex(neckSegment(i, !!hurt));
+      m.position.set(n.x, sockH + (e.headH - sockH) * k + Math.sin(k * Math.PI) * 0.35 - size * 0.1, n.y);
+      m.rotation.y = yaw;
+      m.renderOrder = i;
+    });
+    // head: side, front or back, depending on where it looks relative to the camera
+    const hx = Math.cos(e.headAng), hz = Math.sin(e.headAng);
+    const dr = hx * camRight.x + hz * camRight.z, df = hx * camFwd.x + hz * camFwd.z;
+    const view = Math.abs(dr) > 0.45 ? "side" : df < 0 ? "front" : "back";
+    const open = e.mouth > 0.5 || e.state === "bite" || e.state === "breath" ? 1 : 0;
+    const hc = dragonHead(view, open, !!hurt);
+    D.head.material.map = spriteTex(view === "side" && dr < 0 ? flipCanvas(hc, true) : hc);
+    D.head.position.set(e.head.x, e.headH + 0.1, e.head.y);
+    D.head.rotation.y = yaw;
+    D.mouth.position.set(e.head.x + hx * 1.0, e.headH - 0.3, e.head.y + hz * 1.0);
+    D.mouth.intensity = (e.state === "rear" || e.state === "breath" || e.state === "coil") ? (view > 0.5 ? 1.4 : 3) + Math.sin(t * 30) * 0.4 : 0.3;
+  }
+  const flipCache = new Map();
+  function flipCanvas(cv, flip) {
+    if (!flip) return cv;
+    let f = flipCache.get(cv);
+    if (!f) { f = document.createElement("canvas"); f.width = cv.width; f.height = cv.height; const g = f.getContext("2d"); g.translate(cv.width, 0); g.scale(-1, 1); g.drawImage(cv, 0, 0); flipCache.set(cv, f); }
+    return f;
+  }
+  let cameraRef = null;
+
   // glowing fireball sprites
   const fireSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("fire", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
   const fireSprites = new Map();
@@ -247,6 +323,7 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
   let slimeT = 0;
   const tmp = new THREE.Vector3();
   function tick(t, dt, camera, wizardTex, camYaw) {
+    cameraRef = camera;
     const cx = camera.position.x, cz = camera.position.z;
     const faceCam = (x, z) => (view > 0.5 ? Math.atan2(cx - x, cz - z) : camYaw);
     const fp = view > 0.5;
@@ -278,14 +355,23 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     mp.needsUpdate = true;
 
     // the wizard (hidden in first person)
-    const p = s.p, me = bbFor(p, 2.4);
-    me.set(wizardTex, p.x, p.y, -0.45, camYaw);
+    const p = s.p, me = bbFor(p, 1.65);
+    if (!me.mesh.material.userData.lit) { me.mesh.material.userData.lit = true; me.mesh.material.emissiveIntensity = 1; }
+    me.mesh.material.emissiveMap = wizardTex; me.mesh.material.emissive.setHex(p.inv > 0 ? 0x666666 : 0x4a4a4a);
+    me.set(wizardTex, p.x, p.y, -0.08, camYaw);
     me.hide(view > 0.8 || (p.inv > 0 && Math.floor(p.inv * 20) % 2));
-    me.sh.scale.set(0.5, 0.6, 1);
+    me.sh.scale.set(0.75, 0.8, 1);
 
     // enemies
     for (const e of s.enemies) {
-      const size = e.type === "warden" ? 2.5 : 1.25;
+      if (e.type === "dragon") {
+        drawDragon(e, t);
+        const ring = ringFor(e);
+        ring.visible = e.alive && e.state === "coil";
+        if (ring.visible) { const k = Math.min(1, Math.max(0, 1 - e.st / 0.6)); ring.scale.setScalar(0.75 * (0.5 + 0.5 * k)); ring.position.set(e.aimX, 0.03, e.aimY); ring.material.opacity = 0.4 + 0.5 * k; }
+        continue;
+      }
+      const size = 1.25;
       const b = bbFor(e, size);
       if (!e.alive) { b.hide(true); if (rings.has(e)) rings.get(e).visible = false; continue; }
       b.hide(false);
@@ -297,12 +383,11 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
         else if (e.state === "wind" || e.state === "strike") name = "skeleton_atk";
         lift = name === "bones" ? -0.1 : 0;
       }
-      if (e.type === "warden") { if (["wind", "strike", "volley"].includes(e.state)) name = "warden_atk"; lift = 0; }
       b.set(sprite(name, frame, flip), e.x, e.y, lift, faceCam(e.x, e.y));
       const ring = ringFor(e);
       ring.visible = e.state === "wind";
       if (ring.visible) {
-        const reach = e.type === "warden" ? 1.85 : 1.3, k = Math.min(1, Math.max(0, 1 - e.st / (e.type === "warden" ? 0.6 : 0.45)));
+        const reach = 1.3, k = Math.min(1, Math.max(0, 1 - e.st / 0.45));
         ring.scale.setScalar(reach * (0.6 + 0.4 * k)); ring.position.set(e.x, 0.03, e.y);
         ring.material.opacity = 0.35 + 0.5 * k;
       }
@@ -335,16 +420,17 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     let sl = 0;
     for (const sh of s.shots) {
       live.add(sh);
-      if (sh.kind === "fire") {
+      if (sh.kind === "fire" || sh.kind === "flame") {
         let spr = fireSprites.get(sh);
         if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
         spr.material = fireSpriteMats[Math.floor(sh.t * 14) % 2];
-        const k = sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
-        spr.position.set(sh.x, fp ? 0.55 : 0.62, sh.y);
+        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
+        const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : fp ? 0.55 : 0.62;
+        spr.position.set(sh.x, fy, sh.y);
         const near = Math.hypot(sh.x - cx, sh.y - cz);
-        spr.visible = !fp || near > 0.7; // in first person it starts out of sight, then flies ahead
+        spr.visible = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
         if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, 0.7, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; }
-        if (Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["a", "9"], fp ? 0.55 : 0.62, 0.25, 0.05);
+        if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["a", "9"], fp ? 0.55 : 0.62, 0.25, 0.05);
       } else {
         const b = bbFor(sh, 0.5, false);
         b.set(sprite("bone", Math.floor(sh.t * 10)), sh.x, sh.y, 0.35, faceCam(sh.x, sh.y));

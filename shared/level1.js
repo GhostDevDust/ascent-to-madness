@@ -3,7 +3,7 @@
 // .  floor         r  carpet               D  locked iron door (needs the key)   G  portcullis (shuts for the boss)
 // S  cracked wall (a rune shows on it in first person; break it)                 H  hidden alcove floor
 // F  ember tome in the hidden alcove (fireball upgrade)       C  chest (runed staff: melee upgrade)
-// P  start   h  hollow   s  skeleton   W  the Bone Warden (boss, drops the key)
+// P  start   h  hollow   s  skeleton   W  Vorthrax the Gloom Wyrm (dragon boss, drops the key)
 // p  potion  u  urn      U  urn with a potion inside          X  stairs out
 export const MAP = [
   "######################################",

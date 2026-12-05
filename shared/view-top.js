@@ -1,4 +1,5 @@
 // Top-down handheld view: a 160x144 screen, 16-pixel tiles, camera following the wizard, a status bar along the bottom.
+import { dragonBodyTop, dragonHeadTop, neckTop } from "./dragon-art.js";
 import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile } from "./art.js";
 
 export const W = 160, H = 144;
@@ -49,8 +50,12 @@ export function createTopView(cv) {
     const isWall = (x, y) => "#T".includes(m.cells[y]?.[x] ?? "#");
     shake = Math.max(0, shake - dt * 6);
     const sx = shake ? Math.round((Math.random() - 0.5) * shake * 4) : 0, sy = shake ? Math.round((Math.random() - 0.5) * shake * 4) : 0;
-    const camX = Math.max(0, Math.min(m.w * T - W, Math.round(p.x * T - W / 2))) + sx;
-    const camY = Math.max(0, Math.min(m.h * T - VIEW_H, Math.round(p.y * T - VIEW_H / 2))) + sy;
+    // follow the wizard; in the boss fight lean toward the dragon so both stay on screen
+    let fx = p.x, fy = p.y;
+    const bf = s.bossRef;
+    if (s.boss === "fight" && bf?.alive) { fx += (bf.x - p.x) * 0.45; fy += (bf.y - p.y) * 0.45; }
+    const camX = Math.max(0, Math.min(m.w * T - W, Math.round(fx * T - W / 2))) + sx;
+    const camY = Math.max(0, Math.min(m.h * T - VIEW_H, Math.round(fy * T - VIEW_H / 2))) + sy;
     g.fillStyle = PAL["1"]; g.fillRect(0, 0, W, H);
     g.save(); g.beginPath(); g.rect(0, 0, W, VIEW_H); g.clip();
     g.translate(-camX, -camY);
@@ -92,9 +97,16 @@ export function createTopView(cv) {
     // danger rings while an enemy winds up a strike
     for (const e of s.enemies) {
       if (!e.alive || e.state !== "wind") continue;
-      const reach = (e.type === "warden" ? 1.85 : 1.3) * T, k = Math.min(1, Math.max(0, 1 - e.st / (e.type === "warden" ? 0.6 : 0.45)));
+      const reach = 1.3 * T, k = Math.min(1, Math.max(0, 1 - e.st / 0.45));
       const r = reach * (0.6 + 0.4 * k), n = Math.round(r * 0.9);
       for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + s.time * 2; px(k > 0.7 ? "9" : "a", e.x * T + Math.cos(a) * r, e.y * T + Math.sin(a) * r * 0.8, 1, 1); }
+    }
+
+    // the dragon's bite target
+    const dr = s.bossRef;
+    if (dr?.alive && dr.state === "coil") {
+      const k = Math.min(1, Math.max(0, 1 - dr.st / 0.6)), r = 0.75 * T * (0.5 + 0.5 * k), n = Math.round(r * 0.9);
+      for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 - s.time * 3; px(k > 0.7 ? "9" : "a", dr.aimX * T + Math.cos(a) * r, dr.aimY * T + Math.sin(a) * r * 0.8, 1, 1); }
     }
 
     // actors, drawn back to front
@@ -115,11 +127,21 @@ export function createTopView(cv) {
           const atk = e.state === "wind" || e.state === "strike";
           g.drawImage(sprite(atk ? "skeleton_atk" : "skeleton", Math.floor(e.t * 5), e.face < 0), X - 8, Y - 11);
           if (e.state === "wind" && Math.floor(e.st * 16) % 2) px("9", X - 2, Y - 9, 4, 1);
-        } else {
-          if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
-          shadow(X, Y, 18);
-          const atk = e.state === "wind" || e.state === "strike" || e.state === "volley";
-          g.drawImage(sprite(atk ? "warden_atk" : "warden", Math.floor(e.t * 3), e.face < 0), X - 16, Y - 26, 32, 32);
+        } else if (e.type === "dragon") {
+          const flash = e.hurt > 0 && Math.floor(e.hurt * 30) % 2;
+          const rot = (cv, x, y, a, w = cv.width, h = cv.height) => { g.save(); g.translate(Math.round(x), Math.round(y)); g.rotate(a); g.drawImage(cv, -w / 2, -h / 2, w, h); g.restore(); };
+          g.save(); if (flash) g.filter = "brightness(2)";
+          g.fillStyle = "rgba(14,10,22,.45)"; g.beginPath(); g.ellipse(X, Y + 4, 20, 12, 0, 0, Math.PI * 2); g.fill();
+          e._wf = (e._wf || 0) + (e.state === "walk" ? 0.1 : 0);
+          rot(dragonBodyTop(Math.floor(e._wf) % 4), e.x * T, e.y * T, e.bodyAng, 48, 48);
+          // neck from shoulder to head, thinning; raised parts sit a little "higher" on screen
+          for (let i = 1; i < e.neck.length - 1; i++) {
+            const n = e.neck[i], k = i / e.neck.length, sz = Math.round(12 - k * 5), lift = Math.sin(k * Math.PI) * 4 + k * (e.headH - 1) * 4;
+            g.drawImage(neckTop(), Math.round(n.x * T - sz / 2), Math.round(n.y * T - sz / 2 - lift), sz, sz);
+          }
+          const open = e.mouth > 0.5 || e.state === "bite" || e.state === "breath" ? 1 : 0;
+          rot(dragonHeadTop(open), e.head.x * T, e.head.y * T - (e.headH - 1) * 4, e.headAng, 26, 26);
+          g.restore();
         }
       } });
     }
@@ -134,7 +156,10 @@ export function createTopView(cv) {
     // fireballs and bones in flight
     for (const sh of s.shots) {
       const X = Math.round(sh.x * T), Y = Math.round(sh.y * T) - 6;
-      if (sh.kind === "fire") {
+      if (sh.kind === "flame") {
+        const k = Math.round(6 + sh.t * 14);
+        g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
+      } else if (sh.kind === "fire") {
         const k = sh.lv > 1 ? 12 : 8;
         g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
         if (Math.random() < 0.6) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 20, vy: -sh.vy * 2 + (Math.random() - 0.5) * 20, life: 0.25, c: Math.random() < 0.5 ? "a" : "9" });
