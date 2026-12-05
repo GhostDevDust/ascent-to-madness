@@ -272,6 +272,7 @@ let started = false, paused = false, endT = 0, mode = "title";
 const statRow = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
 function showEnd(win) {
   document.exitPointerLock?.();
+  $("banner").hidden = true; toastEl.hidden = true; bannerT = toastT = 0;
   if (win) {
     const secs = Math.round((performance.now() - runStart) / 1000);
     const st = s.stats;

@@ -3,7 +3,7 @@ html, body { margin: 0; height: 100%; background: #0e0a16; color: #d8d8e0; overf
 body { display: grid; place-items: center; }
 canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
 canvas.full { position: fixed; inset: 0; width: 100vw; height: 100vh; }
-.overlay { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; text-align: center; background: rgba(14, 10, 22, .78); padding: 24px; }
+.overlay { position: fixed; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 6px; text-align: center; background: rgba(14, 10, 22, .78); padding: 24px; }
 .overlay[hidden] { display: none; }
 .overlay h1 { margin: 0; font-size: clamp(2.2rem, 7vw, 4rem); letter-spacing: .12em; text-transform: uppercase; color: #39ff6a; text-shadow: 0 0 18px rgba(57, 255, 106, .55), 4px 4px 0 #2a1f3d; }
 .overlay p { margin: 0; max-width: 52ch; color: #9a9aa8; }
