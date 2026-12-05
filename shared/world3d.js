@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile } from "./art.js";
+import { stoneWall, contactShadow } from "./stone.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
 const nearest = (tex) => { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapNearestFilter; tex.colorSpace = THREE.SRGBColorSpace; return tex; };
@@ -38,7 +39,8 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     fg.drawImage(rug(x, y) ? rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) }) : floorTile(seed), x * 16, y * 16);
   }
   const floorTex = nearest(new THREE.CanvasTexture(fc)); floorTex.anisotropy = 8;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: floorTex }));
+  const floorBump = new THREE.CanvasTexture(fc); floorBump.colorSpace = THREE.NoColorSpace;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: floorTex, bumpMap: floorBump, bumpScale: 1.2 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(m.w / 2, 0, m.h / 2);
   scene.add(floor);
 
@@ -50,9 +52,13 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   };
   const wallGeo = boxGeo(wallH), shelfGeo = boxGeo(1.5);
   const rep = (c) => { const t = nearest(new THREE.CanvasTexture(c)); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
-  const faceTexes = [0, 1, 2, 3].map((i) => rep(wallFace(i * 97)));
+  // carved stone: a detailed colour texture plus a height map, so light catches the stone faces and the mortar sits in shadow
+  const stones = [0, 1, 2, 3].map((i) => stoneWall(i * 97 + 11, { mossy: i === 2 ? 0.3 : 0.1 }));
+  const faceTexes = stones.map((st) => rep(st.color));
+  const bumpTexes = stones.map((st) => { const t = new THREE.CanvasTexture(st.height); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; return t; });
+  const stoneMat = (i) => new THREE.MeshLambertMaterial({ map: faceTexes[i], bumpMap: bumpTexes[i], bumpScale: 2.2 });
   const topMat = new THREE.MeshLambertMaterial({ map: nearest(new THREE.CanvasTexture(wallTop(5))) });
-  const wallMats = faceTexes.map((t) => { const side = new THREE.MeshLambertMaterial({ map: t }); return [side, side, topMat, topMat, side, side]; });
+  const wallMats = faceTexes.map((t, i) => { const side = stoneMat(i); return [side, side, topMat, topMat, side, side]; });
   const shelfMats = [0, 1, 2].map((i) => { const side = new THREE.MeshLambertMaterial({ map: rep(shelfTile(i * 41)) }); return [side, side, topMat, topMat, side, side]; });
   // walls and shelves are drawn as instanced batches (one draw per material) to keep the frame cheap
   const wallSlots = [[], [], [], []], shelfSlots = [[], [], []];
@@ -91,6 +97,26 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   } };
   let pillarIm = null, capIm = null, doorSink = 0;
 
+  // ---- contact shadows: a soft dark band where each wall meets the floor and the ceiling (first person only)
+  const shadowFaces = [];
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+    if (!"#T".includes(cell(x, y) ?? "")) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (open(x + dx, y + dy) && !s.struct[`${x + dx},${y + dy}`]) shadowFaces.push([x, y, dx, dy]);
+  }
+  const csTex = new THREE.CanvasTexture(contactShadow());
+  const csMat = new THREE.MeshBasicMaterial({ map: csTex, transparent: true, depthWrite: false, fog: false });
+  const csGeo = new THREE.PlaneGeometry(1, 0.9);
+  const contact = new THREE.InstancedMesh(csGeo, csMat, shadowFaces.length * 2);
+  { const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+    shadowFaces.forEach(([x, y, dx, dy], i) => {
+      q.setFromAxisAngle(up, Math.atan2(dx, dy));
+      pos.set(x + 0.5 + dx * 0.502, 0.45, y + 0.5 + dy * 0.502); sc.set(1, 1, 1);
+      contact.setMatrixAt(i * 2, M4.compose(pos, q, sc));
+      pos.y = wallH - 0.45; sc.set(1, -1, 1); // the same band, upside down, under the ceiling
+      contact.setMatrixAt(i * 2 + 1, M4.compose(pos, q, sc));
+    }); }
+  contact.visible = false; scene.add(contact);
+
   // ---- ceiling: dark stone vaults, only drawn in first person (the overhead views look in from above)
   const ceilC = document.createElement("canvas"); ceilC.width = ceilC.height = 32;
   { const g = ceilC.getContext("2d");
@@ -103,7 +129,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   scene.add(ceiling);
 
   // ---- pillars, slime, torches
-  const pillarMat = new THREE.MeshLambertMaterial({ map: faceTexes[1] });
+  const pillarMat = stoneMat(1);
   const pillarGeo = new THREE.CylinderGeometry(0.28, 0.32, wallH, 10);
   pillarGeo.attributes.uv.array.forEach((v, i, a) => { a[i] = i % 2 ? v * wallH : v * 2; });
   const capGeo = new THREE.BoxGeometry(0.8, 0.18, 0.8);
@@ -152,14 +178,14 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   for (const [k, st] of Object.entries(s.struct)) {
     const [x, y] = k.split(",").map(Number);
     if (st.kind === "block") {
-      const side = new THREE.MeshLambertMaterial({ map: faceTexes[(x + y) % 4] });
+      const side = stoneMat((x + y) % 4);
       const b = new THREE.Mesh(blockGeo(st.h), [side, side, blockTopMat, blockTopMat, side, side]);
       b.position.set(x + 0.5, st.h / 2, y + 0.5); scene.add(b);
     } else if (st.kind === "stair") {
       // four steps per cell, rising toward the stair's high end (north)
       for (let i = 0; i < 4; i++) {
         const y0 = y + 1 - i * 0.25, top = surfaces(s, x + 0.5, y0 - 0.125)[0];
-        const step = new THREE.Mesh(new THREE.BoxGeometry(1, top, 0.25), new THREE.MeshLambertMaterial({ map: faceTexes[1] }));
+        const step = new THREE.Mesh(new THREE.BoxGeometry(1, top, 0.25), stoneMat(1));
         step.position.set(x + 0.5, top / 2, y0 - 0.125); scene.add(step);
         const tread = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 0.27), capMat); tread.position.set(x + 0.5, top, y0 - 0.125); scene.add(tread);
       }
@@ -406,6 +432,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const L = (a, b) => a + (b - a) * f;
     lowWalls.set(f);
     ceiling.visible = f > 0.9;
+    contact.visible = f > 0.9;
     hemi.intensity = L(HD.ambient, FP.ambient);
     scene.fog.density = L(HD.fog, FP.fog);
     motes.material.size = L(HD.mote, FP.mote);
@@ -454,7 +481,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     // your own light: a faint glow around you, and a bright flame when you hold one up on the staff
     const p = s.p;
     selfLight.position.set(p.x, p.h + 1.2, p.y);
-    selfLight.intensity = (p.torch ? 13 + Math.sin(t * 17) * 1.2 : 1.3) * (fp && !p.torch ? 0.6 : 1);
+    selfLight.intensity = (p.torch ? 9.5 + Math.sin(t * 17) * 1.0 : 1.3) * (fp && !p.torch ? 0.6 : 1);
     selfLight.distance = p.torch ? 9 : 3.4;
     staffFlame.visible = p.torch && !fp;
     if (staffFlame.visible) { staffFlame.material = flameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(p.x + Math.cos(camYaw) * 0.45, p.h + 1.55, p.y - Math.sin(camYaw) * 0.45); }
