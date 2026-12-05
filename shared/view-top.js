@@ -112,8 +112,10 @@ export function createTopView(cv) {
     for (const [k, st] of Object.entries(s.struct)) {
       if (st.kind !== "bridge") continue;
       const [x, y] = k.split(",").map(Number), lift = Math.round(st.h * HP);
-      if (st.view === "top") {
-        g.drawImage(wallTop(x * 5 + y), x * T, y * T - lift);
+      if (st.view === "top" || st.raisedT > 0) {
+        const shake = st.raisedT > 0 && st.raisedT < 1.5 ? Math.round(Math.random() * 2 - 1) : 0;
+        g.drawImage(wallTop(x * 5 + y), x * T + shake, y * T - lift);
+        if (st.raisedT > 0 && Math.random() < 0.3) px("9", x * T + Math.random() * 16, y * T + 16 - lift + 1, 1, 1);
         px("7", x * T, y * T - lift, T, 1); px("1", x * T, y * T + T - lift, T, 2);
         if (Math.floor(s.time * 2) % 2) px("9", x * T + 7, y * T + 7 - lift, 2, 2);
       } else for (let i = 0; i < T; i += 3) { px("a", x * T + i, y * T - lift, 1, 1); px("a", x * T + i, y * T + T - 1 - lift, 1, 1); }

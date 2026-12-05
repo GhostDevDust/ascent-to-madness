@@ -330,6 +330,9 @@ function onEvents() {
         break;
       }
       case "heal": Wd.burst(s.p.x, s.p.y, 22, ["9", "8", "a"], 0.3, 0.8, 0.07); top.burst(s.p.x, s.p.y, 16, ["9", "8"]); toast("Heal: +1 heart", 1.6); break;
+      case "raise": hint("raise", "The scattered stones float up and lock together. Cross before they fall!", 3.5) || toast("The stones rise.", 1.5); break;
+      case "raisewarn": toast("The floating stones are trembling…", 1.5); break;
+      case "raiseend": toast("The stones drop away.", 1.5); break;
       case "levitate": Wd.burst(s.p.x, s.p.y, 16, ["9", "4", "8"], 0.1, 0.7, 0.06); hint("lev", "You rise off the floor. Float over the slime, but land before it wears off!", 3.5); break;
       case "levend": toast("Your feet touch the stones again.", 1.6); break;
       case "fall": toast("You drop into the slime and scramble back out!", 2.2); break;
@@ -505,7 +508,7 @@ function loop(now) {
 
   // the HD-2D stair lines up: a chime and a word, once each time it snaps together
   if (started) for (const b of Wd.bridges) {
-    const on = bridgeActive({ view, camYaw }, b.st);
+    const on = !(b.st.raisedT > 0) && bridgeActive({ view, camYaw }, b.st); // only the view trick, not Levitate
     if (on && !b.wasOn && b.st.view === "hd") { sfx("power"); hint("aligned", "From here, the stairs meet. Walk across before you change your view!", 3.5); }
     if (on && !b.wasOn && b.st.view === "top" && Math.hypot(s.p.x - b.x, s.p.y - b.y) < 6) hint("topalign", "From above, the walkway lines up.", 3);
     b.wasOn = on;

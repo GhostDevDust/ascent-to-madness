@@ -57,7 +57,7 @@ export const ROOMS = [
   { name: "The Silent Library", x0: 16, y0: 2, x1: 24, y1: 9, spawn: [16.5, 8.5], hint: "Dust and old books. The east wall looks… newer. Look closer (3)." },
   { name: "The Ossuary", x0: 16, y0: 17, x1: 24, y1: 24, spawn: [16.5, 20.5] },
   { name: "Chapel of Bones", x0: 27, y0: 9, x1: 35, y1: 22, spawn: [24.5, 21.5], boss: true },
-  { name: "The Folded Stair", x0: 12, y0: 28, x1: 24, y1: 37, spawn: [12.5, 33.5], hint: "Two stairways that never quite meet… Try each view. In HD-2D, swing the camera with Q / E." },
+  { name: "The Folded Stair", x0: 12, y0: 28, x1: 24, y1: 37, spawn: [12.5, 33.5], hint: "Two stairways that never quite meet… Try each view (in HD-2D, swing the camera with Q / E), or lift the stones with Levitate." },
   { name: "The Stair Vault", x0: 28, y0: 2, x1: 35, y1: 6, spawn: [31.5, 6.5] },
 ];
 
@@ -71,7 +71,7 @@ export const STRUCTURES = [
   { kind: "block", h: 1.2, cells: [[16, 33]] },
   { kind: "bridge", h: 1.2, view: "hd", yaw: -Math.PI / 4, cells: [[17, 33], [18, 33], [19, 33]] },
   { kind: "block", h: 1.2, cells: rect(20, 32, 21, 33) },
-  { kind: "bridge", h: 1.2, view: "top", cells: [[22, 32], [23, 32]] },
+  { kind: "bridge", h: 1.2, view: "top", cells: [[22, 32], [23, 32], [22, 33], [23, 33]] },
   { kind: "stair", from: 1.2, to: 2.4, dir: "n", edge: 33, cells: [[24, 32], [24, 31], [24, 30]] },
   { kind: "block", h: 2.2, cells: [[12, 36]], name: "perch" },
   { kind: "block", h: 2.2, cells: [[23, 36]], name: "perch" },

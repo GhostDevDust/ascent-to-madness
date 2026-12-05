@@ -35,7 +35,7 @@ You start with Fireball and Heal. The Scroll of Levitate is in the Hall of Pilla
 
 - **Darkness:** most rooms start dark. Hit a wall torch with a fireball to light it, or **hold the cast button with Fireball selected** to raise a flame on your staff (a torch that lights the way and any torch it touches; it slowly uses mana). A tap still throws a fireball.
 - **Heights:** ledges, stairs and a balcony. You can step down off an edge (a big fall hurts) but only climb by stairs.
-- **The Folded Stair** (behind a second cracked wall in the Crypt Gate, south side): bridge 1 only exists in **HD-2D with the camera turned two steps left (Q Q)**; bridge 2 only exists **from above (top-down)**. Switch views while standing on one and you drop through. A heart container waits on the balcony.
+- **The Folded Stair** (behind a second cracked wall in the Crypt Gate, south side): bridge 1 only exists in **HD-2D with the camera turned two steps left (Q Q)**; bridge 2 only exists **from above (top-down)**. Switch views while standing on one and you drop through. Or cast **Levitate** nearby: the stones of both walkways float into place for 7 seconds, in every view. A heart container waits on the balcony.
 - **Gargoyles** perch up high. Shots in top-down and HD-2D fly under them; in **first person, look up** (mouse / PgUp / right stick) and your fireballs and lightning follow your aim.
 
 ## Level 1: The Lower Halls

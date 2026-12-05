@@ -205,12 +205,18 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       // how lined-up the illusion is right now (HD-2D bridges also care about the camera angle)
       let want = 0;
       if (b.st.view === "hd") want = (1 - view) * Math.max(0, 1 - angDiff(camYaw, b.st.yaw) / 0.6);
+      if (b.st.raisedT > 0) want = 1; // lifted by Levitate
       b.a += (want - b.a) * Math.min(1, dt * 8);
       const k = b.a, off = 1 - k;
       b.deck.visible = k > 0.02;
       b.deck.position.set(b.x + 0.5 + Math.sin(b.seed * 2.1) * off * 1.6, b.st.h - 0.11 - off * (1.2 + b.seed * 0.3), b.y + 0.5 + Math.cos(b.seed * 1.7) * off * 1.2);
       b.deck.rotation.set(off * (b.seed - 2) * 0.4, off * b.seed * 0.5, off * 0.3);
       b.deck.scale.setScalar(0.4 + 0.6 * k);
+      if (b.st.raisedT > 0) { // floating: a gentle bob, trembling when it's about to drop
+        const now = performance.now() / 1000, tremble = b.st.raisedT < 1.5 ? (Math.random() - 0.5) * 0.06 : 0;
+        b.deck.position.y += Math.sin(now * 3 + b.seed) * 0.025 + tremble; b.deck.position.x += tremble;
+        if (Math.random() < 0.15) burst(b.x + Math.random(), b.y + Math.random(), 1, ["9", "4"], b.st.h - 0.2, 0.3, 0.05);
+      }
       b.ghost.visible = k < 0.9;
       b.ghost.material.opacity = 0.08 + 0.06 * Math.sin(performance.now() / 300);
     }

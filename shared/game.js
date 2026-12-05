@@ -13,6 +13,7 @@ export const SPELLS = {
   levitate: { name: "Levitate", cost: 2 },
 };
 export const SPELL_ORDER = ["fire", "lightning", "heal", "levitate"];
+const RAISE_TIME = 7, RAISE_RANGE = 7.5; // Levitate near a broken walkway lifts its stones into place for a while
 const LEVITATE_TIME = 4, BOLT_RANGE = 6, BOLT_CHAIN = 2.8, BOLT_DMG = 2;
 const STEP = 0.4, GRAV = 14, WALL_H = 3.6, TORCH_DRAIN = 2.5, HOLD = 0.3;
 const STAFF = { 1: { reach: 1.15, dmg: 1, cone: 0.25, knock: 7 }, 2: { reach: 1.5, dmg: 2, cone: -0.1, knock: 10 } };
@@ -41,7 +42,8 @@ export function newGame() {
     stats: { kills: 0, secrets: 0, potions: 0, upgrades: 0, deaths: 0 },
   };
   const key = (x, y) => `${x},${y}`;
-  for (const st of STRUCTURES) for (const [x, y] of st.cells) s.struct[key(x, y)] = st;
+  for (const st of STRUCTURES) { st.raisedT = 0; st.warned = false; for (const [x, y] of st.cells) s.struct[key(x, y)] = st; }
+  s.bridgeList = STRUCTURES.filter((st) => st.kind === "bridge");
   for (let y = 0; y < h; y++) {
     const row = [];
     for (let x = 0; x < w; x++) {
@@ -191,6 +193,7 @@ const secretAt = (s, x, y) => s.secrets[`${Math.floor(x)},${Math.floor(y)}`];
 const angDiff = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
 // an illusory bridge exists only in its view (HD-2D ones also need the camera turned to the right angle)
 export function bridgeActive(s, st) {
+  if (st.raisedT > 0) return true; // floated into place by Levitate
   if (st.view === "hd") return s.view === 1 && angDiff(s.camYaw, st.yaw) < 0.12;
   if (st.view === "top") return s.view === 0;
   return true;
@@ -422,7 +425,11 @@ export function update(s, dt, input) {
         ev(s, "cast"); sfx("cast");
       } else if (spell === "lightning") castLightning(s, fireAim, input.pitch);
       else if (spell === "heal") { p.hp = Math.min(p.maxHp, p.hp + 1); ev(s, "heal"); sfx("potion"); }
-      else if (spell === "levitate") { p.lev = LEVITATE_TIME; ev(s, "levitate"); sfx("power"); }
+      else if (spell === "levitate") {
+        p.lev = LEVITATE_TIME; ev(s, "levitate"); sfx("power");
+        // any broken walkway close by: its stones float up and lock together
+        for (const st of s.bridgeList) if (st.cells.some(([x, y]) => Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < RAISE_RANGE)) { st.raisedT = RAISE_TIME; st.warned = false; ev(s, "raise", { x: st.cells[0][0] + 0.5, y: st.cells[0][1] + 0.5 }); }
+      }
     }
   }
 
@@ -432,6 +439,11 @@ export function update(s, dt, input) {
     else ev(s, p.potions > 0 ? "fullhp" : "nopotion");
   }
 
+  for (const st of s.bridgeList) if (st.raisedT > 0) {
+    st.raisedT -= dt;
+    if (st.raisedT < 1.5 && !st.warned) { st.warned = true; ev(s, "raisewarn"); }
+    if (st.raisedT <= 0) { st.raisedT = 0; ev(s, "raiseend"); }
+  }
   updateShots(s, dt);
   updateEnemies(s, dt);
   updateWorld(s, dt);
