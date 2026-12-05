@@ -50,22 +50,35 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
   const topMat = new THREE.MeshLambertMaterial({ map: nearest(new THREE.CanvasTexture(wallTop(5))) });
   const wallMats = faceTexes.map((t) => { const side = new THREE.MeshLambertMaterial({ map: t }); return [side, side, topMat, topMat, side, side]; });
   const shelfMats = [0, 1, 2].map((i) => { const side = new THREE.MeshLambertMaterial({ map: rep(shelfTile(i * 41)) }); return [side, side, topMat, topMat, side, side]; });
-  const lowWalls = []; let secretWall = null;
+  // walls and shelves are drawn as instanced batches (one draw per material) to keep the frame cheap
+  const wallSlots = [[], [], [], []], shelfSlots = [[], [], []];
+  let secretWall = null;
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const c = cell(x, y);
-    if (c === "b") {
-      const w = new THREE.Mesh(shelfGeo, shelfMats[(x + y) % 3]); w.position.set(x + 0.5, 0.75, y + 0.5); scene.add(w);
-      continue;
-    }
+    if (c === "b") { shelfSlots[(x + y) % 3].push({ x, y }); continue; }
     if (!isWall(x, y)) continue;
     if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => open(x + dx, y + dy) || cell(x + dx, y + dy) === "b")) continue;
-    const w = new THREE.Mesh(wallGeo, wallMats[(x * 7 + y * 3) % 4]);
-    w.position.set(x + 0.5, wallH / 2, y + 0.5);
-    scene.add(w);
+    if (c === "S") { secretWall = new THREE.Mesh(wallGeo, wallMats[0]); secretWall.position.set(x + 0.5, wallH / 2, y + 0.5); scene.add(secretWall); continue; }
     // cutaway: in HD-2D, walls with an open cell to the north sink into the floor so the camera can see into the room
-    if (c !== "T" && open(x, y - 1)) lowWalls.push(w);
-    if (c === "S") secretWall = w;
+    wallSlots[(x * 7 + y * 3) % 4].push({ x, y, low: c !== "T" && open(x, y - 1) });
   }
+  const M4 = new THREE.Matrix4();
+  const batch = (geo, mat, slots, yOf) => {
+    if (!slots.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, slots.length);
+    slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, yOf(sl), sl.y + 0.5)));
+    im.computeBoundingSphere(); scene.add(im);
+    return im;
+  };
+  const wallBatches = wallSlots.map((slots, i) => ({ slots, im: batch(wallGeo, wallMats[i], slots, () => wallH / 2) }));
+  shelfSlots.forEach((slots, i) => batch(shelfGeo, shelfMats[i], slots, () => 0.75));
+  const lowWalls = { set(f) {
+    for (const { slots, im } of wallBatches) {
+      if (!im) continue;
+      slots.forEach((sl, i) => { if (sl.low) im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 - (wallH - cutLow) * (1 - f), sl.y + 0.5)); });
+      im.instanceMatrix.needsUpdate = true;
+    }
+  } };
 
   // ---- pillars, slime, torches
   const pillarMat = new THREE.MeshLambertMaterial({ map: faceTexes[1] });
@@ -80,12 +93,12 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     P("a", 2, 3 - (f === 1), 4, 5); P("9", 3, 2 - f % 2, 2, 5); P("8", 3, 5, 2, 2); P("a", 1 + f, 1, 1, 1);
     return new THREE.SpriteMaterial({ map: spriteTex(c), fog: false });
   });
-  const flames = [], torchSpots = [];
+  const flames = [], torchSpots = [], pillarSpots = [], capSpots = [], sconceSpots = [];
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const c = cell(x, y);
     if (c === "|") {
-      const p = new THREE.Mesh(pillarGeo, pillarMat); p.position.set(x + 0.5, wallH / 2, y + 0.5); scene.add(p);
-      for (const yy of [0.09, wallH - 0.09]) { const cap = new THREE.Mesh(capGeo, capMat); cap.position.set(x + 0.5, yy, y + 0.5); scene.add(cap); }
+      pillarSpots.push({ x, y });
+      for (const yy of [0.09, wallH - 0.09]) capSpots.push({ x, y, yy });
     } else if (c === "~") {
       const tex = nearest(new THREE.CanvasTexture(slimeTile(0, x * 7 + y * 13)));
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex }));
@@ -94,8 +107,7 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
     } else if (c === "T") {
       const faces = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => open(x + dx, y + dy));
       for (const [dx, dy] of faces) {
-        const sc = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), capMat);
-        sc.position.set(x + 0.5 + dx * 0.56, wallH * 0.55, y + 0.5 + dy * 0.56); scene.add(sc);
+        sconceSpots.push({ x: x + dx * 0.56, y: y + dy * 0.56 });
         const fl = new THREE.Sprite(flameMats[0]); fl.scale.set(0.42, 0.42, 1);
         fl.position.set(x + 0.5 + dx * 0.58, wallH * 0.55 + 0.22, y + 0.5 + dy * 0.58); scene.add(fl);
         flames.push({ fl, ph: Math.random() * 10 });
@@ -103,6 +115,10 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
       if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: wallH * 0.62, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10 }); }
     }
   }
+  batch(pillarGeo, pillarMat, pillarSpots, () => wallH / 2);
+  batch(capGeo, capMat, capSpots, (sl) => sl.yy);
+  batch(new THREE.BoxGeometry(0.16, 0.12, 0.16), capMat, sconceSpots, () => wallH * 0.55);
+
   // a fixed pool of torch lights, moved to the torches nearest the camera each frame (keeps the shader cheap)
   const torchLights = Array.from({ length: TORCH_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 7, 1.2); scene.add(L); return L; });
   const shotLights = Array.from({ length: SHOT_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 4, 1.4); scene.add(L); return L; });
@@ -209,7 +225,7 @@ export function buildWorld(s, { wallH = 2, torchLight = 5.5, cutLow = 0.45 } = {
   function blend(f) {
     view = f;
     const L = (a, b) => a + (b - a) * f;
-    for (const w of lowWalls) if (w !== secretWall || !s.secretOpen) w.position.y = wallH / 2 - (wallH - cutLow) * (1 - f);
+    lowWalls.set(f);
     hemi.intensity = L(HD.ambient, FP.ambient);
     scene.fog.density = L(HD.fog, FP.fog);
     motes.material.size = L(HD.mote, FP.mote);

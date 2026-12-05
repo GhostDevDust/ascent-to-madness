@@ -1,0 +1,39 @@
+# Dark Castle
+
+A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first person. Press 1, 2 or 3 at any time to switch; you stay in the same spot, facing the same way.
+
+**Play:** double-click `Play.cmd` (starts a tiny local server and opens http://localhost:8091). Module scripts need http, so opening `game.html` straight from disk won't work.
+
+## Controls
+
+| | |
+|---|---|
+| Move | Arrows / WASD |
+| Staff strike | Space / J |
+| Fireball | K / X (costs 1 mana; mana refills on its own) |
+| Drink a potion | R (+2 hearts; carry up to 3) |
+| Switch view | 1 2 3 / Tab |
+| First person | ← → turn, A D strafe, click the view for mouse look (left = staff, right = fireball) |
+| HD-2D | Q / E swing the camera, F tilt-shift on/off |
+| Pixelate | P (per view) |
+| Pause / music | Esc / M |
+
+## Level 1: The Lower Halls
+
+Crypt Gate (start) → Hall of Pillars (hollows) → Silent Library (a cracked wall that only shows its rune in first person; break it for the **Ember Tome**) → Ossuary (skeletons; a chest with the **Runed Staff**) → Chapel of Bones (the **Bone Warden**; the portcullis drops behind you) → its key opens the iron door → Stair Vault (exit).
+
+- **Hollows**: ghosts that drift at you and hurt on touch. 2 hits.
+- **Skeletons**: wind up a strike (green ring on the floor = step back). Knocked apart by the staff, they get back up after 5 s unless you burn the bones with a fireball.
+- **Bone Warden**: slams (big ring), throws fans of bones (pillars block them), gets faster at half health. Drops the key.
+- **Upgrades**: Ember Tome (fireballs explode, 2 damage, splash). Runed Staff (2 damage, longer and wider swing). Both systems take more levels later.
+- You come back at the last room you entered if you fall; a boss fight resets.
+
+## Code
+
+- `game.html`: the page: input, view switching and camera swoops, HUD, messages, the first-person staff.
+- `shared/level1.js`: the map (one character per tile, legend at the top) and room names. Edit the strings to change the level.
+- `shared/game.js`: all game rules (player, enemies, boss, shots, items, doors, checkpoints). No drawing.
+- `shared/art.js`: palette, every sprite and tile (drawn in code from character grids), sound effects and music.
+- `shared/view-top.js`: the 160×144 top-down renderer.
+- `shared/world3d.js`: the three.js castle used by HD-2D and first person, plus the post-processing (tilt-shift, bloom, vignette).
+- `vendor/`: three.js 0.187.

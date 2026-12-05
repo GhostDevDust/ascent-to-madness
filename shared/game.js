@@ -276,7 +276,7 @@ function updateEnemies(s, dt) {
     const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 0.001;
     if (Math.abs(dx) > 0.05) e.face = dx > 0 ? 1 : -1;
     const sees = d < 9 && sight(s, e.x, e.y, p.x, p.y);
-    if (sees && d < (e.type === "hollow" ? 6 : 8)) e.aggro = true;
+    if (sees && d < (e.type === "hollow" ? 6 : 8) && !e.aggro) { e.aggro = true; ev(s, "spot", { kind: e.type }); }
     if (d > 13) e.aggro = false;
     let vx = 0, vy = 0;
     const def = ENEMY[e.type];

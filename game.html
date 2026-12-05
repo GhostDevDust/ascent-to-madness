@@ -102,7 +102,7 @@ function start() {
   runStart = performance.now();
 }
 start();
-window.dc = () => ({ s, view, fpBlend, Wd }); // for tests
+window.dc = () => ({ s, view, fpBlend, Wd, renderer }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -256,6 +256,10 @@ function onEvents() {
       case "door": toast("The iron door grinds open."); break;
       case "tome": banner("Ember Tome", "Fireballs burst into flame and hit harder"); break;
       case "staff": banner("Runed Staff", "Heavier, wider, longer strikes"); break;
+      case "spot":
+        if (e.kind === "hollow") hint("hollow", "A hollow drifts toward you. Strike it (Space) or burn it (K).", 3.5);
+        if (e.kind === "skeleton") hint("skeleton", "A skeleton! When the green ring appears under it, step back.", 4);
+        break;
       case "dead": showEnd(false); break;
       case "win": showEnd(true); break;
     }
@@ -369,7 +373,7 @@ function loop(now) {
   wizTex.needsUpdate = true;
 
   // the staff in your hand
-  const inFP = view === FP && !switching;
+  const inFP = view === FP && !switching && started && !paused;
   hand.style.opacity = inFP ? 1 : 0;
   $("cross").style.opacity = inFP ? 0.5 : 0;
   if (inFP) {
