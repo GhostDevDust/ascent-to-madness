@@ -98,7 +98,7 @@ export function createTopView(cv) {
       if (c === "~") g.drawImage(slimeTile(s.time, x * 7 + y * 13), x * T, y * T);
       else if (c === "X") g.drawImage(exitTile(s.time), x * T, y * T);
       else if (c === "D") g.drawImage(doorTile(s.doors[`${x},${y}`].open), x * T, y * T);
-      else if (c === "G") g.drawImage(gateTile(s.doors[`${x},${y}`].t > 0.5), x * T, y * T);
+      else if (c === "G" || c === "B") g.drawImage(gateTile(s.doors[`${x},${y}`].t > 0.5), x * T, y * T);
       else if (c === "T" && !isWall(x, y + 1)) {
         px("5", x * T + 6, y * T + 9, 4, 3); px("7", x * T + 6, y * T + 9, 4, 1);
         if (!s.lit.has(`${x},${y}`)) { px("1", x * T + 7, y * T + 7, 2, 2); continue; } // unlit: a cold sconce
@@ -119,6 +119,15 @@ export function createTopView(cv) {
         px("7", x * T, y * T - lift, T, 1); px("1", x * T, y * T + T - lift, T, 2);
         if (Math.floor(s.time * 2) % 2) px("9", x * T + 7, y * T + 7 - lift, 2, 2);
       } else for (let i = 0; i < T; i += 3) { px("a", x * T + i, y * T - lift, 1, 1); px("a", x * T + i, y * T + T - 1 - lift, 1, 1); }
+    }
+
+    // pressure plates and conjured things
+    for (const pl of s.plates) { px("5", pl.x * T + 2, pl.y * T + 2, 12, 12); px(pl.down ? "9" : "6", pl.x * T + 3, pl.y * T + 3, 10, 10); px("2", pl.x * T + 5, pl.y * T + 5, 6, 6); }
+    for (const cj of s.conjured) {
+      const X = cj.x * T, Y = cj.y * T, k = Math.min(1, cj.t * 4, cj.life * 2), shake = cj.life < 2 && cj.kind !== "fire" ? Math.round(Math.random() * 2 - 1) : 0;
+      if (cj.kind === "wall") { const lift = Math.round(9 * k); g.drawImage(wallFace(cj.x * 3 + cj.y), X + shake, Y + 16 - lift - 6, 16, lift + 6); px("3", X + shake, Y + 10 - lift, 16, 6); px("9", X + 7 + shake, Y + 11 - lift, 2, 3); }
+      else if (cj.kind === "slab") { px("6", X + 1, Y + 1, 14, 14); px("7", X + 1, Y + 1, 14, 1); px("4", X + 7, Y + 7, 2, 2); }
+      else { const f = Math.floor(s.time * 12 + cj.x) % 3; px("a", X + 3, Y + 6 - (f === 1), 10, 8); px("9", X + 5, Y + 4 - f % 2, 6, 8); px("8", X + 7, Y + 8, 2, 2); }
     }
 
     // urns and chests
@@ -261,6 +270,7 @@ export function createTopView(cv) {
     for (const t of m.torches) if (s.lit.has(`${t.x},${t.y}`)) light(t.x + 0.5, t.y + 1, 4.2);
     light(p.x, p.y - p.h * HP / T, p.torch ? 5 : 1.9);
     for (const w of s.wisps) light(w.x, w.y - w.h * HP / T, 4.5 * Math.min(1, w.life / 2));
+    for (const cj of s.conjured) if (cj.kind === "fire") light(cj.x + 0.5, cj.y + 0.5, 2.6);
     for (const sh of s.shots) if (sh.kind !== "bone") light(sh.x, sh.y - (sh.h ?? 0.6) * HP / T, sh.kind === "fire" ? 2.2 : 1.2, 0.8);
     for (const it of s.items) if (!it.taken && it.type !== "potion") light(it.x, it.y, 1.3, 0.7);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const c = m.cells[y][x]; if (c === "~" && (x + y) % 2 === 0) light(x + 0.5, y + 0.5, 1.4, 0.35); if (c === "X") light(x + 0.5, y + 0.5, 2.2); }

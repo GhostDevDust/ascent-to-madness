@@ -5,6 +5,7 @@
 // F  ember tome in the hidden alcove (fireball upgrade)       C  chest (runed staff: melee upgrade)
 // P  start   h  hollow   s  skeleton   W  Vorthrax the Gloom Wyrm (dragon boss, drops the key)
 // p  potion  u  urn      U  urn with a potion inside          X  stairs out
+// B  iron bars, raised while the pressure plate (o) is held down     e  scroll of Enchant (in a hidden passage)
 // g  gargoyle on a tall perch (only reachable by looking up in first person)
 // v  scroll of Levitate   l  scroll of Lightning   q  potion floating over the slime (levitate to reach it)
 export const MAP = [
@@ -25,13 +26,13 @@ export const MAP = [
   "##............#############...rrr...##",
   "##....h.......#############.|.rrr.|.##",
   "#####.######.#####T###T####...rrr...##",
-  "#####.######.###u...C...U#T...rrr...T#",
-  "###T#.#T####.###......s..T#...rrr...##",
+  "#####.######.###u..BCB..U#T...rrr...T#",
+  "###T#.#T####.###....B.s..T#...rrr...##",
   "##u......###.###..s......##.|.rrr.|.##",
   "##.......###......|...|..##...rrr...##",
   "##.......#######..........G...rrr...##",
   "#T.......T######.........##........p##",
-  "##...P...######T....s....#############",
+  "##...P...######T.o..s....#############",
   "##u.....U#######u.......u#############",
   "#####S################################",
   "#####H################################",
@@ -39,7 +40,7 @@ export const MAP = [
   "#####H######.C.....s.....#############",
   "####TH######.............#############",
   "#####H######.............#############",
-  "#####H######.............#############",
+  "#####e######.............#############",
   "#####H######.............#############",
   "#####HHHHHHH.............#############",
   "############.............T############",
@@ -54,8 +55,8 @@ export const MAP = [
 export const ROOMS = [
   { name: "The Crypt Gate", x0: 2, y0: 19, x1: 8, y1: 24, spawn: [5.5, 22.5] },
   { name: "Hall of Pillars", x0: 2, y0: 8, x1: 13, y1: 15, spawn: [5.5, 14.5] },
-  { name: "The Silent Library", x0: 16, y0: 2, x1: 24, y1: 9, spawn: [16.5, 8.5], hint: "Dust and old books. The east wall looks… newer. Look closer (3)." },
-  { name: "The Ossuary", x0: 16, y0: 17, x1: 24, y1: 24, spawn: [16.5, 20.5] },
+  { name: "The Silent Library", x0: 16, y0: 2, x1: 24, y1: 9, spawn: [16.5, 8.5], hint: "Dust and old books. The east wall looks… newer. Look closer (3), then Disenchant (8)." },
+  { name: "The Ossuary", x0: 16, y0: 17, x1: 24, y1: 24, spawn: [16.5, 20.5], hint: "A chest sits caged behind bars. In the far corner, a worn stone plate…" },
   { name: "Chapel of Bones", x0: 27, y0: 9, x1: 35, y1: 22, spawn: [24.5, 21.5], boss: true },
   { name: "The Folded Stair", x0: 12, y0: 28, x1: 24, y1: 37, spawn: [12.5, 33.5], hint: "Two stairways that never quite meet… Try each view (in HD-2D, swing the camera with Q / E), or lift the stones with Levitate." },
   { name: "The Stair Vault", x0: 28, y0: 2, x1: 35, y1: 6, spawn: [31.5, 6.5] },

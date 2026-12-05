@@ -28,8 +28,10 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 | Lightning | 2 | instant; hits the nearest enemy in front and jumps to two more; stuns, burns bones, interrupts the dragon |
 | Heal | 3 | +1 heart |
 | Levitate | 2 | float for 4 s over slime pits; drop back to solid ground if it runs out over slime |
+| Disenchant | 2 | a wave that unmakes magic in front of you: opens cracked walls (the only way now), hurts hollows, cracks gargoyles, undoes conjured stone |
+| Enchant | 3 | conjures stone for 10 s, 1-2 tiles ahead: a wall across your path (blocks enemies and their fire), a slab path over slime, or a block on a pressure plate |
 
-You start with Fireball and Heal. The Scroll of Levitate is in the Hall of Pillars (a potion floats out in its slime pit) and the Scroll of Lightning is in the Silent Library.
+You start with Fireball, Heal and Disenchant. The Scroll of Enchant waits in the hidden passage behind the Crypt Gate's cracked wall. The Ossuary's chest is caged: put a conjured block on the pressure plate in the corner to lift the bars. The Scroll of Levitate is in the Hall of Pillars (a potion floats out in its slime pit) and the Scroll of Lightning is in the Silent Library.
 
 ## Views
 
@@ -40,7 +42,7 @@ You start with Fireball and Heal. The Scroll of Levitate is in the Hall of Pilla
 
 ## Weaving spells
 
-Pick a spell (4-7), then **Shift + another spell's number** to weave it in, then cast. A weave costs one less mana than both spells. A plain number key goes back to a single spell. Controller: hold LT and press RB.
+Pick a spell (4-9), then **Shift + another spell's number** to weave it in, then cast. A weave costs one less mana than both spells. A plain number key goes back to a single spell. Controller: hold LT and press RB.
 
 | Weave | |
 |---|---|
@@ -50,6 +52,7 @@ Pick a spell (4-7), then **Shift + another spell's number** to weave it in, then
 | Heal + Lightning | **Quickening**: +1 heart and a burst of speed |
 | Heal + Levitate | **Ward**: a bubble that blocks the next two hits |
 | Levitate + Lightning | **Skybolt**: lightning that arcs up to anything perched above you, in any view |
+| Fireball + Enchant | **Flame Wall**: a line of fire on the floor that burns anything crossing it |
 
 Discovered weaves are listed in the pause menu.
 

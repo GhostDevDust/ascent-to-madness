@@ -11,8 +11,11 @@ export const SPELLS = {
   lightning: { name: "Lightning", cost: 2 },
   heal: { name: "Heal", cost: 3 },
   levitate: { name: "Levitate", cost: 2 },
+  disenchant: { name: "Disenchant", cost: 2 },
+  enchant: { name: "Enchant", cost: 3 },
 };
-export const SPELL_ORDER = ["fire", "lightning", "heal", "levitate"];
+export const SPELL_ORDER = ["fire", "lightning", "heal", "levitate", "disenchant", "enchant"];
+const CONJURE_TIME = 10, FLAMEWALL_TIME = 6, DISPEL_RANGE = 4.5;
 // Weaving: two spells cast together make something new (costs one less than both)
 export const COMBOS = {
   "fire+lightning": { name: "Storm Orb", cost: 2, desc: "a fireball that bursts into chain lightning" },
@@ -21,6 +24,7 @@ export const COMBOS = {
   "heal+lightning": { name: "Quickening", cost: 4, desc: "+1 heart and a burst of speed" },
   "heal+levitate": { name: "Ward", cost: 4, desc: "a bubble that blocks the next two hits" },
   "levitate+lightning": { name: "Skybolt", cost: 3, desc: "lightning that arcs up to anything perched above you" },
+  "enchant+fire": { name: "Flame Wall", cost: 3, desc: "a line of fire on the floor that burns anything crossing it" },
 };
 export const comboKey = (a, b) => [a, b].sort().join("+");
 const MAP_SLOW = 0.2, MAP_DRAIN = 1.5; // the scrying map slows the world and draws on your mana
@@ -48,7 +52,7 @@ export function newGame() {
   const s = {
     m: { w, h, cells: [], exit: null, torches: [] },
     rooms: ROOMS, enemies: [], items: [], props: {}, shots: [], doors: {},
-    secrets: {}, hidden: {}, struct: {}, lit: new Set(), view: 1, camYaw: 0, boss: "idle", wisps: [], weavesFound: new Set(), seen: new Uint8Array(w * h), bossRef: null, room: null, seenRooms: new Set(), hints: new Set(),
+    secrets: {}, hidden: {}, struct: {}, lit: new Set(), view: 1, camYaw: 0, boss: "idle", wisps: [], weavesFound: new Set(), seen: new Uint8Array(w * h), conjured: [], plates: [], bossRef: null, room: null, seenRooms: new Set(), hints: new Set(),
     checkpoint: null, time: 0, events: [], won: false, dead: false,
     stats: { kills: 0, secrets: 0, potions: 0, upgrades: 0, deaths: 0 },
   };
@@ -75,7 +79,9 @@ export function newGame() {
       else if (c === "F") { s.items.push({ type: "tome", ...at }); c = "H"; }
       else if (c === "u" || c === "U") { s.props[key(x, y)] = { kind: "urn", x, y, broken: false, potion: c === "U" }; c = "u"; }
       else if (c === "C") { s.props[key(x, y)] = { kind: "chest", x, y, h: topAt(s, at.x, at.y), open: false, content: CHEST_CONTENTS[key(x, y)] || "staff" }; }
-      else if (c === "D" || c === "G") s.doors[key(x, y)] = { kind: c, x, y, open: c === "G", t: c === "G" ? 1 : 0 };
+      else if (c === "D" || c === "G" || c === "B") s.doors[key(x, y)] = { kind: c, x, y, open: c === "G", t: c === "G" ? 1 : 0 };
+      else if (c === "o") { s.plates.push({ x, y, down: false }); c = "."; }
+      else if (c === "e") { s.items.push({ type: "scroll", spell: "enchant", ...at }); c = "H"; }
       else if (c === "S") s.secrets[key(x, y)] = { x, y, open: false };
       else if (c === "X") s.m.exit = { x, y };
       if (c === "T") s.m.torches.push({ x, y });
@@ -102,7 +108,7 @@ export function newGame() {
 }
 
 function newPlayer(x, y) {
-  return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, torchT: 0, weave: null, ward: 0, wardT: 0, quickT: 0, mapT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0, spells: ["fire", "heal"], spell: "fire", lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
+  return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, torchT: 0, weave: null, ward: 0, wardT: 0, quickT: 0, mapT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0, spells: ["fire", "heal", "disenchant"], spell: "fire", lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
     walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
 }
 function newEnemy(type, x, y, i) {
@@ -232,12 +238,15 @@ const propAt = (s, x, y) => s.props[`${Math.floor(x)},${Math.floor(y)}`];
 const doorAt = (s, x, y) => s.doors[`${Math.floor(x)},${Math.floor(y)}`];
 // what stops a walker
 // h: the walker's height; drop: may it step off a ledge (the player can, monsters can't)
+export const conjuredAt = (s, x, y) => s.conjured.find((cj) => cj.x === Math.floor(x) && cj.y === Math.floor(y));
 export function solidAt(s, x, y, fly = false, h = 0, drop = false) {
+  const cj = conjuredAt(s, x, y);
+  if (cj?.kind === "wall") return true;
   const c = cellAt(s, x, y);
-  if (c === "~") return !fly; // levitating carries you over slime
+  if (c === "~") return !fly && cj?.kind !== "slab"; // levitating (or a conjured slab) carries you over slime
   if (c === undefined || c === "#" || c === "T" || c === "|" || c === "b") return true;
   if (c === "S") return !secretAt(s, x, y).open;
-  if (c === "D" || c === "G") return !doorAt(s, x, y).open;
+  if (c === "D" || c === "G" || c === "B") return !doorAt(s, x, y).open;
   if (c === "u") return !propAt(s, x, y).broken;
   if (c === "C") return true;
   const ss = surfaces(s, x, y);
@@ -246,11 +255,12 @@ export function solidAt(s, x, y, fly = false, h = 0, drop = false) {
 }
 // what stops a shot at height h (it flies over slime, and over ledges lower than it)
 function shotSolid(s, x, y, h = 0.6) {
+  if (conjuredAt(s, x, y)?.kind === "wall" && h < 2.2) return true;
   const c = cellAt(s, x, y);
   if (c === "~" || c === "u" && propAt(s, x, y).broken) return false;
   if (c === undefined || c === "#" || c === "T" || c === "|" || c === "b" || c === "u" || c === "C") return h < WALL_H || c === undefined;
   if (c === "S") return !secretAt(s, x, y).open;
-  if (c === "D" || c === "G") return !doorAt(s, x, y).open;
+  if (c === "D" || c === "G" || c === "B") return !doorAt(s, x, y).open;
   const st = structAt(s, x, y);
   if (st && st.kind !== "bridge") return h < topAt(s, x, y) - 0.3; // shots skim over a ledge's lip
   return false;
@@ -392,7 +402,7 @@ export function update(s, dt, input) {
     const st = STAFF[p.staffLv];
     for (const r of [0.6, 1.0]) {
       const x = p.x + meleeAim.x * r, y = p.y + meleeAim.y * r;
-      if (cellAt(s, x, y) === "S") openSecret(s, secretAt(s, x, y));
+      if (cellAt(s, x, y) === "S" && !secretAt(s, x, y).open) ev(s, "thud", { x, y }); // too strong to smash: it needs unmaking
       const pr = propAt(s, x, y); if (pr && Math.abs((pr.h || 0) - p.h) < 0.8) breakProp(s, pr);
     }
   }
@@ -461,6 +471,8 @@ export function update(s, dt, input) {
         ev(s, "cast"); sfx("cast");
       } else if (spell === "lightning") castLightning(s, fireAim, input.pitch);
       else if (spell === "heal") { p.hp = Math.min(p.maxHp, p.hp + 1); ev(s, "heal"); sfx("potion"); }
+      else if (spell === "disenchant") castDisenchant(s, fireAim);
+      else if (spell === "enchant") castEnchant(s, fireAim, "wall");
       else if (spell === "levitate") {
         p.lev = LEVITATE_TIME; ev(s, "levitate"); sfx("power");
         // any broken walkway close by: its stones float up and lock together
@@ -476,6 +488,7 @@ export function update(s, dt, input) {
   }
 
   updateWisps(s, wdt);
+  updateConjured(s, wdt);
   for (const st of s.bridgeList) if (st.raisedT > 0) {
     st.raisedT -= wdt;
     if (st.raisedT < 1.5 && !st.warned) { st.warned = true; ev(s, "raisewarn"); }
@@ -516,6 +529,8 @@ function castWeave(s, input, aim) {
     p.hp = Math.min(p.maxHp, p.hp + 1); p.quickT = 6; ev(s, "quick");
   } else if (key === "heal+levitate") { // Ward
     p.ward = 2; p.wardT = 12; ev(s, "ward");
+  } else if (key === "enchant+fire") { // Flame Wall
+    castEnchant(s, aim, "fire");
   } else if (key === "levitate+lightning") { // Skybolt: everything above you, any view
     const pts = [[p.x, p.y, eye]], hit = [];
     for (const e of s.enemies) {
@@ -531,6 +546,77 @@ function castWeave(s, input, aim) {
     }
     if (hit.length === 0) pts.push([p.x + aim.x * 0.5, p.y + aim.y * 0.5, WALL_H - 0.1]);
     ev(s, "bolt", { pts, hits: hit.length }); sfx("boom");
+  }
+}
+
+// Disenchant: a wave that unmakes magic in front of you
+function castDisenchant(s, aim) {
+  const p = s.p, inFront = (x, y, r = DISPEL_RANGE) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); return d < 1.3 || (d < r && (dx * aim.x + dy * aim.y) / d > 0.55); };
+  let found = 0;
+  for (const sec of Object.values(s.secrets)) if (!sec.open && inFront(sec.x + 0.5, sec.y + 0.5)) { openSecret(s, sec); found++; }
+  for (const cj of s.conjured) if (inFront(cj.x + 0.5, cj.y + 0.5)) cj.life = Math.min(cj.life, 0.01);
+  for (const e of s.enemies) {
+    if (!e.alive || !inFront(e.x, e.y) || Math.abs((e.h || 0) - p.h) > 2.5) continue;
+    if (e.type === "hollow") { damageEnemy(s, e, 2, p.x, p.y, true, 8); if (e.alive) e.stun = 1.2; } // spirits come apart
+    else if (e.type === "gargoyle") damageEnemy(s, e, 1, p.x, p.y, true, 0); // the magic holding the stone together cracks
+  }
+  ev(s, "dispel", { x: p.x + aim.x * 1.5, y: p.y + aim.y * 1.5, aimX: aim.x, aimY: aim.y, found }); sfx("cast");
+}
+// Enchant: stone (or fire) conjured in a short line across your path, 1.6 tiles ahead
+function castEnchant(s, aim, kind) {
+  const p = s.p;
+  let tx = Math.floor(p.x + aim.x * 1.6), ty = Math.floor(p.y + aim.y * 1.6);
+  // a pressure plate roughly in front of you pulls the stone onto it
+  const plate = kind !== "fire" && s.plates.find((pl) => { const dx = pl.x + 0.5 - p.x, dy = pl.y + 0.5 - p.y, d = Math.hypot(dx, dy); return d > 0.6 && d < 3.2 && (dx * aim.x + dy * aim.y) / d > 0.6; });
+  if (plate) { tx = plate.x; ty = plate.y; }
+  const sideX = Math.abs(aim.x) > Math.abs(aim.y) ? 0 : 1, sideY = 1 - sideX;
+  const onPlate = s.plates.some((pl) => pl.x === tx && pl.y === ty);
+  // over slime it lays a path of slabs ahead of you; on a plate, a single block; otherwise a wall across your path
+  const ax = Math.abs(aim.x) > Math.abs(aim.y) ? Math.sign(aim.x) : 0, ay = ax ? 0 : Math.sign(aim.y);
+  const first = [Math.floor(p.x + ax * 0.9), Math.floor(p.y + ay * 0.9)];
+  const overSlime = kind !== "fire" && (s.m.cells[first[1]]?.[first[0]] === "~" || s.m.cells[ty]?.[tx] === "~");
+  const start = s.m.cells[first[1]]?.[first[0]] === "~" ? first : [tx, ty];
+  const cells = onPlate ? [[tx, ty]] : overSlime ? [0, 1, 2, 3].map((k) => [start[0] + ax * k, start[1] + ay * k]).filter(([x, y]) => s.m.cells[y]?.[x] === "~")
+    : [[tx, ty], [tx + sideX, ty + sideY], [tx - sideX, ty - sideY]];
+  let made = 0;
+  for (const [x, y] of cells) {
+    const c = s.m.cells[y]?.[x];
+    if (c === undefined || "#TSb|uCDGB".includes(c) || s.struct[`${x},${y}`] || conjuredAt(s, x + 0.5, y + 0.5)) continue;
+    if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < 0.9) continue; // never inside you
+    const k = kind === "fire" ? "fire" : c === "~" ? "slab" : "wall";
+    if (k === "wall" && s.enemies.some((e) => e.alive && e.type !== "dragon" && Math.hypot(e.x - x - 0.5, e.y - y - 0.5) < 0.55)) continue;
+    s.conjured.push({ x, y, kind: k, life: k === "fire" ? FLAMEWALL_TIME : CONJURE_TIME, t: 0, warned: false });
+    made++;
+  }
+  ev(s, made ? "conjure" : "conjurefail", { kind, x: tx + 0.5, y: ty + 0.5, plate: onPlate }); sfx(made ? "door" : "empty");
+}
+function updateConjured(s, dt) {
+  for (const cj of s.conjured) {
+    cj.life -= dt; cj.t += dt;
+    if (cj.kind === "fire") { // the flame wall burns what crosses it and lights nearby torches
+      for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - cj.x - 0.5, t.y + 0.5 - cj.y - 0.5) < 1.6) lightTorch(s, t.x, t.y);
+      for (const e of s.enemies) {
+        if (!e.alive || (e.h || 0) > 0.8 || !hitCircles(e).some((c) => Math.abs(c.x - cj.x - 0.5) < 0.5 + c.r * 0.5 && Math.abs(c.y - cj.y - 0.5) < 0.5 + c.r * 0.5)) continue;
+        if (e.state === "bones") { burnBones(s, e); continue; }
+        if ((e.flameT = (e.flameT || 0) - dt) <= 0) { e.flameT = 0.5; damageEnemy(s, e, 1, cj.x + 0.5, cj.y + 0.5, true, 3); }
+      }
+    }
+    if (cj.life < 2 && !cj.warned && cj.kind !== "fire") { cj.warned = true; ev(s, "conjurewarn"); }
+  }
+  const gone = s.conjured.filter((cj) => cj.life <= 0);
+  if (gone.length) { s.conjured = s.conjured.filter((cj) => cj.life > 0); for (const g of gone) ev(s, "unconjure", { x: g.x + 0.5, y: g.y + 0.5, kind: g.kind }); }
+  // pressure plates: held down by you, or by a conjured block sitting on them; the bars rise while any plate is down
+  let anyDown = false;
+  for (const pl of s.plates) {
+    const was = pl.down;
+    pl.down = s.conjured.some((cj) => cj.x === pl.x && cj.y === pl.y && cj.kind === "wall") || (Math.floor(s.p.x) === pl.x && Math.floor(s.p.y) === pl.y && s.p.h < 0.3);
+    if (pl.down !== was) { ev(s, pl.down ? "platedown" : "plateup", { x: pl.x + 0.5, y: pl.y + 0.5 }); sfx(pl.down ? "gate" : "door"); }
+    anyDown ||= pl.down;
+  }
+  for (const d of Object.values(s.doors)) if (d.kind === "B") {
+    // bars don't drop on you: they stay up while you're standing in the doorway
+    const standing = Math.floor(s.p.x) === d.x && Math.floor(s.p.y) === d.y;
+    d.open = anyDown || (d.open && standing);
   }
 }
 
@@ -618,7 +704,6 @@ function explode(s, sh) {
       if (c) { if (e.state === "bones") burnBones(s, e); else if (e !== sh.hitEnemy) damageEnemy(s, e, 1, sh.x, sh.y, true, 6, c); }
     }
     for (const pr of Object.values(s.props)) if (Math.hypot(pr.x + 0.5 - sh.x, pr.y + 0.5 - sh.y) < sh.blast) breakProp(s, pr);
-    for (const sec of Object.values(s.secrets)) if (Math.hypot(sec.x + 0.5 - sh.x, sec.y + 0.5 - sh.y) < sh.blast + 0.3) openSecret(s, sec);
   }
 }
 function burnBones(s, e) {
@@ -641,7 +726,6 @@ function updateShots(s, dt) {
         const pr = propAt(s, sh.x, sh.y);
         if (sh.kind === "fire") {
           if (pr && Math.abs((pr.h || 0) + 0.4 - sh.h) < 0.8) breakProp(s, pr);
-          if (cellAt(s, sh.x, sh.y) === "S") openSecret(s, secretAt(s, sh.x, sh.y));
           if (cellAt(s, sh.x, sh.y) === "T" && sh.h < 2.6) lightTorch(s, Math.floor(sh.x), Math.floor(sh.y));
         }
         sh.x -= sh.vx * dt / steps; sh.y -= sh.vy * dt / steps;

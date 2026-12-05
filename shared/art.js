@@ -301,6 +301,8 @@ const ICON = {
   lightning: ["...99...", "..99....", ".999999.", "....99..", "...99...", "..99....", ".9......", "........"],
   heal: ["..999...", "..989...", "9998999.", "9888889.", "9998999.", "..989...", "..999...", "........"],
   levitate: ["...9....", "..989...", ".98889..", "...8....", "...9....", "..989...", ".9...9..", "........"],
+  disenchant: ["..444...", ".4...48.", "4...48.4", "4..48..4", "4.48...4", ".48...4.", "8.444...", "........"],
+  enchant: ["...9....", ".66666..", ".67776.9", ".66666..", ".67776..", "966666..", "...9....", "........"],
 };
 const MANA = ["..44..", ".4884.", "448444", "444444", ".4334.", "..33.."];
 const MANA_EMPTY = MANA.map((r) => r.replace(/[348]/g, (c) => ({ "4": "2", "8": "3", "3": "1" }[c])));
@@ -322,7 +324,7 @@ export const SPRITES = {
   key: [KEY], heart: [HEART], heart_empty: [HEART_EMPTY], potion: [POTION], tome: [TOME],
   chest: [CHEST], chest_open: [CHEST_OPEN], urn: [URN], urn_broken: [URN_BROKEN],
   fire: FIRE, bone: BONE, mana: [MANA], mana_empty: [MANA_EMPTY], scroll: [SCROLL],
-  icon_fire: [ICON.fire], icon_lightning: [ICON.lightning], icon_heal: [ICON.heal], icon_levitate: [ICON.levitate],
+  icon_fire: [ICON.fire], icon_lightning: [ICON.lightning], icon_heal: [ICON.heal], icon_levitate: [ICON.levitate], icon_disenchant: [ICON.disenchant], icon_enchant: [ICON.enchant],
 };
 for (const [d, rows] of Object.entries(DIGITS)) SPRITES["d" + d] = [rows];
 

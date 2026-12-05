@@ -500,6 +500,8 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       if (Math.random() < 0.3) burst(w.x, w.y, 1, ["9", "a"], w.h + bob, 0.2, 0.04);
     });
     wispLights.forEach((L, i) => { const w = s.wisps[s.wisps.length - 1 - i]; L.intensity = w ? 6 * Math.min(1, w.life / 2) : 0; if (w) L.position.set(w.x, w.h, w.y); });
+    // conjured stone, slabs and flame walls
+    tickConjured(t, dt);
     wardBubble.visible = s.p.ward > 0 && view < 0.8;
     if (wardBubble.visible) { wardBubble.position.set(s.p.x, s.p.h + 0.75, s.p.y); wardBubble.material.opacity = 0.14 + 0.06 * Math.sin(t * 5) + (s.p.ward > 1 ? 0.06 : 0); }
     // your own light: a faint glow around you, and a bright flame when you hold one up on the staff
@@ -617,6 +619,53 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   }
 
   blend(0);
+  // ---- conjured things (Enchant) and pressure plates
+  const conjMat = new THREE.MeshLambertMaterial({ map: faceTexes[0], bumpMap: bumpTexes[0], bumpScale: 2, emissive: 0x2a1f3d, transparent: true, opacity: 0.92 });
+  const runeGlowMat = new THREE.MeshBasicMaterial({ map: spriteTex(runeC), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const conj = new Map();
+  const plateMeshes = s.plates.map((pl) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.06, 0.8), new THREE.MeshLambertMaterial({ color: 0x5e5e6e, emissive: 0x000000 })); m.position.set(pl.x + 0.5, 0.03, pl.y + 0.5); scene.add(m); return m; });
+  const flameLights = [0, 1].map(() => { const L = new THREE.PointLight(0x39ff6a, 0, 5, 1.4); scene.add(L); return L; });
+  function tickConjured(t, dt) {
+    const alive = new Set();
+    for (const cj of s.conjured) {
+      alive.add(cj);
+      let o = conj.get(cj);
+      if (!o) {
+        o = { group: new THREE.Group(), flames: [] };
+        if (cj.kind === "wall") {
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.2, 0.96), conjMat); box.position.y = 1.1; o.group.add(box);
+          for (const [dx, dz, ry] of [[0, 0.49, 0], [0, -0.49, Math.PI], [0.49, 0, Math.PI / 2], [-0.49, 0, -Math.PI / 2]]) { const r = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), runeGlowMat); r.position.set(dx, 1.2, dz); r.rotation.y = ry; o.group.add(r); }
+        } else if (cj.kind === "slab") {
+          const slab = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.1, 0.98), conjMat); slab.position.y = 0.05; o.group.add(slab);
+        } else {
+          for (let i = 0; i < 3; i++) { const f = new THREE.Sprite(flameMats[i]); f.scale.set(0.5, 0.7, 1); f.position.set(-0.3 + i * 0.3, 0.35, (i - 1) * 0.2); o.group.add(f); o.flames.push(f); }
+        }
+        o.group.position.set(cj.x + 0.5, 0, cj.y + 0.5); scene.add(o.group); conj.set(cj, o);
+        burst(cj.x + 0.5, cj.y + 0.5, 10, cj.kind === "fire" ? ["9", "a"] : ["4", "7", "9"], 0.2, 0.8, 0.07);
+      }
+      // rise in, sink out, tremble before it goes
+      const grow = Math.min(1, cj.t * 4), fade = Math.min(1, cj.life * 2);
+      const k = Math.min(grow, fade), tremble = cj.life < 2 && cj.kind !== "fire" ? (Math.random() - 0.5) * 0.04 : 0;
+      if (cj.kind === "wall") { o.group.scale.y = Math.max(0.02, k); o.group.position.x = cj.x + 0.5 + tremble; }
+      else if (cj.kind === "slab") o.group.position.y = -0.1 * (1 - k);
+      else o.flames.forEach((f, i) => { f.material = flameMats[Math.floor(t * 10 + i) % 3]; f.scale.set(0.5, (0.6 + 0.2 * Math.sin(t * 9 + i)) * k, 1); });
+    }
+    for (const [cj, o] of conj) if (!alive.has(cj)) { scene.remove(o.group); conj.delete(cj); }
+    runeGlowMat.opacity = 0.55 + 0.25 * Math.sin(t * 3);
+    const fires = s.conjured.filter((c) => c.kind === "fire");
+    flameLights.forEach((L, i) => { const f = fires[Math.floor(i * fires.length / 2)]; L.intensity = f ? 4 : 0; if (f) L.position.set(f.x + 0.5, 0.8, f.y + 0.5); });
+    s.plates.forEach((pl, i) => { plateMeshes[i].position.y = pl.down ? 0.0 : 0.03; plateMeshes[i].material.emissive.setHex(pl.down ? 0x1fae45 : 0x000000); });
+  }
+  // the lilac wave of a Disenchant
+  function dispelWave(x, z, ax, az, h) {
+    for (let i = 0; i < 36; i++) {
+      const a = Math.atan2(az, ax) + (Math.random() - 0.5) * 1.2, sp = 3 + Math.random() * 3, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "4" : "8"]);
+      p.scale.setScalar(0.07); p.position.set(x, h, z); scene.add(p);
+      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * sp, (Math.random() - 0.3) * 1.5 + 2, Math.sin(a) * sp), life: 0.5 });
+    }
+    runeMat.opacity = 1;
+  }
+
   // a ring of fire around a point (Purging Flame)
   function fireRing(x, z, r, h = 0.3) {
     for (let i = 0; i < 40; i++) {
@@ -625,7 +674,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       parts.push({ p, v: new THREE.Vector3(Math.cos(a) * r * 2.4, 1.2 + Math.random(), Math.sin(a) * r * 2.4), life: 0.45 });
     }
   }
-  return { scene, tick, blend, burst, bolt, fireRing, wallH, bridges };
+  return { scene, tick, blend, burst, bolt, fireRing, dispelWave, wallH, bridges };
 }
 
 // ---------- post: render to a texture, then tilt-shift + bloom + vignette + grain ----------
