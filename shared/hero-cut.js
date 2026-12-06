@@ -16,10 +16,10 @@ const HAIR = ["#140b09", "#2a1712", "#43261b", "#633926", "#85512f"]; // Elowen'
 const SPIRIT = "#fff3d6"; // what they are once they're free: warm light, not violet
 const GOLD = "#ffd27a";
 // his colour, as a 9-step effect ramp (dark -> white): whatever colour the player picked (green by default)
-const mine = () => [...theme.spell, "#ffffff"];
+export const mine = () => [...theme.spell, "#ffffff"];
 
 // ---------- the hero: a copy of each pose (wizardHD redraws one shared canvas) ----------
-function hero(o = {}) {
+export function hero(o = {}) {
   const p = { dir: o.dir || "down", moving: !!o.walk, walk: o.walk || 0, melee: o.melee || 0, cast: o.cast || 0, aim: o.aim || { x: 1, y: 0 }, staffLv: 1 };
   const key = `hero:${theme.id}:${p.dir}:${p.moving ? Math.floor(p.walk * 0.9) % 4 : 0}:${p.melee.toFixed(2)}:${p.cast.toFixed(2)}:${p.aim.x.toFixed(1)},${p.aim.y.toFixed(1)}`;
   return memo(key, () => { const src = wizardHD(p), c = canvas(64, 64); c.getContext("2d").drawImage(src, 0, 0); return c; });
@@ -27,7 +27,7 @@ function hero(o = {}) {
 // eye positions on the 64x64 hero (facing down), for tears and the glow when he gets angry
 const HERO_EYES = [[29.5, 21], [34.5, 21]];
 // kneeling: the top of him, sunk into a pool of robe
-function kneel() {
+export function kneel() {
   return memo(`kneel:${theme.id}`, () => {
     const src = hero({ dir: "down" }), c = canvas(64, 64), g = c.getContext("2d");
     g.fillStyle = RAMP.robe[3]; g.beginPath(); g.ellipse(32, 60, 17, 4.5, 0, 0, Math.PI * 2); g.fill();
@@ -38,7 +38,7 @@ function kneel() {
 }
 
 // ---------- Elowen, risen: long auburn hair, a torn pale dress, a wildflower still in her hair, violet eyes ----------
-function elowen(pose = "walk", frame = 0, freed = false) {
+export function elowen(pose = "walk", frame = 0, freed = false) {
   const f = frame % 2;
   return memo(`elowen:${pose}:${f}:${freed}`, () => {
     const px = new Px(36, 56), reach = pose === "lunge" || pose === "grab";
@@ -80,7 +80,7 @@ function elowen(pose = "walk", frame = 0, freed = false) {
   });
 }
 // ---------- Pip, risen: a little dog's bones, the old red collar still on, violet eyes. Side view, facing right ----------
-function pip(pose = "run", frame = 0) {
+export function pip(pose = "run", frame = 0) {
   const f = frame % 4;
   return memo(`pip:${pose}:${f}`, () => {
     const px = new Px(34, 24), ph = f * Math.PI / 2, leap = pose === "lunge";
@@ -122,7 +122,7 @@ function flower(g, x, y, s, wilt, hue) { // a stem and a bloom; wilt 0..1 bends 
   g.fillStyle = wilt > 0.6 ? "#4a3f55" : live; g.fillRect(Math.round(tx - s), Math.round(ty - s), Math.round(2 * s), Math.round(2 * s));
   if (wilt < 0.6) { g.fillStyle = "#ffffff"; g.globalAlpha = 0.6; g.fillRect(Math.round(tx - s * 0.5), Math.round(ty - s * 0.5), Math.max(1, Math.round(s * 0.6)), Math.max(1, Math.round(s * 0.6))); g.globalAlpha = 1; }
 }
-function graves(g, cx, gy, s, t, corrupt, open = [0, 0]) { // Elowen's wooden cross and Pip's little stone, with flowers round them
+export function graves(g, cx, gy, s, t, corrupt, open = [0, 0]) { // Elowen's wooden cross and Pip's little stone, with flowers round them
   const ex = cx - 26 * s, px0 = cx + 24 * s;
   // the mounds (they crack and heave as they open)
   for (const [x, w, o] of [[ex, 20, open[0]], [px0, 12, open[1]]]) {
@@ -144,7 +144,7 @@ function graves(g, cx, gy, s, t, corrupt, open = [0, 0]) { // Elowen's wooden cr
   // wildflowers, wilting as the violet gets in
   for (let i = 0; i < 18; i++) { const fx = cx + srnd(i, 210) * 50 * s, fy = gy + rnd(i, 211) * 6 * s; flower(g, fx, fy, Math.max(1, s * 0.7), clamp(corrupt * 1.3 - rnd(i, 212) * 0.3), i); }
 }
-function tint(g, W, H, k, col = "#2a0a4a") { // the warm wood going cold and violet
+export function tint(g, W, H, k, col = "#2a0a4a") { // the warm wood going cold and violet
   if (k <= 0) return;
   g.save(); g.globalCompositeOperation = "multiply"; g.globalAlpha = clamp(k); g.fillStyle = "#5b4a8a"; g.fillRect(0, 0, W, H);
   g.globalCompositeOperation = "source-over"; g.globalAlpha = clamp(k * 0.45); g.fillStyle = col; g.fillRect(0, 0, W, H); g.restore();

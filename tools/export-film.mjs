@@ -13,10 +13,10 @@ const puppeteer = require("puppeteer-core");
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, "$1")), "..");
 const OUT = path.join(ROOT, "exports"); fs.mkdirSync(OUT, { recursive: true });
 const FPS = 30;
-const film = ["villain", "hero", "prologue"].includes(process.argv[2]) ? process.argv[2] : "villain";
+const film = ["villain", "hero", "prologue", "memory1", "memory2"].includes(process.argv[2]) ? process.argv[2] : "villain";
 const modeArg = process.argv.find((a) => a === "v" || a === "h");
 const modes = modeArg ? [modeArg] : ["v", "h"];
-const base = { villain: "morvane", hero: "hero", prologue: "prologue" }[film];
+const base = { villain: "morvane", hero: "hero", prologue: "prologue", memory1: "memory-1", memory2: "memory-2" }[film];
 const b = await puppeteer.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" });
 for (const mode of modes) {
   const pg = await b.newPage();

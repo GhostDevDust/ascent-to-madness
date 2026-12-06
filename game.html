@@ -81,6 +81,19 @@
 #cut .ttl.on { opacity: 1; }
 #cut .ttl h2 { font-size: clamp(28px, 6vw, 80px); letter-spacing: .25em; margin: 0; color: var(--spell, #39ff6a); text-shadow: 0 0 30px var(--spell, #39ff6a), 0 4px 0 #0e0a16; }
 #cut .ttl p { color: #9a86c4; letter-spacing: .4em; text-transform: uppercase; font-size: clamp(11px, 1.2vw, 15px); }
+/* madness */
+#narr { position: fixed; left: 50%; bottom: 128px; transform: translateX(-50%); width: min(720px, 86vw); z-index: 6; pointer-events: none; text-align: center; color: #d8ccb4; font-style: italic; font-size: 1.02rem; line-height: 1.5; text-shadow: 0 2px 0 #0e0a16, 0 0 14px #0e0a16; opacity: 0; transition: opacity .8s; }
+#narr.on { opacity: 1; }
+#snow { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+.rant { text-align: left; max-width: 70ch; margin: 18px auto 0; font-size: .86rem; color: #bcbcc8; border-top: 1px solid #3a2b55; padding-top: 10px; }
+.rant .tower { color: #a95bff; text-shadow: 0 0 8px #8a2be2; }
+.rant .notes { font-size: .72rem; color: #7c7c8c; border-top: 1px dashed #3a2b55; margin-top: 8px; }
+.rant s { color: #7a64a3; }
+.rant .sideways { writing-mode: vertical-rl; position: fixed; right: 2vw; top: 10vh; font-size: .8rem; letter-spacing: .3em; color: #6419ad; }
+.rant .mirror { transform: scaleX(-1); text-align: center; color: #9a86c4; }
+#demos li { list-style: none; margin: 3px 0; cursor: pointer; padding: 2px 10px; }
+#demos li.sel, #demos li:hover { background: #2a1f3d; color: #39ff6a; }
+#demos li small { color: #7c7c8c; margin-left: 10px; }
 .overlay.pause { overflow: auto; place-content: start center; padding-top: 4vh; }
 .builder { display: grid; gap: 8px; margin: 6px auto 0; text-align: left; }
 .brow { display: grid; grid-template-columns: 48px 170px 170px minmax(200px, 420px); gap: 10px; align-items: center; padding: 8px 10px; background: rgba(42,31,61,.55); border: 2px solid #2a1f3d; }
@@ -124,6 +137,8 @@
 <div class="banner" id="banner" hidden><small id="banner-sub"></small><span id="banner-t"></span></div>
 <div class="bossbar" id="bossbar" hidden><b id="bossname">Vorthrax, the Gloom Wyrm</b><div><i id="bosshp"></i></div></div>
 <div class="toast" id="toast" hidden></div>
+<div id="narr"></div>
+<canvas id="snow"></canvas>
 <div id="cut" hidden><div class="frame"><div class="shade"></div><div class="words" id="cutwords"></div><div class="ttl" id="cutttl"><h2>DARK CASTLE</h2><p>the last wizard of the order</p></div><span class="skip" id="cutskip"></span></div></div>
 <div class="overlay" id="ov">
   <h1>Dark Castle</h1>
@@ -142,7 +157,7 @@
     <tr><td>Pause · music</td><td>Esc · M</td></tr>
   </table>
   <p class="go">Press any key</p>
-  <p class="hint">I: watch the opening again</p>
+  <p class="hint">I: watch the opening again · N: madness demos</p>
 </div>
 <div class="hud" id="hud"></div>
 <div class="floor" id="floor"></div>
@@ -157,6 +172,9 @@ import { wizardHD } from "./shared/hd-wizard.js";
 import { COLORS, theme, setTheme, swatch } from "./shared/theme.js";
 import { createVillainCut, loadVillainAssets, scheduleVillainAudio, DURATION as VILLAIN_LEN } from "./shared/villain-cut.js";
 import { createHeroCut, loadHeroAssets, scheduleHeroAudio, DURATION as HERO_LEN } from "./shared/hero-cut.js";
+import { createMemoryCut, loadMemoryAssets, scheduleMemoryAudio, memoryLength } from "./shared/memory-cut.js";
+import { makeFloor } from "./shared/madfloors.js";
+import { EFFECTS, STYLES, STYLE_NAMES, garble, wrongWord, rant, line, driftName } from "./shared/madness.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
 import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, PERKS, perkChoices, takePerk, ITEMS, xpToNext, SATCHEL } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
@@ -194,9 +212,10 @@ function start() {
 }
 // down the stairs to a freshly made floor: the same wizard (and everything they carry) in a new world
 let deepest = 1; try { deepest = +localStorage.getItem("dc-deepest") || 1; } catch {}
-function descend() {
-  const prevTier = s.tier, n = s.floor + 1;
-  const next = newGame(generateFloor(n, s.p), { p: s.p, stats: s.stats });
+// up the stairs to a freshly made floor of the tower (madfloors.js decides how strange it is)
+function descend(level = null) {
+  const prevTier = s.tier, n = level ? level.floor : s.floor + 1;
+  const next = newGame(level || makeFloor(n, s.p), { p: s.p, stats: s.stats });
   Wd.dispose(); s = next;
   Wd = buildWorld(s, { wallH: 3.6, torchLight: 5.5 });
   Wd.scene.add(lantern); Wd.blend(fpBlend);
@@ -204,10 +223,11 @@ function descend() {
   const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look);
   if (n > deepest) { deepest = n; try { localStorage.setItem("dc-deepest", n); } catch {} }
   floorLabel();
-  setTimeout(() => banner(`Floor ${n}`, s.tier > prevTier ? "The dead grow stronger" : s.rooms[0].name), 300);
+  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.tier > prevTier ? "The dead grow stronger" : s.plan.winter ? "Winter" : s.rooms[0].name), 300);
   sfx("door");
+  arriveMad();
 }
-function floorLabel() { $("floor").innerHTML = s.floor === 1 ? "" : `Floor <b>${s.floor}</b>${deepest > s.floor ? ` · deepest ${deepest}` : ""}`; }
+function floorLabel() { $("floor").innerHTML = s.floor === 1 ? "" : `${garble("Floor", Math.max(0, madK() - 0.5), 3)} <b>${s.floor}</b>${deepest > s.floor ? ` · ${garble("highest", Math.max(0, madK() - 0.5), 4)} ${deepest}` : ""}`; }
 // spell builds are remembered between runs (only elements you've learned this run are used)
 function loadLoadout(p) {
   try {
@@ -217,7 +237,7 @@ function loadLoadout(p) {
 }
 const saveLoadout = () => { try { localStorage.setItem("dc-loadout", JSON.stringify(s.p.loadout)); } catch {} };
 start();
-window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, paused, perkWait, picking }); // for tests
+window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, paused, perkWait, picking, startDemo, DEMO_LIST, showPause, setView, post }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -346,7 +366,8 @@ function readInput(dt) {
     useItem: ["Digit7", "Digit8", "Digit9", "Digit0"].findIndex((c) => kb.hit(c)) >= 0 ? ["Digit7", "Digit8", "Digit9", "Digit0"].findIndex((c) => kb.hit(c)) : padHit(PB.RS) ? 0 : padHit(PB.LS) ? 1 : -1,
   };
   // keyboard and stick add up, then get clamped to length 1 by the game
-  const ix = Rt - L + lx + dx, iy = Dn - U + ly + dy;
+  const flipY = s.inverted && view !== FP ? -1 : 1; // upside down: up on the screen is still up
+  const ix = Rt - L + lx + dx, iy = (Dn - U + ly + dy) * flipY;
   if (view === TOP) return { ...base, mx: ix, my: iy };
   if (view === HD) {
     camYawT += rx * 2.2 * dt; // right stick swings the camera
@@ -354,10 +375,11 @@ function readInput(dt) {
     return { ...base, mx: ix * c + iy * sn, my: -ix * sn + iy * c };
   }
   // first person: arrows / right stick turn and look; WASD / left stick walk and strafe
-  s.p.face += ((kb.held("ArrowRight") ? 1 : 0) - (kb.held("ArrowLeft") ? 1 : 0) + rx * 1.25) * 2.4 * dt;
+  const flipX = s.inverted ? -1 : 1; // on the ceiling the camera is rolled over: turn and strafe the way the screen shows
+  s.p.face += ((kb.held("ArrowRight") ? 1 : 0) - (kb.held("ArrowLeft") ? 1 : 0) + rx * 1.25) * 2.4 * dt * flipX;
   lookUpDown(((kb.held("PageUp") ? 1 : 0) - (kb.held("PageDown") ? 1 : 0) - ry) * 1.8 * dt);
   const fx = Math.cos(s.p.face), fy = Math.sin(s.p.face);
-  const fwd = U - Dn - ly - dy, str = (kb.held("KeyD", "KeyE") ? 1 : 0) - (kb.held("KeyA", "KeyQ") ? 1 : 0) + lx + dx;
+  const fwd = U - Dn - ly - dy, str = ((kb.held("KeyD", "KeyE") ? 1 : 0) - (kb.held("KeyA", "KeyQ") ? 1 : 0) + lx + dx) * flipX;
   return { ...base, mx: (fx * fwd - fy * str) * 0.8, my: (fy * fwd + fx * str) * 0.8, aim: { x: fx, y: fy }, pitch };
 }
 
@@ -539,7 +561,12 @@ function onEvents() {
       case "secret": Wd.burst(e.x, e.y, 30, ["6", "7", "5", "9"], 0.9, 1.2); top.burst(e.x, e.y, 24, ["6", "7", "9"]); toast("The cracked wall crumbles! Something lies behind it…"); shake = Math.max(shake, 0.3);
         if (e.n === 1) setTimeout(() => toast("Cracked walls carry a rune you only see up close. Is there another?", 4), 3000);
         break;
-      case "room": if (!(s.floor > 1 && s.seenRooms.size === 1)) banner(e.name, s.seenRooms.size === 1 ? "Level 1" : ""); if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800);
+      case "room": {
+        const visits = (roomVisits.get(e.name) || 0); roomVisits.set(e.name, visits + 1);
+        const nm = s.mad?.on?.names ? driftName(e.name, madK(), visits + 1, s.floor) : e.name;
+        if (!(s.floor > 1 && s.seenRooms.size === 1)) banner(nm, s.seenRooms.size === 1 ? "Level 1" : "");
+        if (s.mad?.on?.narrate && s.seenRooms.size > 1 && Math.random() < 0.15 + madK() * 0.35) setTimeout(() => narrate(line("room", s.floor * 31 + s.seenRooms.size)), 2200);
+      } if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800);
         else if (e.dark) setTimeout(() => hint("dark", "It's dark in here. Throw a fireball at a torch to light it, hold the Fireball button to raise a flame, or wear an Ember Cloak.", 4.5), 1800);
         break;
       case "boss":
@@ -579,6 +606,14 @@ function onEvents() {
       case "spiderdrop": Wd.burst(e.x, e.y, 6, ["7", "8"], 2.6, 0.4, 0.04); hint("spider", "Something drops from the ceiling! Spiders crouch before they pounce: get out of the ring.", 4); break;
       case "split": Wd.burst(e.x, e.y, 16, ["9", "a", "b"], 0.3, 1, 0.07); top.burst(e.x, e.y, 12, ["9", "a", "b"]); sfx("splat"); break;
       case "bats": Wd.burst(e.x, e.y, 4, ["2", "3"], 3, 0.6, 0.04); break;
+      case "shift":
+        for (const v of [camPos, camLook]) { v.x += e.dx; v.y += e.dh; v.z += e.dy; }
+        Wd.snap?.();
+        if (e.kind === "stair") { if ([2, 4, 6, 9, 12].includes(s.loops)) narrate(line("stairs", s.loops * 7 + s.floor)); if (s.loops === 3) hint("loopmap", "The stairs go on… (the scrying map, 1, never lies)", 4); if (s.loops === 13) toast("The stairs give up.", 2.5); }
+        if (e.kind === "in" && !once.has("shed")) { once.add("shed"); setTimeout(() => narrate(line("bigger", s.floor)), 600); }
+        if (e.kind === "recurse") toast(garble("You are back where you came in.", madK() * 0.5, 9), 2.2);
+        break;
+      case "mobius": banner(e.inverted ? "The Other Side" : "This Side", e.inverted ? "you are walking on the ceiling" : "the floor is the floor again"); if (!once.has("mobiusN")) { once.add("mobiusN"); narrate(line("mobius", s.floor)); } shake = 0.3; break;
       case "woodloop": {
         // the lost wood moved you: move the camera with you, exactly, so nothing on screen jumps
         const c = Math.round(Math.cos(e.a)), sn = Math.round(Math.sin(e.a));
@@ -714,10 +749,10 @@ function showEnd(win) {
     const newBest = !best || secs < best;
     if (newBest) try { localStorage.setItem("dc-best-1", secs); } catch {}
     const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
-    ov.innerHTML = `<h1>The halls are cleared</h1><p class="sub">Level 1 complete</p><p>The stairs spiral down into the deeper dark. Below, the castle is never the same twice, and the dead grow stronger the further you go.</p>
+    ov.innerHTML = `<h1>The halls are cleared</h1><p class="sub">Level 1 complete</p><p>The stairs spiral up into Morvane's tower. It is never the same twice, the dead grow stronger the higher you go, and the tower gets into your head.</p>
       <table>${statRow("Time", fmt(secs) + (newBest ? (best ? "  new best!" : "") : `  (best ${fmt(best)})`))}${statRow("Enemies destroyed", st.kills)}${statRow("Secrets found", `${st.secrets} / ${Object.keys(s.secrets).length}`)}${statRow("Treasures", `${st.upgrades} / 5`)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
       ${st.secrets < Object.keys(s.secrets).length ? "<p>(Some walls hide more than stone. Look closely next time.)</p>" : ""}
-      <p class="go">Press any key to descend</p>`;
+      <p class="go">Press any key to climb</p>`;
     mode = "won";
   } else {
     ov.innerHTML = `<h1>Fallen</h1><p>The castle claims another wizard… almost.</p>${s.floor > 1 ? `<p class="sub">Floor ${s.floor} · deepest ${deepest}</p>` : ""}<p class="go">Press any key to rise again</p>`;
@@ -737,6 +772,86 @@ function showVictory() {
     <table>${statRow("Time", fmt(secs))}${statRow("Level", s.p.lvl)}${statRow("Enemies destroyed", st.kills)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
     <p class="go">Press any key to go on</p>`;
   ov.hidden = false; started = false; mode = "victory"; endT = 1.2;
+}
+
+// ---------- ascent to madness: how the floor is shown (rules live in madness.js / madfloors.js) ----------
+const madK = () => s?.mad?.m || 0;
+const roomVisits = new Map();
+let styleT = 0, styleIdx = 0, flickT = 0, flickStyle = 0, slipT = 20, narrT = 0, forgetT = 0;
+const STYLE_ID = { hd: 0, retro: 1, cga: 2, film: 3, acid: 0 };
+const snowCv = $("snow"), snowG = snowCv.getContext("2d");
+function narrate(text) { if (!text) return; const el = $("narr"); el.textContent = text; el.classList.add("on"); narrT = 3 + text.length * 0.045; }
+function arriveMad() {
+  const md = s.mad; styleT = 0; styleIdx = 0; slipT = 25 + Math.random() * 15; roomVisits.clear();
+  if (!md) return;
+  if (md.on.narrate || md.demo) setTimeout(() => narrate(line(s.plan.winter ? "winter" : s.plan.loopStair ? "stairs" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 2600);
+  if (md.demo) setTimeout(() => toast(`Demo: ${EFFECTS[md.demo]?.desc || md.demo}`, 5), 900);
+  // the tower's memories: an alternative telling at the foot of the tower, and a second when you're far up it
+  const ch = s.floor === 2 ? 1 : s.floor === 7 ? 2 : 0;
+  if (ch && !once.has("memory" + ch) && !md.demo) { once.add("memory" + ch); setTimeout(() => playMemory(ch), 1200); }
+}
+function madTick(dt) {
+  const md = s?.mad, pm = post.mad;
+  let style = 0, warp = 0, hue = 0, chroma = 0, kalei = 0, trail = 0, cssTop = "";
+  if (md && started) {
+    const m = md.m;
+    if (md.styleSchedule) { if ((styleT += dt) > (md.demo === "style" ? 6 : 14 - m * 8)) { styleT = 0; styleIdx = (styleIdx + 1) % md.styleSchedule.length; if (md.demo === "style") toast(STYLE_NAMES[md.styleSchedule[styleIdx]], 2); } style = md.styleSchedule[styleIdx]; }
+    else style = md.style;
+    let sid = STYLE_ID[style] ?? 0;
+    if (tT >= 1 && view !== TOP) post.setPixel(style === "retro" ? 4 : style === "film" ? 1 : pixelFor[view]); // each look has its own grain
+    // a flicker: for a frame or two, another look shows through
+    if (md.on.flicker) { if ((flickT -= dt) <= 0) { flickT = 6 - m * 4 + Math.random() * 6; flickStyle = 1 + Math.floor(Math.random() * 3); } if (flickT > (md.demo === "flicker" ? 1.2 : 0) && flickT < 0.09 + m * 0.1) sid = flickStyle; }
+    if (md.demo === "flicker" && flickT > 1.2) flickT = Math.min(flickT, 1.6);
+    if (style === "acid" || md.on.acid) { const a = md.demo === "acid" ? 1 : Math.min(1, m); warp = a; hue = Math.sin(T * 0.4) * 1.4 * a + T * 0.25 * a; chroma = 0.8 * a; trail = 0.82 * a; kalei = m > 0.9 ? 0.25 + 0.25 * Math.sin(T * 0.3) : 0; cssTop = `hue-rotate(${Math.round(hue * 57)}deg) saturate(1.6)`; }
+    if (s.plan.winter && sid === 0) sid = 5;
+    style = sid;
+    // the view slips by itself
+    if (md.on.slip && s.boss !== "fight" && view !== TOP && (slipT -= dt) <= 0) { slipT = 22 + Math.random() * 20 - m * 10; setView(view === HD ? FP : HD); toast(garble("Your eyes slip.", m * 0.4, 5), 1.6); }
+    // the scrying map forgets places, and remembers ones you never saw
+    if (md.on.maplies && view === TOP && (forgetT -= dt) <= 0) { forgetT = 1.2; const W = s.m.w, cx = Math.floor(s.p.x + (Math.random() - 0.5) * 24), cy = Math.floor(s.p.y + (Math.random() - 0.5) * 24); for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 2; x <= cx + 2; x++) if (x >= 0 && y >= 0 && x < W && y < s.m.h) s.seen[y * W + x] ^= 1; }
+  }
+  pm.style = style; pm.warp = warp; pm.hue = hue; pm.chroma = chroma; pm.kalei = kalei; pm.trail = trail;
+  pm.flip = s?.inverted && fpBlend < 0.5 ? 1 : 0;
+  topCv.style.filter = [cssTop, style === 1 ? "sepia(1) hue-rotate(50deg) saturate(2)" : style === 2 ? "contrast(2) saturate(3) hue-rotate(250deg)" : style === 3 ? "grayscale(.5) contrast(1.3)" : style === 5 ? "saturate(.4) brightness(1.15)" : ""].join(" ");
+  topCv.style.transform = s?.inverted ? "scaleY(-1)" : "";
+  if ((narrT -= dt) <= 0) $("narr").classList.remove("on");
+  // snow (the winter floor), in every view
+  const snowing = s?.plan?.winter && started;
+  if (snowCv.width !== innerWidth) { snowCv.width = innerWidth; snowCv.height = innerHeight; }
+  snowG.clearRect(0, 0, snowCv.width, snowCv.height);
+  if (snowing) { snowG.fillStyle = "rgba(240,244,255,.85)"; for (let i = 0; i < 220; i++) { const sp = 30 + (i % 7) * 12, x = ((i * 197.3 + Math.sin(T * 0.7 + i) * 30 + T * 14) % snowCv.width + snowCv.width) % snowCv.width, y = ((i * 89.7 + T * sp) % snowCv.height), r = 1 + (i % 3); snowG.fillRect(x, y, r, r); } }
+}
+// the pause menu forgets its words, then starts to talk (House of Leaves, more or less)
+function madPause() {
+  const md = s?.mad; if (!md?.on?.garble) return;
+  const k = Math.min(1, md.m * 0.9), walker = document.createTreeWalker(ov, NodeFilter.SHOW_TEXT);
+  const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach((n, i) => { const t = n.nodeValue.trim(); if (!t) return; n.nodeValue = garble(wrongWord(t, k, md.seed), Math.max(0, k - 0.25) * (0.5 + (i % 3) * 0.25), md.seed + i); });
+  if (md.m > 0.55 || md.demo === "garble") ov.insertAdjacentHTML("beforeend", rant(md.demo === "garble" ? 1 : md.m, md.seed));
+}
+// ---------- the madness demos (title screen, N) ----------
+const DEMO_LIST = [...Object.keys(EFFECTS).map((k) => [k, EFFECTS[k].desc]), ["deep", "the top of the tower: everything at once, rolled at random"], ["memory", "the tower's memories (two short films)"]];
+let demoSel = 0, demoOpen = false;
+function showDemos() {
+  demoOpen = true;
+  ov.innerHTML = `<h1>Ascent to Madness</h1><p class="sub">demos · each puts you on a floor of the tower with one disturbance turned on</p><ul id="demos">${DEMO_LIST.map(([k, d], i) => `<li data-demo="${i}" class="${i === demoSel ? "sel" : ""}"><b>${k}</b><small>${d}</small></li>`).join("")}</ul><p class="hint">↑ ↓ and Enter, or click · Esc back</p>`;
+}
+function startDemo(i) {
+  const [k] = DEMO_LIST[i]; demoOpen = false;
+  if (k === "memory") { playMemory(1, () => playMemory(2, () => { mode = "title"; location.reload(); })); return; }
+  introSeen = true; mode = "play"; started = true; ov.hidden = true; music("explore");
+  const floorN = k === "deep" ? 12 : Math.max(EFFECTS[k]?.from || 3, 8);
+  const level = makeFloor(floorN, s.p, k === "deep" ? null : k);
+  if (k === "deep") { for (const e of Object.keys(EFFECTS)) if (!["stairs", "winter", "mobius", "ceiling", "slip"].includes(e)) level.mad.on[e] = true; level.mad.m = 1; level.mad.styleSchedule = STYLES; }
+  if (k === "style") level.mad.styleSchedule = STYLES.filter((x) => x !== "acid");
+  descend(level);
+}
+ov.addEventListener("click", (e) => { const li = demoOpen && e.target.closest("li[data-demo]"); if (li) startDemo(+li.dataset.demo); });
+// the memory films (memory-cut.js): chapter 1 at the foot of the tower, 2 high up
+function playMemory(ch, onEnd = () => {}) {
+  FILMS["memory" + ch] ||= { make: (W, H, A) => createMemoryCut(W, H, A, ch, s?.mad?.seed || 7), assets: loadMemoryAssets("", innerHeight > innerWidth), audio: (ac, out, at) => scheduleMemoryAudio(ac, out, at, 0, ch), len: memoryLength(ch) };
+  const wasPaused = paused; paused = true;
+  playFilm("memory" + ch, () => { paused = wasPaused; onEnd(); });
 }
 
 // ---------- level up: pick one of three perks ----------
@@ -799,6 +914,7 @@ function renderPause() {
     <p class="hint">↑ ↓ choose · ← → change · Enter picks a preset${pad.gp ? " · controller: d-pad / stick, A" : ""} · or click the arrows${locked.length ? ` · still to find: ${locked.join(", ")} (scrolls in the castle)` : ""}</p>
     <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("Views", "1 map · Tab switch explore / combat")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
     <p class="go">Esc / Menu to carry on</p>`;
+  madPause();
 }
 // change slot element / shape, cycling through what you've learned
 // the colour row sits after the presets in the pause menu's selection order
@@ -864,6 +980,8 @@ function handleKey(code) {
     return;
   }
   if (endT > 0) return;
+  if (mode === "title" && demoOpen) { if (code === "ArrowDown" || code === "KeyS") demoSel = (demoSel + 1) % DEMO_LIST.length; else if (code === "ArrowUp" || code === "KeyW") demoSel = (demoSel + DEMO_LIST.length - 1) % DEMO_LIST.length; else if (code === "Enter" || code === "Space") return startDemo(demoSel); else if (code === "Escape") { demoOpen = false; location.reload(); return; } showDemos(); return; }
+  if (mode === "title" && code === "KeyN") { if (!s) return; showDemos(); return; }
   if (mode === "title" && (!introSeen || code === "KeyI")) { introSeen = true; playVillain(() => { try { localStorage.setItem("dc-intro", "1"); } catch {} music("explore"); handleKey("Enter"); }); return; }
   music("explore");
   if (mode === "won") descend();
@@ -919,7 +1037,10 @@ function loop(now) {
   camera.updateProjectionMatrix();
   const sh = shake * shake * (fpBlend > 0.5 ? 0.08 : 0.3);
   camera.position.copy(camPos).add(v3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
-  camera.lookAt(camLook);
+  const ceil = s.inverted && fpBlend > 0.5;
+  if (ceil) { camera.position.y = 3.6 - camera.position.y; camera.up.set(0, -1, 0); camera.lookAt(camLook.x, 3.6 - camLook.y, camLook.z); }
+  else { camera.up.set(0, 1, 0); camera.lookAt(camLook); }
+  madTick(dt);
   post.o.tilt = tiltOn ? 1 - fpBlend : 0;
   // deep in the lost wood the dark closes in around you
   const lost = Wd.lostK();

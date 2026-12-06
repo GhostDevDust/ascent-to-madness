@@ -45,7 +45,7 @@ function flashAt(t) {
 
 // ---------- sprite helpers ----------
 // the castle's green magic, turned Morvane's violet
-function violet(cv) {
+export function violet(cv) {
   return memo(cv, () => {
     const c = canvas(cv.width, cv.height), g = c.getContext("2d"); g.drawImage(cv, 0, 0);
     const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
@@ -62,7 +62,7 @@ function violet(cv) {
 
 // a big skull, lying in the grass. Eye sockets at (21, 27) and (43, 27) on its 64x58 grid.
 const SOCKETS = [[21, 27], [43, 27]];
-function skullSprite() {
+export function skullSprite() {
   return memo("skull", () => {
     const px = new Px(64, 58);
     px.ellipse(32, 24, 22, 21, "bone", 1.5, 5.6, 1); // cranium
@@ -78,7 +78,7 @@ function skullSprite() {
   });
 }
 // the villagers and knights who come for him: dark shapes with torchlight on one edge. kind 0 spear, 1 torch, 2 sword+shield
-function fighterSprite(kind, frame) {
+export function fighterSprite(kind, frame) {
   return memo(`fighter:${kind}:${frame}`, () => {
     const px = new Px(28, 36), dark = "#0d0a14", ph = frame * Math.PI / 2, st = Math.sin(ph) * 4;
     px.line(13, 22, 11 + st, 34, 3, dark); px.line(15, 22, 17 - st, 34, 3, dark); // running legs
@@ -115,7 +115,7 @@ function staff(g, hx, hy, ang, s, bright) { // gnarled black wood with a caged v
   return [ox, oy];
 }
 // Morvane, floating: a violet aura around his outline, flames licking up, staff at `ang`. Returns where the orb is.
-function morvane(g, x, y, s, t, o = {}) {
+export function morvane(g, x, y, s, t, o = {}) {
   const pose = o.pose || "cast", cv = violet(archmageSprite(Math.floor(t * 9), pose, { staff: false }));
   const aura = o.aura ?? 1;
   if (aura > 0) {

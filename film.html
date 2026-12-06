@@ -17,12 +17,14 @@
 // ?v (default) = vertical 9:16 for Shorts, ?h = 16:9. ?export = no UI, driven by tools/export-film.mjs
 import * as villainFilm from "./shared/villain-cut.js";
 import * as heroFilm from "./shared/hero-cut.js";
+import * as memFilm from "./shared/memory-cut.js";
 import "./shared/theme.js";
 const q = new URLSearchParams(location.search), vertical = !q.has("h"), W = vertical ? 270 : 480, H = vertical ? 480 : 270;
 const which = q.get("film") || "villain";
 const parts = [];
-if (which !== "hero") parts.push({ len: villainFilm.DURATION, film: villainFilm.createVillainCut(W, H, await villainFilm.loadVillainAssets("", vertical)), audio: villainFilm.scheduleVillainAudio });
-if (which !== "villain") parts.push({ len: heroFilm.DURATION, film: heroFilm.createHeroCut(W, H, await heroFilm.loadHeroAssets("", vertical)), audio: heroFilm.scheduleHeroAudio });
+if (which === "villain" || which === "prologue") parts.push({ len: villainFilm.DURATION, film: villainFilm.createVillainCut(W, H, await villainFilm.loadVillainAssets("", vertical)), audio: villainFilm.scheduleVillainAudio });
+if (which === "memory1" || which === "memory2") { const ch = +which.slice(-1); parts.push({ len: memFilm.memoryLength(ch), film: memFilm.createMemoryCut(W, H, await memFilm.loadMemoryAssets("", vertical), ch, +(q.get("seed") || 7)), audio: (ac, out, at) => memFilm.scheduleMemoryAudio(ac, out, at, 0, ch) }); }
+else if (which !== "villain") parts.push({ len: heroFilm.DURATION, film: heroFilm.createHeroCut(W, H, await heroFilm.loadHeroAssets("", vertical)), audio: heroFilm.scheduleHeroAudio });
 document.getElementById("name").textContent = { villain: "Morvane", hero: "The last wizard", prologue: "Prologue" }[which] || which;
 const DURATION = parts.reduce((a, p) => a + p.len, 0);
 const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), cg = cv.getContext("2d");

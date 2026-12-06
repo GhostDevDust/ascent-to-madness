@@ -122,13 +122,34 @@ How it works (`shared/game.js`, "the lost wood"): the wood is one 6x6 tile of tr
 
 ## The deeper floors
 
-The stairs at the bottom of the Lower Halls lead down into a castle that's never the same twice. Every floor below is generated fresh when you arrive (`shared/floorgen.js`): 8-10 rooms of different kinds (pillared halls, libraries, crypts full of urns, slime cisterns with a potion floating over them, chapels with a carpet runner, plain cells), joined by corridors. Most rooms start dark, with torches to light. There are urns, a chest or two (potions, heart containers, and the Runed Staff or Ember Tome if you skipped them), sometimes a cracked wall hiding an alcove (Disenchant it), and any scroll you missed turns up somewhere. The stairs down are in the room furthest from where you arrive. Walking onto them takes you straight down.
+The stairs at the end of the Lower Halls lead up into a tower that's never the same twice. Every floor below is generated fresh when you arrive (`shared/floorgen.js`): 8-10 rooms of different kinds (pillared halls, libraries, crypts full of urns, slime cisterns with a potion floating over them, chapels with a carpet runner, plain cells), joined by corridors. Most rooms start dark, with torches to light. There are urns, a chest or two (potions, heart containers, and the Runed Staff or Ember Tome if you skipped them), sometimes a cracked wall hiding an alcove (Disenchant it), and any scroll you missed turns up somewhere. The stairs down are in the room furthest from where you arrive. Walking onto them takes you straight down.
 
 **Getting harder:** every 2-3 floors (floors 4, 6, 9, 11, 14…) the dead grow stronger: +40% health per tier, a little faster, more of them per room, skeletons get back up sooner, gargoyles start appearing from floor 4, and from floor 9 they hit for two hearts. A banner tells you when it happens.
 
 **Floor 5: the Throne of Morvane.** The stairs lie behind his throne, sealed while he lives. Step in and he speaks, then fights: he blinks around the room (get close and he flicks away), throws rings of green fire (slip through a gap) and fans of it at you, raises skeletons and hollows to fight for him, and at half health shouts "Enough!" and adds a spinning spiral and faster everything. He can't be frozen, lifted or knocked back; ice and Lift only make him falter. When he falls the vale is free: an ending, and then the stairs open, and the castle goes on down, endless, for as long as you last.
 
 If you fall on a deeper floor you rise again at the last room you entered on that floor. The top-left corner shows the floor you're on and the deepest you've reached (remembered between runs).
+
+## Ascent to madness
+
+Past the Lower Halls the stairs go **up**, into Morvane's tower, and the tower gets into your head. Every floor rolls its own disturbances (`shared/madness.js`), more and stronger the higher you climb: madness goes from 0 on floor 2 to 1 on floor 12. Subtle at first (a style flickers through for a frame, the narrator remembers the floor a little wrong), then the whole floor changes how it looks, the views slip by themselves, the scrying map forgets places and invents others, rooms are never called the same thing twice, you walk on the ceiling, colours melt and leave trails, and the pause menu forgets its words and starts writing footnotes. Only how a floor is *shown* is random in those; the floor plans themselves are checked so the stairs can always be reached (`reachable()` in `shared/madfloors.js`, fuzzed over thousands of floors).
+
+| Disturbance | |
+|---|---|
+| Looks | the floor slips into another look: a handheld long ago (four greens), four colours (CGA), too real (film: no pixels, grain, washed colour), melting (acid). High up they switch while you play |
+| Flicker | for a frame or two another look shows through |
+| Acid | colours drift and breathe, the picture swims, everything leaves trails; at the top it folds into a kaleidoscope |
+| Ceiling | you walk on the ceiling (first person rolls over, HD-2D and the map turn upside down; the controls follow the screen) |
+| Other yous | a reflection across the room, an echo of where you were a moment ago, and one walking a path you took long ago |
+| The shed | a little stone shed in a room. Step inside: a great hall, with a chest. In the middle of the hall stands the same little shed, and it opens onto the hall you're already in |
+| The stair without end | the stairs up are a long climb in their own shaft, and after the third landing they quietly put you back a flight (the camera moves with you, so nothing jumps). They never end... except in the scrying map (1), which doesn't lie: walk them with the map open and you reach the top. After 13 loops they give up |
+| Winter | the stairs come out on the road in front of the castle: the first night, years later, in snow. The stairs on are just inside the gate |
+| The one-sided corridor | a Möbius ring: cross the rune-line seam and you're on the other side, on the ceiling. The portcullis to the stairs only exists from there |
+| The pause menu | its words go wrong ("Paused" becomes "Stopped?"), then garble, then a rant leaks in like House of Leaves: footnotes, crossings-out, the word *tower* always in violet, text running sideways |
+| Narration | a voice remembering this climb, after Gene Wolfe's Book of the New Sun: he swears he forgets nothing, and he's not telling you everything |
+| The memories | two short films (`shared/memory-cut.js`): at the foot of the tower, another telling of why you came; high up, a telling in which the dead had your colour in their eyes, the villagers were running from the wood, and Morvane wept at the willow. Lines that matter have variants, so no two climbs remember it the same way |
+
+**Demos:** on the title screen press **N** for a list; each puts you on a floor with one disturbance on (plus "the top of the tower", everything at once, and the two memory films). Films: http://localhost:8091/film.html?film=memory1 (or memory2, `&seed=` picks the variants).
 
 ## Level 1: The Lower Halls
 

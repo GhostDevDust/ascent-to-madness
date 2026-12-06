@@ -291,6 +291,11 @@ export function createTopView(cv) {
       if (lift && Math.random() < 0.5) parts.push({ x: X + (Math.random() - 0.5) * 8, y: Y + 4, vx: 0, vy: 10, life: 0.3, c: Math.random() < 0.5 ? "9" : "4" });
       g.drawImage(wizardFrame(p), X - 16, Y - 20 - lift);
     } });
+    for (const d of s.doubles || []) actors.push({ y: d.y, draw() { // other yous (madness), see-through
+      const X = Math.round(d.x * T), Y = Math.round(d.y * T - (d.h || 0) * HP);
+      g.save(); g.globalAlpha = d.kind === "echo" ? 0.55 : d.kind === "wander" ? 0.4 : 0.8;
+      g.drawImage(wizardFrame({ ...p, x: d.x, y: d.y, face: d.face, moving: d.moving, walk: d.walk, melee: 0, cast: 0, torch: false }), X - 16, Y - 20); g.restore();
+    } });
     actors.sort((a, b) => a.y - b.y).forEach((a) => { a.draw(); a.after?.(); });
 
     // bats fluttering through (sleeping ones are up out of sight)

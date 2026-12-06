@@ -202,6 +202,48 @@ function familiarKill(s) {
   if (++fam.xp >= FAM_XP(fam.lvl)) { fam.xp = 0; fam.lvl++; ev(s, "famlevel", { lvl: fam.lvl }); sfx("pickup"); }
 }
 
+// ---------- the tower's tricks (madfloors.js): doorways bigger inside, the stair without end, the one-sided corridor, other yous ----------
+// moving the player by whole tiles (and maybe up or down): the familiar comes along, and an event tells the views to
+// move the camera by exactly the same amount, so nothing on screen jumps
+function shiftPlayer(s, dx, dy, dh, kind) {
+  const p = s.p;
+  p.x += dx; p.y += dy; p.h = Math.max(0, p.h + dh); p.safeX = p.x; p.safeY = p.y;
+  if (s.fam) { s.fam.x += dx; s.fam.y += dy; s.fam.h += dh; }
+  for (const sh of s.shots) if (sh.mine) { sh.x += dx; sh.y += dy; sh.h += dh; }
+  ev(s, "shift", { dx, dy, dh, kind });
+}
+function updatePlan(s, dt) {
+  const p = s.p, pl = s.plan;
+  const cx = Math.floor(p.x), cy = Math.floor(p.y);
+  if (pl.portals && (cx !== p.pcx || cy !== p.pcy)) {
+    const po = pl.portals.find((q) => q.from[0] === cx && q.from[1] === cy);
+    if (po) shiftPlayer(s, po.to[0] - po.from[0], po.to[1] - po.from[1], 0, po.kind);
+  }
+  p.pcx = Math.floor(p.x); p.pcy = Math.floor(p.y);
+  const ls = pl.loopStair;
+  if (ls && p.x >= ls.x0 && p.x < ls.x1 && s.view !== 0 && s.loops < ls.max && p.y < ls.trigY && (p.prevY ?? p.y) >= ls.trigY) {
+    s.loops++; shiftPlayer(s, 0, ls.back, -ls.dh, "stair");
+  }
+  p.prevY = p.y;
+  const mb = pl.mobius;
+  if (mb) {
+    const side = p.x >= mb.seamX + 0.5;
+    if (p.mbSide !== undefined && side !== p.mbSide && cy >= mb.y0 && cy <= mb.y1) { s.inverted = !s.inverted; ev(s, "mobius", { inverted: s.inverted }); sfx("power"); }
+    p.mbSide = side;
+    const gate = s.doors[`${mb.gate[0]},${mb.gate[1]}`]; if (gate) gate.open = s.inverted;
+  }
+  // other yous: a reflection across the room, an echo a second and a half behind, and one walking your path from long ago
+  if (s.mad?.on?.doubles) {
+    s.histT = (s.histT || 0) + dt;
+    if (s.histT > 0.05) { s.histT = 0; s.hist.push({ x: p.x, y: p.y, h: p.h, face: p.face, moving: p.moving, walk: p.walk }); if (s.hist.length > 400) s.hist.shift(); }
+    const room = s.room, out = [];
+    if (room && !room.outdoor) { const mx = room.x0 + room.x1 + 1 - p.x; if (!solidAt(s, mx, p.y)) out.push({ kind: "mirror", x: mx, y: p.y, h: topAt(s, mx, p.y), face: Math.PI - p.face, moving: p.moving, walk: p.walk }); }
+    const echo = s.hist[s.hist.length - 30]; if (echo) out.push({ kind: "echo", ...echo });
+    if (s.hist.length > 120) { const k = Math.floor(s.time * 20) % (s.hist.length - 60); out.push({ kind: "wander", ...s.hist[k] }); }
+    s.doubles = out;
+  }
+}
+
 const DIRV = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 export function dirOf(a) {
   const k = Math.round(a / (Math.PI / 2));
@@ -221,6 +263,7 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
     checkpoint: null, time: 0, events: [], won: false, dead: false,
     stats: carry?.stats || { kills: 0, secrets: 0, potions: 0, upgrades: 0, deaths: 0 },
     floor: level.floor || 1, tier: level.tier || 0,
+    plan: level.plan || {}, mad: level.mad || null, inverted: !!level.mad?.on?.ceiling, loops: 0, hist: [], doubles: [],
   };
   const key = (x, y) => `${x},${y}`;
   for (const st of STRUCTURES) { st.raisedT = 0; st.warned = false; for (const [x, y] of st.cells) s.struct[key(x, y)] = st; }
@@ -911,6 +954,7 @@ export function update(s, dt, input) {
   }
 
   if (input.useItem !== undefined && input.useItem >= 0 && !mapping) useItem(s, input.useItem);
+  updatePlan(s, dt);
   updateFamiliar(s, wdt);
   updateConjured(s, wdt);
   updateIce(s, wdt);

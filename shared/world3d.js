@@ -295,7 +295,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const ex = m.exit;
   const exTex = nearest(new THREE.CanvasTexture(exitTile(0)));
   const exitPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: exTex }));
-  exitPlane.rotation.x = -Math.PI / 2; exitPlane.position.set(ex.x + 0.5, 0.013, ex.y + 0.5); scene.add(exitPlane);
+  exitPlane.rotation.x = -Math.PI / 2; exitPlane.position.set(ex.x + 0.5, surfaces(s, ex.x + 0.5, ex.y + 0.5)[0] + 0.013, ex.y + 0.5); scene.add(exitPlane);
   const exitLight = new THREE.PointLight(0x39ff6a, 3, 4, 1.5); exitLight.position.set(ex.x + 0.5, 0.6, ex.y + 0.5); scene.add(exitLight);
 
   // ---- a rune on each cracked wall: only drawn in first person
@@ -343,6 +343,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     };
   }
   const bbs = new Map(); // thing -> billboard
+  const dblKeys = [{}, {}, {}];
   const bbFor = (thing, size, shadow) => { let b = bbs.get(thing); if (!b) { b = billboard(size, shadow); bbs.set(thing, b); } return b; };
 
   // spider silk
@@ -599,6 +600,14 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     me.mesh.material.emissiveMap = wizardTex; me.mesh.material.emissive.setHex(p.inv > 0 ? 0x666666 : 0x4a4a4a);
     const levK = Math.min(1, p.lev * 2);
     me.set(wizardTex, p.x, p.y, p.h - 0.08 + levK * (0.38 + Math.sin(t * 3) * 0.05), camYaw);
+    // other yous (madness): the same wizard, a little wrong
+    for (let i = 0; i < 3; i++) {
+      const d = s.doubles?.[i], b = bbFor(dblKeys[i], 1.65);
+      if (!d) { b.hide(true); continue; }
+      b.hide(view > 0.8 && Math.hypot(d.x - p.x, d.y - p.y) < 0.4);
+      b.set(wizardTex, d.x, d.y, (d.h || 0) - 0.08, d.kind === "mirror" ? camYaw + Math.PI : camYaw);
+      b.flash(true, d.kind === "echo" ? 0x10203a : d.kind === "wander" ? 0x2a0a2a : 0x0a0a14);
+    }
     me.sh.position.y = (p.falling ? (topAt(s, p.x, p.y) || 0) : p.h) + 0.015;
     if (p.lev > 0 && Math.random() < 0.4) burst(p.x + (Math.random() - 0.5) * 0.4, p.y + (Math.random() - 0.5) * 0.4, 1, ["9", "4"], 0.15, 0.25, 0.05);
     me.hide(view > 0.8 || (p.inv > 0 && Math.floor(p.inv * 20) % 2));
@@ -831,18 +840,40 @@ void main(){ vec3 c = texture2D(tSrc, vUv).rgb * .227;
 const BRIGHT = `uniform sampler2D tSrc; uniform float uThr; varying vec2 vUv;
 void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(uThr, uThr + .25, l), 1.); }`;
 const COPY = `uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tSrc, vUv); }`;
+// madness looks: uStyle 0 as it should be, 1 a handheld long ago (4 greens), 2 four colours (CGA), 3 too real (film),
+// 5 snow light (winter). Plus uWarp (swimming), uHue (colours drifting), uChroma (split), uFlip (upside down),
+// uKalei (mirrored into a kaleidoscope), uTrail (the last frame lingers: tPrev)
+const MAD = `uniform float uStyle, uWarp, uHue, uChroma, uFlip, uKalei, uTrail, uMad; uniform sampler2D tPrev;
+vec3 hueShift(vec3 c, float a){ const vec3 k = vec3(.57735); float ca = cos(a); return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1. - ca); }
+vec2 madUv(vec2 uv){
+  if (uFlip > .5) uv.y = 1. - uv.y;
+  if (uKalei > 0.) { vec2 p = uv - .5; float a = atan(p.y, p.x), r = length(p), n = 6.2831 / 6.; a = mod(a + uTime * .1, n); a = abs(a - n * .5); uv = mix(uv, .5 + r * vec2(cos(a), sin(a)), uKalei); }
+  uv += uWarp * vec2(sin(uv.y * 14. + uTime * 2.1), cos(uv.x * 11. + uTime * 1.7)) * .012;
+  return uv;
+}`;
 const COMP = `uniform sampler2D tScene, tTilt, tBloom; uniform float uTilt, uFocus, uBand, uBloom, uTime, uVig, uVr, uHurt; uniform vec2 uRes; varying vec2 vUv;
+` + MAD + `
 void main(){
-  vec3 c = texture2D(tScene, vUv).rgb;
+  vec2 uv = madUv(vUv);
+  vec3 c = texture2D(tScene, uv).rgb;
+  if (uChroma > 0.) { vec2 o = (uv - .5) * uChroma * .02; c.r = texture2D(tScene, uv + o).r; c.b = texture2D(tScene, uv - o).b; }
   float d = smoothstep(uBand, uBand + .32, abs(vUv.y - uFocus));
-  c = mix(c, texture2D(tTilt, vUv).rgb, d * uTilt);
-  c += texture2D(tBloom, vUv).rgb * uBloom;
+  c = mix(c, texture2D(tTilt, uv).rgb, d * uTilt);
+  c += texture2D(tBloom, uv).rgb * uBloom;
+  if (uHue != 0.) c = hueShift(c, uHue);
+  float L = dot(c, vec3(.3, .59, .11)), Lq = clamp(pow(L, .55) * 1.35, 0., .999); // the castle is dark: lift it before cutting it to a few shades
+  float dith = (fract((gl_FragCoord.x + gl_FragCoord.y * 2.) * .25) - .375) * .12;
+  if (uStyle > .5 && uStyle < 1.5) { float q = floor(clamp(Lq + dith, 0., .999) * 4.); c = q < 1. ? vec3(.06, .22, .06) : q < 2. ? vec3(.19, .38, .19) : q < 3. ? vec3(.55, .67, .06) : vec3(.61, .74, .06); }
+  else if (uStyle > 1.5 && uStyle < 2.5) { float q = floor(clamp(Lq + dith, 0., .999) * 4.); c = q < 1. ? vec3(0.) : q < 2. ? vec3(.33, 1., 1.) * (.4 + .3 * step(.5, fract((gl_FragCoord.x + gl_FragCoord.y) * .5))) : q < 3. ? vec3(1., .33, 1.) : vec3(1.); }
+  else if (uStyle > 2.5 && uStyle < 3.5) { c = pow(max(c, 0.), vec3(.8)); float L2 = dot(c, vec3(.3, .59, .11)); c = mix(vec3(L2), c, .5); c = (c - .3) * 1.15 + .32; c *= vec3(1.06, 1., .9); }
+  else if (uStyle > 4.5) { c = mix(c, vec3(L) * vec3(.9, .95, 1.08) + .1, .55); }
   c += vec3(.012, .006, .022) * (1. - c);
   float r = length((vUv - .5) * vec2(1.25, 1.));
   float v = smoothstep(uVr, uVr * .32, r);
   c *= mix(1. - uVig, 1., v);
   c = mix(c, vec3(.22, 1., .42), uHurt * smoothstep(.25, .8, r) * .5);
-  c += (fract(sin(dot(floor(vUv * uRes) + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .012;
+  c += (fract(sin(dot(floor(vUv * uRes) + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * (uStyle > 2.5 && uStyle < 3.5 ? .07 : .012);
+  if (uTrail > 0.) c = max(c, texture2D(tPrev, vUv).rgb * uTrail);
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
 }`;
@@ -858,7 +889,10 @@ export class Post {
     this.blur = mk(BLUR, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.bright = mk(BRIGHT, { tSrc: { value: null }, uThr: { value: this.o.thr } });
     this.copy = mk(COPY, { tSrc: { value: null } });
-    this.comp = mk(COMP, { tScene: { value: null }, tTilt: { value: null }, tBloom: { value: null }, uTilt: { value: 0 }, uFocus: { value: 0.5 }, uBand: { value: 0.1 }, uBloom: { value: 1 }, uTime: { value: 0 }, uVig: { value: 0.6 }, uVr: { value: 0.95 }, uHurt: { value: 0 }, uRes: { value: new THREE.Vector2() } });
+    this.comp = mk(COMP, { tScene: { value: null }, tTilt: { value: null }, tBloom: { value: null }, uTilt: { value: 0 }, uFocus: { value: 0.5 }, uBand: { value: 0.1 }, uBloom: { value: 1 }, uTime: { value: 0 }, uVig: { value: 0.6 }, uVr: { value: 0.95 }, uHurt: { value: 0 }, uRes: { value: new THREE.Vector2() },
+      uStyle: { value: 0 }, uWarp: { value: 0 }, uHue: { value: 0 }, uChroma: { value: 0 }, uFlip: { value: 0 }, uKalei: { value: 0 }, uTrail: { value: 0 }, uMad: { value: 0 }, tPrev: { value: null } });
+    this.mad = { style: 0, warp: 0, hue: 0, chroma: 0, flip: 0, kalei: 0, trail: 0 };
+    this.e = rt(); this.f = rt(); // ping-pong for trails
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.copy);
     this.qs = new THREE.Scene(); this.qs.add(this.quad);
     this.qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -873,6 +907,7 @@ export class Post {
     this.rtScene.texture.magFilter = f; this.rtScene.texture.minFilter = f;
     this.a.setSize(w * pr / 2, h * pr / 2); this.b.setSize(w * pr / 2, h * pr / 2);
     this.c.setSize(w * pr / 4, h * pr / 4); this.d.setSize(w * pr / 4, h * pr / 4);
+    this.e.setSize(w * pr, h * pr); this.f.setSize(w * pr, h * pr);
     this.comp.uniforms.uRes.value.set(sw, sh);
   }
   setPixel(px) { if (px !== this.o.pixel) { this.o.pixel = px; this.setSize(this.w, this.h); } }
@@ -893,6 +928,12 @@ export class Post {
     const u = this.comp.uniforms;
     u.tScene.value = this.rtScene.texture; u.tTilt.value = this.a.texture; u.tBloom.value = this.c.texture;
     u.uTilt.value = o.tilt; u.uFocus.value = o.focus; u.uBand.value = o.band; u.uBloom.value = o.bloom; u.uTime.value = t % 100; u.uVig.value = o.vig; u.uVr.value = o.vr; u.uHurt.value = o.hurt;
-    this.pass(this.comp, null);
+    const md = this.mad;
+    u.uStyle.value = md.style; u.uWarp.value = md.warp; u.uHue.value = md.hue; u.uChroma.value = md.chroma; u.uFlip.value = md.flip; u.uKalei.value = md.kalei; u.uTrail.value = md.trail;
+    if (md.trail > 0) { // render into one buffer while reading the last frame from the other, then show it
+      u.tPrev.value = this.f.texture; this.pass(this.comp, this.e);
+      this.copy.uniforms.tSrc.value = this.e.texture; this.pass(this.copy, null);
+      [this.e, this.f] = [this.f, this.e];
+    } else this.pass(this.comp, null);
   }
 }
