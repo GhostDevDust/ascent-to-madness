@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Dark Castle · Morvane</title>
+<title>Dark Castle · films</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #9a86c4; font: 13px Georgia, serif; overflow: hidden; }
   canvas { position: fixed; inset: 0; margin: auto; image-rendering: pixelated; max-width: 100vw; max-height: 100vh; }
@@ -11,15 +11,23 @@
 </style>
 </head>
 <body>
-<div id="go"><b>Morvane</b>click or press any key · V vertical / H wide</div>
+<div id="go"><b id="name">Morvane</b>click or press any key · V vertical / H wide</div>
 <script type="module">
-// Morvane's entrance on its own. ?v (default) = vertical 9:16 for Shorts, ?h = 16:9. ?export = no UI, driven by tools/export-villain.mjs
-import { createVillainCut, loadVillainAssets, scheduleVillainAudio, DURATION } from "./shared/villain-cut.js";
+// The game's films on their own. ?film=villain (default) | hero | prologue (both, back to back)
+// ?v (default) = vertical 9:16 for Shorts, ?h = 16:9. ?export = no UI, driven by tools/export-film.mjs
+import * as villainFilm from "./shared/villain-cut.js";
+import * as heroFilm from "./shared/hero-cut.js";
 import "./shared/theme.js";
 const q = new URLSearchParams(location.search), vertical = !q.has("h"), W = vertical ? 270 : 480, H = vertical ? 480 : 270;
-const assets = await loadVillainAssets("", vertical);
-const cut = createVillainCut(W, H, assets);
-const cv = cut.canvas;
+const which = q.get("film") || "villain";
+const parts = [];
+if (which !== "hero") parts.push({ len: villainFilm.DURATION, film: villainFilm.createVillainCut(W, H, await villainFilm.loadVillainAssets("", vertical)), audio: villainFilm.scheduleVillainAudio });
+if (which !== "villain") parts.push({ len: heroFilm.DURATION, film: heroFilm.createHeroCut(W, H, await heroFilm.loadHeroAssets("", vertical)), audio: heroFilm.scheduleHeroAudio });
+document.getElementById("name").textContent = { villain: "Morvane", hero: "The last wizard", prologue: "Prologue" }[which] || which;
+const DURATION = parts.reduce((a, p) => a + p.len, 0);
+const cv = Object.assign(document.createElement("canvas"), { width: W, height: H }), cg = cv.getContext("2d");
+const cut = { frame(t) { let t0 = 0; for (const p of parts) { if (t < t0 + p.len || p === parts[parts.length - 1]) { cg.drawImage(p.film.frame(t - t0), 0, 0); return cv; } t0 += p.len; } } };
+const scheduleAll = (ac, out, at) => { let t0 = 0; for (const p of parts) { p.audio(ac, out, at + t0, 0); t0 += p.len; } };
 function fit() { const k = Math.max(1, Math.floor(Math.min(innerWidth / W, innerHeight / H))); cv.style.width = W * k + "px"; cv.style.height = H * k + "px"; }
 fit(); addEventListener("resize", fit);
 // for the exporter: draw frame t, hand back a PNG; render the whole soundtrack offline as a float WAV
@@ -28,7 +36,7 @@ window.vc = {
   frame: (t) => cut.frame(t).toDataURL("image/png"),
   async audio(rate = 48000) {
     const ac = new OfflineAudioContext(2, Math.ceil(rate * DURATION), rate);
-    scheduleVillainAudio(ac, ac.destination, 0, 0);
+    scheduleAll(ac, ac.destination, 0);
     const buf = await ac.startRendering(), n = buf.length, L = buf.getChannelData(0), R = buf.getChannelData(1);
     // 32-bit float, so nothing clips here: the exporter levels it (-14 LUFS, peaks under -1 dB)
     const wav = new DataView(new ArrayBuffer(44 + n * 8)), str = (o, s) => [...s].forEach((c, i) => wav.setUint8(o + i, c.charCodeAt(0)));
@@ -44,11 +52,11 @@ else {
   let playing = false;
   const play = () => {
     if (playing) return; playing = true; document.getElementById("go").remove(); document.body.appendChild(cv);
-    const ac = new AudioContext(), t0 = ac.currentTime + 0.1; scheduleVillainAudio(ac, ac.destination, t0, 0);
+    const ac = new AudioContext(), t0 = ac.currentTime + 0.1; scheduleAll(ac, ac.destination, t0);
     const tick = () => { const t = ac.currentTime - t0; cut.frame(Math.max(0, t)); if (t < DURATION) requestAnimationFrame(tick); else setTimeout(() => location.reload(), 1500); };
     tick();
   };
-  addEventListener("keydown", (e) => { if (e.code === "KeyH" && vertical) location.search = "?h"; else if (e.code === "KeyV" && !vertical) location.search = ""; else play(); });
+  addEventListener("keydown", (e) => { if (e.code === "KeyH" && vertical) location.search = `?film=${which}&h`; else if (e.code === "KeyV" && !vertical) location.search = `?film=${which}`; else play(); });
   addEventListener("click", play);
 }
 </script>

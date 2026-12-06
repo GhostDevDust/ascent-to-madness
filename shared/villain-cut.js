@@ -7,23 +7,17 @@
 // the same. That's what lets tools/export-villain.mjs render it frame by frame into a Short (270x480 -> 1080x1920)
 // or a 16:9 video (480x270 -> 1920x1080), and lets the game play it live. The sound is scheduled on the same clock.
 import { Px, RAMP, OUTLINE, hash } from "./painter.js";
+import { rnd, srnd, clamp, ease, easeOut, lerp, smoothNoise, memo, canvas, silhouette, draw, bolt, glow, ring, speedLines, sweep, fog, grass, dust, text, cover, impactize } from "./cine.js";
 import { archmageSprite, skeletonSprite } from "./creatures.js";
 import { wizardHD } from "./hd-wizard.js";
 
 export const DURATION = 28.5;
 // Morvane's colour: violet, where the hero's magic is their own
-const VI = ["#12041f", "#2a0a4a", "#45127a", "#6419ad", "#8a2be2", "#a95bff", "#c992ff", "#e9d2ff", "#ffffff"];
+export const VI = ["#12041f", "#2a0a4a", "#45127a", "#6419ad", "#8a2be2", "#a95bff", "#c992ff", "#e9d2ff", "#ffffff"];
 const BONE = RAMP.bone;
 const TORCH = "#ff9a4a";
 
 // ---------- deterministic noise ----------
-const rnd = (i, k = 0) => hash(i | 0, k | 0, 77);
-const srnd = (i, k) => rnd(i, k) * 2 - 1;
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const ease = (k) => k * k * (3 - 2 * k);
-const easeOut = (k) => 1 - Math.pow(1 - clamp(k), 3);
-const lerp = (a, b, k) => a + (b - a) * k;
-const smoothNoise = (t, k) => { const i = Math.floor(t), f = t - i, u = f * f * (3 - 2 * f); return lerp(srnd(i, k), srnd(i + 1, k), u); };
 
 // ---------- the beat sheet: every hit, flash and shake lives here, so picture and sound stay locked ----------
 const HITS = { // time: [shake, flash colour or null, flash strength]
@@ -50,9 +44,6 @@ function flashAt(t) {
 }
 
 // ---------- sprite helpers ----------
-const cache = new Map();
-const memo = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
-const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 // the castle's green magic, turned Morvane's violet
 function violet(cv) {
   return memo(cv, () => {
@@ -67,18 +58,6 @@ function violet(cv) {
     }
     g.putImageData(d, 0, 0); return c;
   });
-}
-// a flat-colour silhouette of a sprite (for auras, rim light and impact frames)
-function silhouette(cv, col) {
-  return memo(cv.width + "x" + cv.height + col + (cv.__id ||= Math.random()), () => {
-    const c = canvas(cv.width, cv.height), g = c.getContext("2d");
-    g.drawImage(cv, 0, 0); g.globalCompositeOperation = "source-in"; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); return c;
-  });
-}
-function draw(g, cv, x, y, s, flip = false, ax = 0.5, ay = 1) { // anchored at (ax, ay) of the sprite, default bottom centre
-  const w = cv.width * s, h = cv.height * s;
-  g.save(); g.translate(Math.round(x), Math.round(y)); if (flip) g.scale(-1, 1);
-  g.drawImage(cv, Math.round(-w * ax), Math.round(-h * ay), Math.round(w), Math.round(h)); g.restore();
 }
 
 // a big skull, lying in the grass. Eye sockets at (21, 27) and (43, 27) on its 64x58 grid.
@@ -120,53 +99,6 @@ function fighterSprite(kind, frame) {
   });
 }
 
-// ---------- effects ----------
-function bolt(g, x0, y0, x1, y1, seed, w = 1, alpha = 1) {
-  let pts = [[x0, y0], [x1, y1]];
-  for (let it = 0; it < 5; it++) {
-    const out = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], len = Math.hypot(bx - ax, by - ay), off = srnd(seed * 31 + it * 7 + i, 5) * len * 0.22;
-      out.push([ax, ay], [(ax + bx) / 2 + (ay - by) / len * off, (ay + by) / 2 + (bx - ax) / len * off]);
-    }
-    out.push(pts[pts.length - 1]); pts = out;
-  }
-  g.save(); g.globalCompositeOperation = "lighter"; g.lineJoin = g.lineCap = "round";
-  for (const [lw, col, a] of [[6 * w, VI[3], 0.35], [3 * w, VI[5], 0.8], [1.2 * w, "#ffffff", 1]]) {
-    g.globalAlpha = a * alpha; g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
-  }
-  g.restore();
-}
-function glow(g, x, y, r, col, a = 1) {
-  g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = clamp(a);
-  const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, "rgba(0,0,0,0)");
-  g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); g.restore();
-}
-function ring(g, x, y, rx, ry, w, col, a) {
-  if (a <= 0 || rx <= 0) return;
-  g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = clamp(a); g.strokeStyle = col; g.lineWidth = w;
-  g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.stroke(); g.restore();
-}
-function speedLines(g, W, H, cx, cy, t, n, a, col = "#ffffff") {
-  g.save(); g.globalAlpha = a; g.fillStyle = col;
-  const R = Math.hypot(W, H);
-  for (let i = 0; i < n; i++) {
-    const ang = rnd(i, 9) * Math.PI * 2 + Math.floor(t * 24) * 0.37 * (rnd(i, 10) < 0.5 ? 1 : -1) * 0.02, inner = R * (0.32 + rnd(i + Math.floor(t * 24), 11) * 0.25), wd = 0.006 + rnd(i, 12) * 0.012;
-    g.beginPath(); g.moveTo(cx + Math.cos(ang) * inner, cy + Math.sin(ang) * inner);
-    g.lineTo(cx + Math.cos(ang - wd) * R, cy + Math.sin(ang - wd) * R); g.lineTo(cx + Math.cos(ang + wd) * R, cy + Math.sin(ang + wd) * R); g.fill();
-  }
-  g.restore();
-}
-function sweep(g, x, y, r, a0, a1, w, alpha) { // the smear a fast staff leaves
-  g.save(); g.globalCompositeOperation = "lighter";
-  const n = 14;
-  for (let i = 0; i < n; i++) {
-    const k = i / n, a = lerp(a0, a1, k), b = lerp(a0, a1, (i + 1) / n);
-    g.globalAlpha = alpha * k; g.fillStyle = k > 0.8 ? VI[7] : VI[5];
-    g.beginPath(); g.arc(x, y, r, a, b, a1 < a0); g.arc(x, y, r - w * k, b, a, a1 >= a0); g.fill();
-  }
-  g.restore();
-}
 function staff(g, hx, hy, ang, s, bright) { // gnarled black wood with a caged violet orb, held at (hx, hy)
   const len = 34 * s, ox = hx + Math.cos(ang) * len * 0.72, oy = hy + Math.sin(ang) * len * 0.72;
   const bx = hx - Math.cos(ang) * len * 0.28, by = hy - Math.sin(ang) * len * 0.28;
@@ -206,20 +138,6 @@ function eyesGlow(g, x, y, r, a, streak = 0) {
   glow(g, x, y, r * 3, VI[4], a * 0.6); glow(g, x, y, r * 1.4, VI[6], a); g.fillStyle = "#fff"; g.globalAlpha = clamp(a); g.fillRect(Math.round(x - r * 0.3), Math.round(y - r * 0.3), Math.max(1, Math.round(r * 0.6)), Math.max(1, Math.round(r * 0.6))); g.globalAlpha = 1;
   if (streak > 0) { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = streak; g.fillStyle = VI[6]; g.fillRect(x - r * 9 * streak, y - 0.5, r * 18 * streak, 1); g.fillStyle = "#fff"; g.fillRect(x - r * 4 * streak, y - 0.5, r * 8 * streak, 1); g.restore(); }
 }
-function fog(g, W, H, t, y0, a, push = 0) {
-  g.save();
-  for (let i = 0; i < 22; i++) {
-    const x = ((rnd(i, 30) * 1.4 - 0.2) * W + t * (6 + rnd(i, 31) * 10) + push * (40 + rnd(i, 32) * 80)) % (W * 1.4) - W * 0.2, y = y0 + rnd(i, 33) * (H - y0);
-    g.globalAlpha = a * (0.25 + rnd(i, 34) * 0.3); g.fillStyle = i % 3 ? "#2a1f3d" : "#45454f";
-    g.beginPath(); g.ellipse(x, y, 30 + rnd(i, 35) * 50, 6 + rnd(i, 36) * 8, 0, 0, Math.PI * 2); g.fill();
-  }
-  g.restore();
-}
-function grass(g, W, y, t, h = 14, col = "#07050c") {
-  g.fillStyle = col;
-  for (let x = -2; x < W + 2; x += 2) { const hh = h * (0.4 + rnd(x, 40) * 0.6), lean = Math.sin(t * 2 + x * 0.1) * 2; g.beginPath(); g.moveTo(x - 1.5, y); g.lineTo(x + lean, y - hh); g.lineTo(x + 1.5, y); g.fill(); }
-  g.fillRect(0, y, W, 999);
-}
 function rocks(g, cx, groundY, t, n, s, spread) { // stones tearing loose and rising around him
   for (let i = 0; i < n; i++) {
     const life = (t * 0.35 + rnd(i, 50)) % 1, x = cx + srnd(i, 51) * spread, y = groundY - life * 160 * s - rnd(i, 52) * 10, r = (1.5 + rnd(i, 53) * 3) * s, a = t * (rnd(i, 54) - 0.5) * 4;
@@ -227,56 +145,6 @@ function rocks(g, cx, groundY, t, n, s, spread) { // stones tearing loose and ri
     g.fillStyle = "#22222a"; g.beginPath(); g.moveTo(-r, -r * 0.6); g.lineTo(r * 0.8, -r); g.lineTo(r, r * 0.5); g.lineTo(-r * 0.4, r); g.fill();
     g.fillStyle = VI[4]; g.fillRect(-r * 0.6, r * 0.5, r * 1.2, Math.max(1, r * 0.3)); g.restore();
   }
-}
-function dust(g, cx, cy, t, n, spread, col, a) {
-  for (let i = 0; i < n; i++) {
-    const ang = rnd(i, 60) * Math.PI * 2, d = spread * easeOut(t) * (0.4 + rnd(i, 61) * 0.6);
-    const x = cx + Math.cos(ang) * d, y = cy + Math.sin(ang) * d * 0.5 - t * 20 * rnd(i, 62);
-    g.globalAlpha = clamp(a * (1 - t)); g.fillStyle = col[i % col.length]; g.fillRect(Math.round(x), Math.round(y), 1 + (i % 2), 1 + (i % 2));
-  }
-  g.globalAlpha = 1;
-}
-// pixel-crisp lettering: drawn big, alpha snapped, outlined
-function text(g, str, x, y, size, o = {}) {
-  const key = `${str}|${size}|${o.col}|${o.font}|${o.spacing}`;
-  const cv = memo(key, () => {
-    const font = `${o.weight || "bold"} ${size}px ${o.font || "Georgia, 'Times New Roman', serif"}`;
-    const m = canvas(4, 4).getContext("2d"); m.font = font;
-    const sp = o.spacing || 0, w = Math.ceil(m.measureText(str).width + sp * str.length) + 8, h = Math.ceil(size * 1.4) + 8;
-    const c = canvas(w, h), cg = c.getContext("2d"); cg.font = font; cg.textBaseline = "middle";
-    let cx = 4; for (const ch of str) { cg.fillStyle = "#fff"; cg.fillText(ch, cx, h / 2); cx += cg.measureText(ch).width + sp; }
-    const d = cg.getImageData(0, 0, w, h), a = d.data, out = cg.createImageData(w, h), b = out.data;
-    const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && a[(y * w + x) * 4 + 3] > 120;
-    const top = o.col || [VI[7], VI[5]];
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      let col = null;
-      if (on(x, y)) col = Array.isArray(top) ? (y < h / 2 ? top[0] : top[1]) : top;
-      else if (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1) || on(x + 1, y + 1)) col = "#05030a";
-      if (col) { b[i] = parseInt(col.slice(1, 3), 16); b[i + 1] = parseInt(col.slice(3, 5), 16); b[i + 2] = parseInt(col.slice(5, 7), 16); b[i + 3] = 255; }
-    }
-    cg.putImageData(out, 0, 0); return c;
-  });
-  const s = o.scale ?? 1, al = o.alpha ?? 1;
-  if (al <= 0) return;
-  if (o.glow) glow(g, x, y, cv.width * 0.6 * s, o.glow, 0.5 * al);
-  g.save(); g.globalAlpha = clamp(al); g.imageSmoothingEnabled = false;
-  g.drawImage(cv, Math.round(x - cv.width * s / 2), Math.round(y - cv.height * s / 2), Math.round(cv.width * s), Math.round(cv.height * s)); g.restore();
-}
-function cover(g, img, W, H, fx, fy, zoom = 1, dx = 0, dy = 0) { // fill the frame with a backdrop, zoomed around focus (fx, fy) in 0..1
-  if (!img) { g.fillStyle = "#0e0a16"; g.fillRect(0, 0, W, H); return [W / 2, H / 2, 1]; }
-  const s = Math.max(W / img.width, H / img.height) * zoom, w = img.width * s, h = img.height * s;
-  const x = clamp(W / 2 - fx * w + dx, W - w, 0), y = clamp(H / 2 - fy * h + dy, H - h, 0);
-  g.drawImage(img, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-  return [x, y, s];
-}
-function impactize(g, W, H, invert) { // the two-tone impact frame
-  const d = g.getImageData(0, 0, W, H), a = d.data;
-  for (let i = 0; i < a.length; i += 4) {
-    const l = 0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2], on = (l > 105) !== invert;
-    a[i] = on ? 0xf4 : 0x12; a[i + 1] = on ? 0xe8 : 0x04; a[i + 2] = on ? 0xff : 0x1f;
-  }
-  g.putImageData(d, 0, 0);
 }
 
 // ---------- the shots ----------

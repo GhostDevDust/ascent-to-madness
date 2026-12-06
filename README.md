@@ -26,11 +26,15 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 
 ## The opening
 
-**Morvane's entrance** (`shared/villain-cut.js`, 28 s) plays first: a skull in a graveyard, a violet pulse on the horizon, the skull's eyes catching fire, the dead rising, a rush across the land to Morvane floating over a ring of stones calling down lightning, villagers charging him and getting swatted away (lightning chains, a staff whip with a freeze-frame, a shockwave), his power turned on the camera, then the last wizard of the Order (black hair, your colour) on the ridge, and the title. Every frame is a pure function of time, so the same film also exports as video: `node tools/export-villain.mjs` writes `exports/morvane-short.mp4` (1080×1920, captions inside the Shorts/TikTok/Reels safe area) and `exports/morvane-16x9.mp4` (1920×1080) with the synthesized soundtrack. Watch it on its own at http://localhost:8091/villain.html (`?h` for 16:9). Its backdrops come from `tools/sd_villain.py` (same SD setup, Morvane's violet in place of the green).
+Two films play the first time you start (Esc skips each; I on the title screen plays them again), then you're on the road to the castle gate:
 
-Then two story panels:
+**1 · Morvane's entrance** (`shared/villain-cut.js`, 28 s): a skull in a graveyard, a violet pulse on the horizon, the skull's eyes catching fire, the dead rising, a rush across the land to Morvane floating over a ring of stones calling down lightning, villagers charging him and getting swatted away, his power turned on the camera, then the title.
 
-Five paintings tell how Morvane took the vale: the castle under a green aurora, Morvane on his throne, the graveyard rising, the last apprentice on the road, the gate. They were made with the local Stable Diffusion (ComfyUI, DreamShaper 8) and cut down to the game's own palette (purples, greys, greens, bone) as 480×270 pixel art, with slow pans and typed narration. `tools/sd_cutscene.py` makes them: run it with scene names to render new candidates into `art/cutscene/raw/` (2 per scene, about 35 s each on the GTX 970), set the chosen seeds in `PICKS`, then `python tools/sd_cutscene.py --finish` writes `art/cutscene/<scene>.png`.
+**2 · The last wizard** (`shared/hero-cut.js`, 36.5 s): Brackenhollow, a warm storybook wood. The hero (black hair, your colour) lives in an old oak and coaxes a flower out of his garden. The pulse rolls over the hills, the birds go up, the gold drains away. Under the willow are his wife Elowen and their dog Pip (a flash of a golden evening with them); the violet gets into their graves and they climb out and come for him. He won't fight back... "Forgive me." He sets them free in his own colour (they go to warm light, not violet), kneels in the rain while two little lights circle him and rise, then his eyes open burning, the ground cracks with his power, "MORVANE.", and he walks out of the wood toward the castle.
+
+Both are pure functions of time drawn with the shared toolkit `shared/cine.js` (lightning, glows, smears, two-tone impact frames, lettering, the frame player and a synth for the soundtracks), so they also export as video: `node tools/export-film.mjs villain|hero|prologue [v|h]` writes `exports/<name>-short.mp4` (1080×1920, text inside the Shorts/TikTok/Reels safe area) and `exports/<name>-16x9.mp4` (1920×1080), sound levelled for social apps. Watch them at http://localhost:8091/film.html?film=villain|hero|prologue (`&h` for 16:9). Backdrops: `tools/sd_villain.py` and `tools/sd_hero.py` (same SD setup as below; the hero's wood keeps its warm colours and the film darkens it in code).
+
+The story panels below (`art/cutscene/`) are no longer part of the opening, but the code and art are kept.
 
 ## Growing stronger
 

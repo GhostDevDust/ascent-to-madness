@@ -156,6 +156,7 @@ import { PAL, sprite, staffItem, music, toggleMute, sfx } from "./shared/art.js"
 import { wizardHD } from "./shared/hd-wizard.js";
 import { COLORS, theme, setTheme, swatch } from "./shared/theme.js";
 import { createVillainCut, loadVillainAssets, scheduleVillainAudio, DURATION as VILLAIN_LEN } from "./shared/villain-cut.js";
+import { createHeroCut, loadHeroAssets, scheduleHeroAudio, DURATION as HERO_LEN } from "./shared/hero-cut.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
 import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, PERKS, perkChoices, takePerk, ITEMS, xpToNext, SATCHEL } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
@@ -626,12 +627,18 @@ const SCENES = [
 const cutEl = $("cut"), cutWords = $("cutwords");
 const cutImgs = SCENES.map((sc) => { const im = new Image(); im.src = `art/cutscene/${sc.img}.png`; im.alt = ""; cutEl.querySelector(".frame").prepend(im); return im; });
 let cut = null; // { i, chars, t, typed, done, onEnd }
-// Morvane's entrance first (shared/villain-cut.js, the same film as the Short), then the last two story panels
-let villain = null;
-const villainAssets = loadVillainAssets("", innerHeight > innerWidth);
-async function playVillain(onEnd) {
+// The opening films (the same ones exported as Shorts): Morvane's entrance (shared/villain-cut.js), then the hero's
+// story (shared/hero-cut.js), which ends with him on the road to the castle... where the game begins
+let villain = null; // the film playing now (named for the first one; any film)
+const FILMS = {
+  villain: { make: createVillainCut, assets: loadVillainAssets("", innerHeight > innerWidth), audio: scheduleVillainAudio, len: VILLAIN_LEN },
+  hero: { make: createHeroCut, assets: loadHeroAssets("", innerHeight > innerWidth), audio: scheduleHeroAudio, len: HERO_LEN },
+};
+const playVillain = (onEnd) => playFilm("villain", () => playFilm("hero", onEnd));
+async function playFilm(name, onEnd) {
+  const F = FILMS[name], VILLAIN_LEN = F.len, scheduleVillainAudio = F.audio;
   const vertical = innerHeight > innerWidth, W = vertical ? 270 : 480, H = vertical ? 480 : 270;
-  const vc = createVillainCut(W, H, await villainAssets), cv = vc.canvas;
+  const vc = F.make(W, H, await F.assets), cv = vc.canvas;
   Object.assign(cv.style, { position: "fixed", inset: "0", margin: "auto", zIndex: 60, imageRendering: "pixelated", background: "#000" });
   const k = Math.max(1, Math.min(innerWidth / W, innerHeight / H)); cv.style.width = W * k + "px"; cv.style.height = H * k + "px";
   const back = Object.assign(document.createElement("div"), { style: "position:fixed;inset:0;background:#000;z-index:59" });
@@ -857,7 +864,7 @@ function handleKey(code) {
     return;
   }
   if (endT > 0) return;
-  if (mode === "title" && (!introSeen || code === "KeyI")) { introSeen = true; playVillain(() => { music("explore"); playIntro(() => handleKey("Enter"), SCENES.findIndex((sc) => sc.img === "wanderer") - 1); }); return; }
+  if (mode === "title" && (!introSeen || code === "KeyI")) { introSeen = true; playVillain(() => { try { localStorage.setItem("dc-intro", "1"); } catch {} music("explore"); handleKey("Enter"); }); return; }
   music("explore");
   if (mode === "won") descend();
   else if (mode === "dead") respawn(s);
