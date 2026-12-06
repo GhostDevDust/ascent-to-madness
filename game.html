@@ -502,7 +502,11 @@ function onEvents() {
       case "spot":
         if (e.kind === "hollow") hint("hollow", `A hollow drifts toward you. Strike it (Space) or hit it with a spell (${[0, 1, 2].map(slotLabel).join(" ")}).`, 3.5);
         if (e.kind === "skeleton") hint("skeleton", "A skeleton! When the green ring appears under it, step back.", 4);
+        if (e.kind === "slime") hint("slime", "A slime. Hit it hard enough and it splits in two.", 3.5);
         break;
+      case "spiderdrop": Wd.burst(e.x, e.y, 6, ["7", "8"], 2.6, 0.4, 0.04); hint("spider", "Something drops from the ceiling! Spiders crouch before they pounce: get out of the ring.", 4); break;
+      case "split": Wd.burst(e.x, e.y, 16, ["9", "a", "b"], 0.3, 1, 0.07); top.burst(e.x, e.y, 12, ["9", "a", "b"]); sfx("splat"); break;
+      case "bats": Wd.burst(e.x, e.y, 4, ["2", "3"], 3, 0.6, 0.04); break;
       case "woodloop": {
         // the lost wood moved you: move the camera with you, exactly, so nothing on screen jumps
         const c = Math.round(Math.cos(e.a)), sn = Math.round(Math.sin(e.a));

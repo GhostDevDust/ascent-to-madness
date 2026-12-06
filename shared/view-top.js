@@ -1,5 +1,6 @@
 // Top-down handheld view: a 160x144 screen, 16-pixel tiles, camera following the wizard, a status bar along the bottom.
 import { dragonBodyTop, dragonHeadTop, neckTop } from "./dragon-art.js";
+import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, cobweb, small } from "./creatures.js";
 import { surfaces } from "./game.js";
 const HP = 5; // pixels of lift per tile of height
 import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile, outdoorTile, graveTop, treeTop } from "./art.js";
@@ -64,6 +65,8 @@ export function createTopView(cv) {
       }
     }
     drawGrounds(s, bg);
+    // cobwebs in the corners of rooms
+    for (const wb of s.webs || []) { bg.save(); bg.globalAlpha = 0.55; bg.translate(wb.x * T + (wb.sx < 0 ? 0 : T), wb.y * T + (wb.sy < 0 ? 0 : T)); bg.scale(wb.sx < 0 ? 1 : -1, wb.sy < 0 ? 1 : -1); bg.drawImage(cobweb(), 0, 0, 10, 10); bg.restore(); }
     lastS = s; lastOpen = openCount(s);
   }
 
@@ -116,6 +119,11 @@ export function createTopView(cv) {
   }
   function kick(a) { shake = Math.max(shake, a); }
 
+  // a creature sprite, shrunk for this screen: centred on x, standing on y
+  function creature(cv, x, y, size, flip = false) {
+    const c = small(cv, size);
+    g.save(); g.translate(Math.round(x), Math.round(y - c.height)); if (flip) { g.scale(-1, 1); g.drawImage(c, -Math.round(c.width / 2), 0); } else g.drawImage(c, -Math.round(c.width / 2), 0); g.restore();
+  }
   function digits(n, x, y) { String(n).split("").forEach((d, i) => g.drawImage(sprite("d" + d), x + i * 4, y)); }
 
   function draw(s, dt, mapping = false) {
@@ -225,15 +233,26 @@ export function createTopView(cv) {
         if (e.type === "hollow") {
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           shadow(X, Y);
-          g.drawImage(sprite("hollow", Math.floor(e.t * 4), e.face < 0), X - 8, Y - 11 + Math.round(Math.sin(e.t * 3) * 1.5));
+          creature(hollowSprite(Math.floor(e.t * 5)), X, Y + 3 + Math.round(Math.sin(e.t * 3) * 1.5), 18, e.face < 0);
         } else if (e.type === "skeleton") {
-          if (e.state === "bones") { g.drawImage(sprite("bones"), X - 8, Y - 10); if (e.st < 1.5 && Math.floor(e.st * 8) % 2) px("9", X - 1, Y - 2, 2, 1); return; }
-          if (e.state === "rise" && Math.floor(e.st * 14) % 2) { g.drawImage(sprite("bones"), X - 8, Y - 10); return; }
+          if (e.state === "bones") { creature(skeletonSprite(0, "bones"), X, Y + 5, 18); if (e.st < 1.5 && Math.floor(e.st * 8) % 2) px("9", X - 1, Y - 2, 2, 1); return; }
+          if (e.state === "rise" && Math.floor(e.st * 14) % 2) { creature(skeletonSprite(0, "bones"), X, Y + 5, 18); return; }
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           shadow(X, Y);
           const atk = e.state === "wind" || e.state === "strike";
-          g.drawImage(sprite(atk ? "skeleton_atk" : "skeleton", Math.floor(e.t * 5), e.face < 0), X - 8, Y - 11);
+          creature(skeletonSprite(Math.floor(e.t * 6), atk ? "strike" : "walk"), X, Y + 5, 19, e.face < 0);
           if (e.state === "wind" && Math.floor(e.st * 16) % 2) px("9", X - 2, Y - 9, 4, 1);
+        } else if (e.type === "spider") {
+          if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
+          const floorY = Math.round(e.y * T - (e.floorH || 0) * HP);
+          if (e.state === "hang" || e.state === "drop") { g.fillStyle = "rgba(188,188,200,.6)"; g.fillRect(X, floorY - 40, 1, Math.max(0, Y - (floorY - 40) - 6)); } // its silk
+          shadow(X, floorY);
+          creature(spiderSprite(Math.floor(e.t * (e.state === "walk" ? 12 : 3)), e.state === "wind" ? "wind" : e.state === "leap" ? "leap" : "walk"), X, Y + 4, 17, e.face < 0);
+        } else if (e.type === "slime") {
+          if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
+          const k = e.state === "hop" ? e.hopK || 0 : 0, sq = e.state === "hop" ? Math.sin(k * Math.PI) * 0.9 : -0.5 + Math.sin(e.t * 5) * 0.25;
+          shadow(X, Y, e.small ? 6 : 10);
+          creature(slimeSprite(sq, !!e.small), X, Y + 5 - Math.round(Math.sin(k * Math.PI) * 5), e.small ? 10 : 16);
         } else if (e.type === "gargoyle") {
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           g.drawImage(sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0, e.face < 0), X - 8, Y - 12);
@@ -266,6 +285,9 @@ export function createTopView(cv) {
       g.drawImage(wizardFrame(p), X - 16, Y - 20 - lift);
     } });
     actors.sort((a, b) => a.y - b.y).forEach((a) => { a.draw(); a.after?.(); });
+
+    // bats fluttering through (sleeping ones are up out of sight)
+    for (const bt of s.bats || []) if (bt.state !== "roost") { const X = Math.round(bt.x * T), Y = Math.round(bt.y * T - bt.h * HP); g.fillStyle = "rgba(14,10,22,.35)"; g.fillRect(Math.round(bt.x * T) - 2, Math.round(bt.y * T) + 3, 4, 1); creature(batSprite(Math.floor(s.time * 14 + bt.x * 3)), X, Y, 10); }
 
     // fireballs and bones in flight
     for (const sh of s.shots) {

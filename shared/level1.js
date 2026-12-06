@@ -17,6 +17,7 @@
 // p  potion  u  urn      U  urn with a potion inside          X  stairs out
 // B  iron bars, raised while the pressure plate (o) is held down     e  scroll of Enchant (in a hidden passage)
 // g  gargoyle on a tall perch (only reachable by looking up in first person)
+// x  spider (hangs from the ceiling)   m  slime (splits in two)
 // v  scroll of Levitate   l  scroll of Lightning   q  potion floating over the slime (freeze it, or levitate)
 // The map: the lost wood (LW columns), the clearing in front of the castle (24 columns), the castle, more wood (RW).
 // OY rows of wood above and below everything: the wood surrounds the castle on every side, and the margin is wide
@@ -67,18 +68,18 @@ const CASTLE = [
   "######################################",
   "##################T###T######T####T###",
   "################l........###........##",
-  "################.........###.....X..##",
+  "################......x..###.....X..##",
   "###############T.bbb.bbb.SF#..rrr...##",
   "################....s....###..rrr...##",
-  "################.........###..rrr...##",
+  "################..x......###..rrr...##",
   "###T####T###T###.bbb.bbb.T#####.######",
   "##v...........##.......h.####T#D#T####",
   "##......h................##U........##",
   "##..|..~~~.|..#############...rrr...##",
   "#T.....~~~....#############.|.rrr.|.##",
   "##.....~q~...hT############...rWr...##",
-  "##..|..~~~.|..############T...rrr...T#",
-  "##............#############...rrr...##",
+  "##..|..~~~.|.m############T...rrr...T#",
+  "##.......m....#############...rrr...##",
   "##....h.......#############.|.rrr.|.##",
   "#####.######.#####T###T####...rrr...##",
   "#####.######.###u..BCB..U#T...rrr...T#",

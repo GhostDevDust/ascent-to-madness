@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
 import { buildOutdoors } from "./outdoors.js";
+import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite } from "./creatures.js";
 import { stoneWall, contactShadow } from "./stone.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
@@ -340,6 +341,23 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const bbs = new Map(); // thing -> billboard
   const bbFor = (thing, size, shadow) => { let b = bbs.get(thing); if (!b) { b = billboard(size, shadow); bbs.set(thing, b); } return b; };
 
+  // spider silk
+  const threadMat = new THREE.MeshBasicMaterial({ color: 0xbcbcc8, transparent: true, opacity: 0.55 });
+  const threads = new Map();
+  const threadFor = (e) => { let m = threads.get(e); if (!m) { m = new THREE.Mesh(new THREE.BoxGeometry(0.018, 1, 0.018), threadMat); scene.add(m); threads.set(e, m); } return m; };
+  // cobwebs strung across the upper corners of rooms (first person only, like the ceiling)
+  const webTex = (() => { const c = document.createElement("canvas"); c.width = 32; c.height = 16; const g = c.getContext("2d"); g.strokeStyle = "rgba(216,216,224,.8)";
+    for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI; g.beginPath(); g.moveTo(16, 0); g.lineTo(16 - Math.cos(a) * 18, Math.sin(a) * 18); g.stroke(); }
+    for (const r of [4, 8, 12]) { g.beginPath(); for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI, rr = r + Math.sin(i * 2.1) * 0.8; const x = 16 - Math.cos(a) * rr, y = Math.sin(a) * rr; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const webMat = new THREE.MeshBasicMaterial({ map: webTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.7 });
+  const webs = new THREE.Group(); scene.add(webs); webs.visible = false;
+  for (const wb of s.webs || []) {
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.55), webMat);
+    pl.position.set(wb.x + 0.5 + wb.sx * 0.3, wallH - 0.3, wb.y + 0.5 + wb.sy * 0.3);
+    pl.lookAt(wb.x + 0.5 - wb.sx, wallH - 0.3, wb.y + 0.5 - wb.sy); // face into the room
+    webs.add(pl);
+  }
   // danger rings on the floor while an enemy winds up a strike (radius = its reach)
   const ringGeo = new THREE.RingGeometry(0.92, 1, 48);
   const rings = new Map();
@@ -479,6 +497,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const L = (a, b) => a + (b - a) * f;
     lowWalls.set(f);
     ceiling.visible = f > 0.9;
+    webs.visible = f > 0.9;
     contact.visible = f > 0.9;
     motes.material.size = L(HD.mote, FP.mote);
   }
@@ -588,35 +607,51 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         if (ring.visible) { const k = Math.min(1, Math.max(0, 1 - e.st / 0.6)); ring.scale.setScalar(0.75 * (0.5 + 0.5 * k)); ring.position.set(e.aimX, 0.03, e.aimY); ring.material.opacity = 0.4 + 0.5 * k; }
         continue;
       }
-      const size = 1.25;
+      const size = { hollow: 1.45, skeleton: 1.5, spider: 1.3, slime: e.small ? 0.75 : 1.2 }[e.type] || 1.25;
       const b = bbFor(e, size);
-      if (!e.alive) { b.hide(true); if (rings.has(e)) rings.get(e).visible = false; continue; }
+      const thread = e.type === "spider" ? threadFor(e) : null;
+      if (!e.alive) { b.hide(true); if (rings.has(e)) rings.get(e).visible = false; if (thread) thread.visible = false; continue; }
       b.hide(false);
-      const flip = !fp && e.face < 0;
-      let name = e.type, frame = Math.floor(e.t * (e.type === "skeleton" ? 5 : 4)), lift = 0.1;
-      if (e.type === "hollow") lift = 0.13 + Math.sin(e.t * 3) * 0.08;
-      if (e.type === "skeleton") {
-        if (e.state === "bones" || (e.state === "rise" && Math.floor(e.st * 14) % 2)) { name = "bones"; frame = 0; lift = -0.1; }
-        else if (e.state === "wind" || e.state === "strike") name = "skeleton_atk";
-        lift = name === "bones" ? -0.1 : 0;
-      }
-      if (e.type === "gargoyle") { name = e.state === "wind" ? "gargoyle_atk" : "gargoyle"; frame = 0; lift = -0.05; }
+      const flip = !fp && e.face < 0, moving = e.state === "walk" || e.state === "leap";
+      let cv, lift = 0;
+      if (e.type === "hollow") { cv = hollowSprite(Math.floor(e.t * 5)); lift = 0.12 + Math.sin(e.t * 3) * 0.08; }
+      else if (e.type === "skeleton") {
+        const heap = e.state === "bones" || (e.state === "rise" && Math.floor(e.st * 14) % 2);
+        cv = heap ? skeletonSprite(0, "bones") : skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk");
+        lift = heap ? -0.12 : -0.04;
+      } else if (e.type === "spider") {
+        cv = spiderSprite(Math.floor(e.t * (moving ? 12 : 3)), e.state === "wind" ? "wind" : e.state === "leap" ? "leap" : "walk");
+        lift = -0.1;
+        // the silk it hangs by, up to the ceiling
+        thread.visible = e.state === "hang" || e.state === "drop";
+        if (thread.visible) { const top = wallH - 0.02, bot = (e.h || 0) + size * 0.62; thread.scale.y = Math.max(0.01, top - bot); thread.position.set(e.x, (top + bot) / 2, e.y); }
+      } else if (e.type === "slime") {
+        const k = e.state === "hop" ? e.hopK || 0 : 0, squash = e.state === "hop" ? Math.sin(k * Math.PI) * 0.9 : -0.5 + Math.sin(e.t * 5) * 0.25;
+        cv = slimeSprite(squash, !!e.small); lift = (e.state === "hop" ? Math.sin(k * Math.PI) * 0.4 : 0) - 0.06;
+      } else { cv = sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0); lift = -0.05; }
       const up = (e.liftH || 0) > 0 ? e.liftH + Math.sin(t * 3 + e.x) * 0.06 : 0;
-      b.set(sprite(name, frame, flip), e.x, e.y, lift + (e.h || 0) + up + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
-      b.sh.position.y = (e.h || 0) + (e.type === "gargoyle" ? perchSink() : 0) + 0.016;
+      b.set(flipCanvas(cv, flip), e.x, e.y, lift + (e.h || 0) + up + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
+      b.sh.position.y = (e.type === "spider" ? e.floorH ?? (e.h || 0) : (e.h || 0)) + (e.type === "gargoyle" ? perchSink() : 0) + 0.016;
       b.sh.scale.setScalar(size * 0.7 * (1 - Math.min(0.6, up * 0.5)));
       if (up > 0.05 && Math.random() < 0.3) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["4", "8"], (e.h || 0) + up, 0.2, 0.05);
       if (e.frozen > 0 && Math.random() < 0.08) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["8", "7"], (e.h || 0) + 0.3 + Math.random() * 0.8, 0.15, 0.045);
       const ring = ringFor(e);
       ring.visible = e.state === "wind";
       if (ring.visible) {
-        const reach = 1.3, k = Math.min(1, Math.max(0, 1 - e.st / 0.45));
+        const reach = e.type === "spider" ? 2.2 : 1.3, k = Math.min(1, Math.max(0, 1 - e.st / 0.45));
         ring.scale.setScalar(reach * (0.6 + 0.4 * k)); ring.position.set(e.x, 0.03, e.y);
         ring.material.opacity = 0.35 + 0.5 * k;
       }
       const windFlash = (e.state === "wind" || e.state === "volley") && Math.floor(t * 16) % 2;
       if (e.frozen > 0) b.flash(true, e.frozen < 0.8 && Math.floor(t * 10) % 2 ? 0x2a2a48 : 0x50508a);
       else b.flash((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || windFlash, windFlash ? 0x2a6a3a : 0x39ff6a);
+    }
+
+    // bats: asleep under the ceiling (seen in first person), or fluttering through the room
+    for (const bt of s.bats || []) {
+      const bb = bbFor(bt, 0.55, false), roost = bt.state === "roost";
+      bb.hide(roost && !fp);
+      bb.set(batSprite(Math.floor(t * 14 + bt.x * 3), roost), bt.x, bt.y, Math.min(bt.h, fp ? 9 : 2.6) - 0.28, faceCam(bt.x, bt.y));
     }
 
     // urns and chests

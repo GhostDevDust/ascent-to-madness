@@ -643,6 +643,8 @@ export function sfx(kind) {
       case "chest": tone("triangle", 330, 660, 0.25, 0.1); tone("triangle", 495, 990, 0.3, 0.08, 0.12); break;
       case "roar": tone("sawtooth", 160, 50, 0.9, 0.18); noise(0.9, 0.2, 500, 120, "lowpass"); break;
       case "empty": tone("square", 180, 160, 0.06, 0.05); break;
+      case "bat": for (let i = 0; i < 5; i++) tone("square", 2200 + Math.random() * 900, 1800, 0.035, 0.03, i * 0.05 + Math.random() * 0.02); noise(0.25, 0.08, 3000, 1500); break;
+      case "splat": noise(0.18, 0.2, 500, 150, "lowpass"); tone("sine", 180, 70, 0.15, 0.1); break;
       case "win": [0, 3, 7, 12, 15].forEach((n, i) => tone("triangle", 330 * 2 ** (n / 12), 330 * 2 ** (n / 12), 0.6, 0.1, i * 0.12)); break;
     }
   } catch {}

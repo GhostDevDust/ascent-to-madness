@@ -55,6 +55,8 @@ const ENEMY = {
   skeleton: { hp: 3, r: 0.3, speed: 1.75 },
   dragon: { hp: 44, r: 0.85, speed: 0.55 },
   gargoyle: { hp: 3, r: 0.32, speed: 0 },
+  spider: { hp: 2, r: 0.3, speed: 2.3 },   // hangs from the ceiling, drops when you come close, skitters and pounces
+  slime: { hp: 3, r: 0.34, speed: 2.0 },   // hops at you; splits into two little ones when it dies
 };
 
 const DIRV = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
@@ -87,10 +89,11 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
       let c = MAP[y][x];
       const at = { x: x + 0.5, y: y + 0.5 }, out = x < OX;
       if (c === "P") { s.p = carry ? arrive(carry.p, at.x, at.y) : newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; if (out) s.p.face = 0; c = out ? "," : "."; }
-      else if (c === "h" || c === "s" || c === "W" || c === "g") {
-        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle" }[c];
+      else if (c === "h" || c === "s" || c === "W" || c === "g" || c === "x" || c === "m") {
+        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle", x: "spider", m: "slime" }[c];
         const e = newEnemy(type, at.x, at.y, s.enemies.length, s.tier);
         e.h = e.hh = topAt(s, at.x, at.y);
+        if (type === "spider") { e.floorH = e.h; e.h = e.hh = e.h + 2.5; } // up on its thread
         s.enemies.push(e);
         c = out ? "," : MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : ".";
       }
@@ -127,6 +130,7 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
   // torches in the rooms that start lit
   for (const r of ROOMS) if (LIT_ROOMS.includes(r.name)) for (const t of s.m.torches) if (t.x >= r.x0 - 1 && t.x <= r.x1 + 1 && t.y >= r.y0 - 1 && t.y <= r.y1 + 1) s.lit.add(key(t.x, t.y));
   for (const it of level.ITEMS || []) s.items.push({ ...it });
+  addDetails(s);
   for (const it of s.items) it.h = topAt(s, it.x, it.y);
   buildWoods(s);
   return s;
@@ -244,6 +248,54 @@ function newPlayer(x, y) {
     spells: ["heal", "disenchant"], spell: "heal", elements: ["fire", "ice"], loadout: DEFAULT_LOADOUT.map((b) => ({ ...b })), lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
     walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
 }
+// ---------- small details: bats roosting under the ceiling, cobwebs in the corners ----------
+function addDetails(s) {
+  const { w, h, cells } = s.m, open = (x, y) => ".r".includes(cells[y]?.[x] ?? "#"), wall = (x, y) => "#T".includes(cells[y]?.[x] ?? "#");
+  s.bats = []; s.webs = [];
+  for (const r of s.rooms) {
+    if (r.outdoor) continue;
+    for (let n = Math.random() < 0.55 ? 1 + Math.floor(Math.random() * 3) : 0; n > 0; n--) {
+      const x = r.x0 + Math.random() * (r.x1 - r.x0 + 1), y = r.y0 + Math.random() * (r.y1 - r.y0 + 1);
+      if (open(Math.floor(x), Math.floor(y)) && !s.struct[`${Math.floor(x)},${Math.floor(y)}`]) s.bats.push({ x, y, h: WALL_H - 0.35, rx: x, ry: y, state: "roost", t: Math.random() * 10, vx: 0, vy: 0 });
+    }
+  }
+  // webs where two walls meet (a corner of a room), about one corner in three
+  let seed = w * 31 + h;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let y = 1; y < h - 1; y++) for (let x = s.m.ox; x < w - 1; x++) {
+    if (!open(x, y) || s.struct[`${x},${y}`]) continue;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (wall(x + sx, y) && wall(x, y + sy) && rnd() < 0.35) s.webs.push({ x, y, sx, sy });
+  }
+}
+function updateBats(s, dt) {
+  const p = s.p;
+  for (const b of s.bats) {
+    b.t += dt;
+    if (b.state === "roost") {
+      if (Math.hypot(b.x - p.x, b.y - p.y) < 3.2) { // startled: off they go, away from you
+        b.state = "fly"; b.flyT = 3.5 + Math.random() * 3;
+        const a = Math.atan2(b.y - p.y, b.x - p.x) + (Math.random() - 0.5) * 1.6;
+        b.vx = Math.cos(a) * 3.8; b.vy = Math.sin(a) * 3.8;
+        if (s.time > (s.batSfxT || 0)) { s.batSfxT = s.time + 1.5; ev(s, "bats", { x: b.x, y: b.y }); sfx("bat"); }
+      }
+      continue;
+    }
+    // fluttering: jinking left and right, bouncing off the walls, swooping low, then back up to hang somewhere new
+    const turn = (Math.random() - 0.5) * dt * 9, c = Math.cos(turn), sn = Math.sin(turn);
+    [b.vx, b.vy] = [b.vx * c - b.vy * sn, b.vx * sn + b.vy * c];
+    const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
+    if (solidAt(s, nx, b.y, true, 1.6)) b.vx = -b.vx; else b.x = nx;
+    if (solidAt(s, b.x, ny, true, 1.6)) b.vy = -b.vy; else b.y = ny;
+    if (b.state === "fly") {
+      b.h += ((1.9 + Math.sin(b.t * 2.7) * 0.5) - b.h) * Math.min(1, dt * 3);
+      if ((b.flyT -= dt) <= 0) b.state = "settle";
+    } else {
+      b.h += (WALL_H - 0.35 - b.h) * Math.min(1, dt * 2); b.vx *= Math.pow(0.3, dt); b.vy *= Math.pow(0.3, dt);
+      if (b.h > WALL_H - 0.45 && Math.hypot(b.x - p.x, b.y - p.y) > 3.5) { b.state = "roost"; b.vx = b.vy = 0; }
+    }
+  }
+}
+
 // down the stairs: same wizard, same gear, fresh on their feet in a new place
 function arrive(p, x, y) {
   return Object.assign(p, { x, y, h: 0, vh: 0, falling: false, safeX: x, safeY: y, safeH: 0, kx: 0, ky: 0, inv: 1.5, melee: 0, cast: 0, fireCd: 0, lev: 0, torch: false, charging: -1,
@@ -252,7 +304,7 @@ function arrive(p, x, y) {
 // tier: how much tougher the dead are on this floor (more health, a little faster, and from tier 3 they hit for two hearts)
 function newEnemy(type, x, y, i, tier = 0) {
   const hp = type === "dragon" ? ENEMY[type].hp : Math.round(ENEMY[type].hp * (1 + 0.4 * tier));
-  const e = { type, x, y, hx: x, hy: y, hp, maxHp: hp, spd: 1 + 0.07 * tier, dmg: tier >= 3 ? 2 : 1, tier, r: ENEMY[type].r, alive: true, state: type === "dragon" ? "idle" : "walk",
+  const e = { type, x, y, hx: x, hy: y, hp, maxHp: hp, spd: 1 + 0.07 * tier, dmg: tier >= 3 ? 2 : 1, tier, r: ENEMY[type].r, alive: true, state: type === "dragon" ? "idle" : type === "spider" ? "hang" : "walk",
     st: 0, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1, aggro: false, cd: 0, face: 1 };
   if (type === "dragon") resetDragon(e);
   return e;
@@ -446,6 +498,16 @@ function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
 }
 function kill(s, e, byFire) {
   e.alive = false; e.state = "dead"; s.stats.kills++;
+  if (e.type === "slime" && !e.small) { // it bursts into two little slimes
+    for (const sx of [-1, 1]) {
+      const kid = newEnemy("slime", e.x + sx * 0.3, e.y + sx * 0.15, s.enemies.length, e.tier || 0);
+      Object.assign(kid, { small: true, r: 0.2, hp: Math.max(1, Math.round(1 + 0.4 * (e.tier || 0))), h: e.h || 0, hh: e.h || 0, aggro: true, st: 0.25 + Math.random() * 0.3, spd: (e.spd || 1) * 1.3 });
+      kid.maxHp = kid.hp; kid.hx = kid.x; kid.hy = kid.y; kid.hit = s.p.meleeId; kid.hurt = 0.3; // not caught by the swing that made them
+      if (solidAt(s, kid.x, kid.y)) { kid.x = e.x; kid.y = e.y; }
+      s.enemies.push(kid);
+    }
+    ev(s, "split", { x: e.x, y: e.y });
+  }
   ev(s, "kill", { x: e.x, y: e.y, kind: e.type, fire: byFire }); sfx(e.type === "skeleton" ? "bones" : "kill");
   if (e.type === "dragon") {
     s.boss = "done";
@@ -627,6 +689,7 @@ export function update(s, dt, input) {
 
   updateConjured(s, wdt);
   updateIce(s, wdt);
+  updateBats(s, wdt);
   for (const st of s.bridgeList) if (st.raisedT > 0) {
     st.raisedT -= wdt;
     if (st.raisedT < 1.5 && !st.warned) { st.warned = true; ev(s, "raisewarn"); }
@@ -1017,6 +1080,42 @@ function updateEnemies(s, dt) {
         }
         if (e.hurt > 0) { vx = vy = 0; }
       }
+    } else if (e.type === "spider") {
+      e.st -= dt;
+      const sp = def.speed * (e.spd || 1);
+      if (e.state === "hang") { // dangling on its thread until you come close
+        e.kx = e.ky = 0;
+        if ((d < 3.6 && sees) || d < 3) { e.state = "drop"; e.aggro = true; ev(s, "spiderdrop", { x: e.x, y: e.y }); sfx("rise"); }
+      } else if (e.state === "drop") {
+        e.kx = e.ky = 0;
+        e.h = Math.max(e.floorH || 0, e.h - dt * 6);
+        if (e.h <= (e.floorH || 0) + 0.01) { e.state = "walk"; e.cd = 0.7; ev(s, "land", { fall: 0 }); }
+      } else if (e.state === "wind") { // crouches...
+        if (e.st <= 0) { e.state = "leap"; e.st = 0.3; const a = Math.atan2(e.ay - e.y, e.ax - e.x); e.lvx = Math.cos(a) * 7; e.lvy = Math.sin(a) * 7; }
+      } else if (e.state === "leap") { // ...and springs
+        vx = e.lvx; vy = e.lvy;
+        if (d < e.r + R + 0.1 && level) hurtPlayer(s, e.x, e.y, e.dmg);
+        if (e.st <= 0) { e.state = "walk"; e.cd = 1.1; }
+      } else {
+        if (e.aggro) { // skittering in zig-zags
+          const zig = Math.sin(e.t * 8) * 0.9, ux = dx / d - dy / d * zig, uy = dy / d + dx / d * zig, ul = Math.hypot(ux, uy);
+          if (d > 0.8) { vx = ux / ul * sp; vy = uy / ul * sp; }
+          if (d < 2.8 && e.cd <= 0 && sees && level) { e.state = "wind"; e.st = 0.4; e.ax = p.x; e.ay = p.y; sfx("hit"); }
+        }
+        if (d < e.r + R + 0.05 && level) hurtPlayer(s, e.x, e.y, e.dmg);
+        if (e.hurt > 0) vx = vy = 0;
+      }
+    } else if (e.type === "slime") {
+      e.st -= dt;
+      if (e.state === "hop") { // mid-hop: sliding through the air toward you
+        e.hopK = 1 - Math.max(0, e.st) / e.hopT; vx = e.lvx; vy = e.lvy;
+        if (e.st <= 0) { e.state = "walk"; e.hopK = 0; e.st = (e.small ? 0.3 : 0.55) + Math.random() * 0.4; }
+      } else if (e.st <= 0 && e.hurt <= 0) {
+        e.state = "hop"; e.hopT = e.st = e.small ? 0.32 : 0.5;
+        const a = e.aggro ? Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.5 : Math.random() * Math.PI * 2, sp = def.speed * (e.spd || 1) * (e.aggro ? 1 : 0.4);
+        e.lvx = Math.cos(a) * sp; e.lvy = Math.sin(a) * sp;
+      }
+      if (d < e.r + R + 0.05 && level) hurtPlayer(s, e.x, e.y, e.dmg);
     } else if (e.type === "dragon") {
       [vx, vy] = updateDragon(s, e, dt, d, dx, dy);
     } else if (e.type === "gargoyle") {
@@ -1034,7 +1133,7 @@ function updateEnemies(s, dt) {
     }
 
     move(s, e, vx * dt + e.kx * dt, vy * dt + e.ky * dt, e.r);
-    if (e.type !== "dragon" && e.type !== "gargoyle") e.h = groundAt(s, e.x, e.y, e.h || 0) ?? e.h;
+    if (e.type !== "dragon" && e.type !== "gargoyle" && !(e.type === "spider" && (e.state === "hang" || e.state === "drop"))) e.h = groundAt(s, e.x, e.y, e.h || 0) ?? e.h;
     e.kx *= Math.pow(0.0005, dt); e.ky *= Math.pow(0.0005, dt);
   }
   // keep enemies from stacking on each other
@@ -1129,7 +1228,7 @@ export function respawn(s) {
   for (const e of s.enemies) {
     if (!e.alive) continue;
     e.x = e.hx; e.y = e.hy; e.h = e.hh || 0; e.hp = e.maxHp; e.aggro = false; e.kx = e.ky = 0; e.frozen = e.lift = e.liftH = 0;
-    e.state = e.type === "dragon" ? "idle" : "walk";
+    e.state = e.type === "dragon" ? "idle" : e.type === "spider" ? "hang" : "walk";
     if (e.type === "dragon") resetDragon(e);
   }
   if (s.boss === "fight") { s.boss = "idle"; for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true; music("explore"); }

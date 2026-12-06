@@ -78,7 +78,14 @@ export function generateFloor(floor, player, seed = (Math.random() * 1e9) | 0) {
     // the dead: more of them, and tougher, the deeper you go
     if (i !== start) {
       const n = 1 + Math.floor(r() * (1.6 + tier * 0.35)) + (i === stairs ? 1 : 0);
-      for (let k = 0; k < n; k++) enemies.push({ rm, type: r() < 0.5 - Math.min(0.2, tier * 0.05) ? "h" : "s" });
+      for (let k = 0; k < n; k++) {
+        // hollows and skeletons everywhere; spiders lurk in libraries and crypts; slimes ooze out of the cisterns
+        const roll = r();
+        let type = roll < 0.3 ? "h" : roll < 0.58 ? "s" : roll < 0.8 ? "x" : "m";
+        if (kind === "pit" && r() < 0.5) type = "m";
+        if ((kind === "library" || kind === "crypt") && r() < 0.35) type = "x";
+        enemies.push({ rm, type });
+      }
     }
   });
 
