@@ -2,7 +2,8 @@
 import { dragonBodyTop, dragonHeadTop, neckTop } from "./dragon-art.js";
 import { surfaces } from "./game.js";
 const HP = 5; // pixels of lift per tile of height
-import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile } from "./art.js";
+import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile, outdoorTile, graveTop, treeTop } from "./art.js";
+const OUT_TILE = { ",": "grass", t: "grass", "+": "grass", f: "grass", L: "grass", "=": "path", "^": "forest", O: "forest", w: "forest", k: "forest" };
 
 export const W = 160, H = 144;
 const VIEW_H = 128, T = 16;
@@ -37,6 +38,7 @@ export function createTopView(cv) {
       else if (c === "|") tile = pillarTile(seed);
       else if (c === "b") tile = shelfTile(seed);
       else if (c === "r") tile = rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) });
+      else if (OUT_TILE[c]) tile = outdoorTile(OUT_TILE[c], "wk".includes(c) ? 5 : seed); // the lost wood is the same everywhere
       else tile = floorTile(seed);
       bg.drawImage(tile, x * T, y * T);
       if (c === "S" && s.secrets[`${x},${y}`].open) { bg.fillStyle = PAL["6"]; for (const [rx, ry] of [[3, 4], [9, 6], [5, 11], [12, 12], [7, 8]]) bg.fillRect(x * T + rx, y * T + ry, 2, 2); }
@@ -61,7 +63,49 @@ export function createTopView(cv) {
         }
       }
     }
+    drawGrounds(s, bg);
     lastS = s; lastOpen = openCount(s);
+  }
+
+  // outside the castle: graves, the iron fence, lamp posts, the gate towers and the dead wood, top to bottom so nearer things overlap
+  function drawGrounds(s, bg) {
+    const m = s.m, cell = (x, y) => m.cells[y]?.[x], P = (ch, x, y, w = 1, h = 1) => { bg.fillStyle = PAL[ch]; bg.fillRect(x, y, w, h); };
+    const open = (x, y) => x >= 0 && x < m.ox && cell(x, y) !== undefined && !"^O".includes(cell(x, y));
+    let r = 12345; const rnd = () => ((r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    const towers = new Set();
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.ox; x++) {
+      const c = cell(x, y), X = x * T, Y = y * T;
+      if (c === "+") bg.drawImage(graveTop(x * 7 + y * 13), X, Y);
+      else if (c === "f") {
+        const e = cell(x + 1, y) === "f", w = cell(x - 1, y) === "f", n = cell(x, y - 1) === "f", so = cell(x, y + 1) === "f";
+        if (e || w) { P("1", e ? X + 8 : X, Y + 9, e && w ? 16 : 8, 2); for (let i = 1; i < 16; i += 3) if ((e || i < 8) && (w || i > 8)) { P("5", X + i, Y + 5, 1, 5); P("7", X + i, Y + 4); } }
+        if (n || so) { P("1", X + 7, n ? Y : Y + 8, 2, n && so ? 16 : 8); for (let i = 1; i < 16; i += 3) if ((so || i < 8) && (n || i > 8)) { P("5", X + 6, Y + i, 4, 1); P("7", X + 6, Y + i); } }
+        P("1", X + 6, Y + 6, 4, 5); P("6", X + 7, Y + 3, 2, 7); P("8", X + 7, Y + 2, 2, 1);
+      } else if (c === "L") { P("1", X + 6, Y + 11, 5, 3); P("5", X + 7, Y + 2, 2, 11); P("6", X + 7, Y + 2, 1, 11); P("1", X + 5, Y + 1, 6, 1); }
+      else if (c === "O" && !towers.has(`${x},${y}`)) {
+        // flood the tower's cells, then draw a round crenellated top with a slate cone
+        const todo = [[x, y]], cells = []; towers.add(`${x},${y}`);
+        while (todo.length) { const [cx, cy] = todo.pop(); cells.push([cx, cy]); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = `${cx + dx},${cy + dy}`; if (cell(cx + dx, cy + dy) === "O" && !towers.has(k)) { towers.add(k); todo.push([cx + dx, cy + dy]); } } }
+        const x0 = Math.min(...cells.map((q) => q[0])), x1 = Math.max(...cells.map((q) => q[0])) + 1, y0 = Math.min(...cells.map((q) => q[1])), y1 = Math.max(...cells.map((q) => q[1])) + 1;
+        const rr = (y1 - y0) / 2 * T, cx = (x0 + (y1 - y0) / 2) * T, cy = (y0 + y1) / 2 * T;
+        P("5", cx, cy - rr * 0.8, (x1 * T) - cx, rr * 1.6); // the masonry joining it to the wall
+        bg.fillStyle = PAL["1"]; bg.beginPath(); bg.arc(cx, cy + 3, rr + 1, 0, 6.3); bg.fill();
+        bg.fillStyle = PAL["6"]; bg.beginPath(); bg.arc(cx, cy, rr, 0, 6.3); bg.fill();
+        for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28; P(i % 2 ? "7" : "5", cx + Math.cos(a) * (rr - 2) - 1, cy + Math.sin(a) * (rr - 2) - 1, 3, 3); }
+        bg.fillStyle = PAL["2"]; bg.beginPath(); bg.arc(cx, cy, rr - 4, 0, 6.3); bg.fill();
+        for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; bg.strokeStyle = PAL["3"]; bg.beginPath(); bg.moveTo(cx, cy); bg.lineTo(cx + Math.cos(a) * (rr - 4), cy + Math.sin(a) * (rr - 4)); bg.stroke(); }
+        P("8", cx - 1, cy - 1, 2, 2);
+      }
+    }
+    // the dead wood: trees thick along its edge, thinning into the dark; the lost wood's trees are all the same tree
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      const c = cell(x, y);
+      if (c === "k") { bg.drawImage(treeTop(3), x * T - 8, y * T - 14); continue; }
+      if (x >= m.ox) continue;
+      let tree = c === "t";
+      if (c === "^" && x < m.ox - 2) { let near = 9; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (open(x + dx, y + dy)) near = Math.min(near, Math.hypot(dx, dy)); tree = rnd() < (near <= 1.5 ? 0.75 : near <= 3 ? 0.4 : 0.15); }
+      if (tree) bg.drawImage(treeTop(x * 31 + y * 7), x * T - 8, y * T - 14);
+    }
   }
 
   const px = (ch, x, y, w = 1, h = 1) => { g.fillStyle = PAL[ch]; g.fillRect(Math.round(x), Math.round(y), w, h); };
@@ -95,7 +139,12 @@ export function createTopView(cv) {
 
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const c = m.cells[y][x];
-      if (c === "~") g.drawImage(slimeTile(s.time, x * 7 + y * 13), x * T, y * T);
+      if (c === "~") {
+        g.drawImage(slimeTile(s.time, x * 7 + y * 13), x * T, y * T);
+        const ice = s.ice[`${x},${y}`] || 0;
+        if (ice > 0 && (ice > 2 || Math.floor(s.time * 8) % 2)) { px("7", x * T, y * T, T, T); px("8", x * T + 2, y * T + 3, 6, 1); px("8", x * T + 9, y * T + 10, 5, 1); px("4", x * T + 7, y * T, 1, 6); px("4", x * T + 7, y * T + 6, 5, 1); }
+      }
+      else if (c === "L") { const f = Math.floor(s.time * 8 + x * 3) % 3; px("a", x * T + 6, y * T - 3 - (f === 1 ? 1 : 0), 4, 4); px("9", x * T + 7, y * T - 4 - f % 2, 2, 4); px("8", x * T + 7, y * T - 1, 2, 1); }
       else if (c === "X") g.drawImage(exitTile(s.time), x * T, y * T);
       else if (c === "D") g.drawImage(doorTile(s.doors[`${x},${y}`].open), x * T, y * T);
       else if (c === "G" || c === "B") g.drawImage(gateTile(s.doors[`${x},${y}`].t > 0.5), x * T, y * T);
@@ -140,6 +189,8 @@ export function createTopView(cv) {
     const bob = Math.round(Math.sin(s.time * 3) * 1.5);
     for (const it of s.items) {
       if (it.taken) continue;
+      const hk = s.hidden[`${Math.floor(it.x)},${Math.floor(it.y)}`];
+      if (hk && !s.secrets[hk].open) continue; // still behind its cracked wall
       const pop = it.pop ?? 1, lift = Math.round(Math.sin(pop * Math.PI) * 10);
       const hl = Math.round((it.h || 0) * HP);
       const X = Math.round(it.x * T) - 8, Y = Math.round(it.y * T) - 10 + bob - lift - hl;
@@ -168,7 +219,9 @@ export function createTopView(cv) {
     for (const e of s.enemies) {
       if (!e.alive) continue;
       actors.push({ y: e.y, draw() {
-        const X = Math.round(e.x * T), Y = Math.round(e.y * T - (e.h || 0) * HP);
+        const X = Math.round(e.x * T), Y = Math.round(e.y * T - (e.h || 0) * HP - (e.liftH || 0) * 9);
+        if (e.liftH > 0.05) { g.fillStyle = "rgba(14,10,22,.4)"; g.fillRect(X - 4, Math.round(e.y * T - (e.h || 0) * HP) + 5, 8, 2); }
+        g.save(); if (e.frozen > 0) g.filter = "saturate(0) brightness(1.7)";
         if (e.type === "hollow") {
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           shadow(X, Y);
@@ -200,18 +253,19 @@ export function createTopView(cv) {
           rot(dragonHeadTop(open), e.head.x * T, e.head.y * T - (e.headH - 1) * 4, e.headAng, 26, 26);
           g.restore();
         }
-      } });
+      }, after() { g.restore(); } });
     }
     actors.push({ y: p.y, draw() {
       if (p.inv > 0 && Math.floor(p.inv * 20) % 2) return;
       const X = Math.round(p.x * T), Y = Math.round(p.y * T - p.h * HP);
       shadow(X, Math.round(p.y * T - (p.falling ? 0 : p.h) * HP));
       if (p.torch) { const f = Math.floor(s.time * 12) % 3; px("a", X + 5, Y - 21 - (f === 1 ? 1 : 0), 3, 3); px("9", X + 6, Y - 22 - f % 2, 2, 3); px("8", X + 6, Y - 19, 1, 1); }
+      if (p.cloakT > 0) for (let i = 0; i < 4; i++) { const a = s.time * 4 + i * Math.PI / 2, fx = X + Math.cos(a) * 9, fy = Y - 6 + Math.sin(a) * 5, f = Math.floor(s.time * 12 + i) % 2; px("a", fx - 1, fy - 1 - f, 3, 3); px("9", fx, fy - 2 - f, 1, 3); }
       const lift = p.lev > 0 ? Math.round(5 + Math.sin(s.time * 3)) : 0;
       if (lift && Math.random() < 0.5) parts.push({ x: X + (Math.random() - 0.5) * 8, y: Y + 4, vx: 0, vy: 10, life: 0.3, c: Math.random() < 0.5 ? "9" : "4" });
       g.drawImage(wizardFrame(p), X - 16, Y - 20 - lift);
     } });
-    actors.sort((a, b) => a.y - b.y).forEach((a) => a.draw());
+    actors.sort((a, b) => a.y - b.y).forEach((a) => { a.draw(); a.after?.(); });
 
     // fireballs and bones in flight
     for (const sh of s.shots) {
@@ -224,6 +278,10 @@ export function createTopView(cv) {
         g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
         if (Math.random() < 0.6) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 20, vy: -sh.vy * 2 + (Math.random() - 0.5) * 20, life: 0.25, c: Math.random() < 0.5 ? "a" : "9" });
       } else if (sh.kind === "spit") g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - 3, Y - 3, 6, 6);
+      else if (sh.kind === "ice" || sh.kind === "lift") {
+        g.drawImage(sprite(sh.kind === "ice" ? "ice" : "liftorb", Math.floor(sh.t * 14)), X - 4, Y - 4);
+        if (Math.random() < 0.5) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 16, vy: -sh.vy * 2 + (Math.random() - 0.5) * 16, life: 0.25, c: sh.kind === "ice" ? "8" : "4" });
+      }
       else g.drawImage(sprite("bone", Math.floor(sh.t * 10)), X - 4, Y - 4);
     }
 
@@ -268,7 +326,12 @@ export function createTopView(cv) {
       dg.fillStyle = gr; dg.fillRect(sx - rr, sy - rr, rr * 2, rr * 2);
     };
     for (const t of m.torches) if (s.lit.has(`${t.x},${t.y}`)) light(t.x + 0.5, t.y + 1, 4.2);
-    light(p.x, p.y - p.h * HP / T, p.torch ? 5 : 1.9);
+    // moonlight washes the grounds outside the castle
+    // (it fades as the lost wood closes in overhead)
+    const lost = Math.max(0, Math.min(1, ((s.depthHere || 0) - 3) / 7));
+    if (!mapping && lost < 1) { dg.fillStyle = `rgba(0,0,0,${0.5 * (1 - lost)})`; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (x < m.ox || "wk".includes(m.cells[y][x])) dg.fillRect((x * T - camX) / 2, (y * T - camY) / 2, T / 2, T / 2); }
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= Math.min(x1, m.ox - 1); x++) if (m.cells[y][x] === "L") light(x + 0.5, y + 0.3, 4);
+    light(p.x, p.y - p.h * HP / T, p.torch || p.cloakT > 0 ? 5 : 1.9);
     for (const w of s.wisps) light(w.x, w.y - w.h * HP / T, 4.5 * Math.min(1, w.life / 2));
     for (const cj of s.conjured) if (cj.kind === "fire") light(cj.x + 0.5, cj.y + 0.5, 2.6);
     for (const sh of s.shots) if (sh.kind !== "bone") light(sh.x, sh.y - (sh.h ?? 0.6) * HP / T, sh.kind === "fire" ? 2.2 : 1.2, 0.8);

@@ -2,7 +2,8 @@
 // Pixel-art sprites stand in the world as lit billboards; a small post pipeline adds tilt-shift, bloom and a vignette.
 import * as THREE from "three";
 import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
-import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile } from "./art.js";
+import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
+import { buildOutdoors } from "./outdoors.js";
 import { stoneWall, contactShadow } from "./stone.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
@@ -15,6 +16,11 @@ export function spriteTex(canvas) {
 
 // view blend: 0 = HD-2D (low near walls, bright, light fog), 1 = first person (full walls, darker, thick fog)
 const HD = { ambient: 1.0, fog: 0.022, mote: 0.05 }, FP = { ambient: 0.32, fog: 0.085, mote: 0.012 };
+// outdoors: moonlit, a thinner violet mist so the castle looms out of it
+const OUT_HD = { ambient: 0.9, fog: 0.014 }, OUT_FP = { ambient: 0.6, fog: 0.027 };
+// deep in the lost wood: fog so thick that every spot looks like every other (that's how the loop hides its seams)
+const LOST_FP_FOG = 0.15, LOST_HD_FOG = 0.02, FOG_LOST = new (THREE.Color)(0x3b3156); // a pale violet haze: trunks loom out of it dark
+const FOG_IN = new (THREE.Color)(0x0e0a16), FOG_OUT = new (THREE.Color)(0x181330), SKY_IN = new (THREE.Color)(0x9a84c8), SKY_OUT = new (THREE.Color)(0x8a86c8);
 const TORCH_LIGHTS = 10, SHOT_LIGHTS = 4, ITEM_LIGHTS = 3;
 
 export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } = {}) {
@@ -28,15 +34,18 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   scene.add(hemi);
   const cell = (x, y) => m.cells[y]?.[x];
   const isWall = (x, y) => "#TS".includes(cell(x, y) ?? "#");
-  const open = (x, y) => { const c = cell(x, y); return c !== undefined && !"#TSb".includes(c); };
+  const open = (x, y) => { const c = cell(x, y); return c !== undefined && !"#TSb^O".includes(c); };
+  const ext = (x, y) => x === m.ox && isWall(x, y); // the castle's outer west wall: always full height
 
   // ---- floor: one plane with the whole map's flagstones and carpets baked in
   const fc = document.createElement("canvas"); fc.width = m.w * 16; fc.height = m.h * 16;
   const fg = fc.getContext("2d");
   const rug = (x, y) => cell(x, y) === "r";
+  const OUT_TILE = { ",": "grass", t: "grass", "+": "grass", f: "grass", L: "grass", "=": "path", "^": "forest", O: "tower", w: "forest", k: "forest" };
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const seed = x * 31 + y * 17;
-    fg.drawImage(rug(x, y) ? rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) }) : floorTile(seed), x * 16, y * 16);
+    const out = OUT_TILE[cell(x, y)];
+    fg.drawImage(out ? outdoorTile(out, "wk".includes(cell(x, y)) ? 5 : seed) : rug(x, y) ? rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) }) : floorTile(seed), x * 16, y * 16);
   }
   const floorTex = nearest(new THREE.CanvasTexture(fc)); floorTex.anisotropy = 8;
   const floorBump = new THREE.CanvasTexture(fc); floorBump.colorSpace = THREE.NoColorSpace;
@@ -67,11 +76,11 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const c = cell(x, y);
     if (c === "b") { shelfSlots[(x + y) % 3].push({ x, y }); continue; }
     if (!isWall(x, y)) continue;
-    if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => open(x + dx, y + dy) || cell(x + dx, y + dy) === "b")) continue;
+    if (!ext(x, y) && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => open(x + dx, y + dy) || cell(x + dx, y + dy) === "b")) continue;
     if (c === "S") { const w = new THREE.Mesh(wallGeo, wallMats[(x * 7 + y * 3) % 4]); w.position.set(x + 0.5, wallH / 2, y + 0.5); scene.add(w); secretWalls.push({ w, sec: s.secrets[`${x},${y}`], low: open(x, y - 1) }); continue; }
     // cutaway: in HD-2D, walls with an open cell to the north sink into the floor so the camera can see into the room
     const behind = Math.max(0, ...[[0, 1], [1, 0], [-1, 0]].map(([dx, dy]) => { const st = structAt(s, x + dx + 0.5, y + dy + 0.5); return st ? st.h || st.to || 0 : 0; }));
-    wallSlots[(x * 7 + y * 3) % 4].push({ x, y, low: c !== "T" && open(x, y - 1) && !behind, minTop: behind ? behind + 0.8 : 0 });
+    wallSlots[(x * 7 + y * 3) % 4].push({ x, y, ext: ext(x, y), low: c !== "T" && open(x, y - 1) && !behind, minTop: behind ? behind + 0.8 : 0 });
   }
   const M4 = new THREE.Matrix4();
   const batch = (geo, mat, slots, yOf) => {
@@ -88,7 +97,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const lowWalls = { set(f) {
     for (const { slots, im } of wallBatches) {
       if (!im) continue;
-      slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(Math.max(sl.low ? cutLow : HD_WALL, sl.minTop), f), sl.y + 0.5)));
+      slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(sl.ext && extFull ? wallH : Math.max(sl.low ? cutLow : HD_WALL, sl.minTop), f), sl.y + 0.5)));
       im.instanceMatrix.needsUpdate = true;
     }
     if (pillarIm) { pillarSpots.forEach((sl, i) => pillarIm.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(HD_WALL, f), sl.y + 0.5))); pillarIm.instanceMatrix.needsUpdate = true; }
@@ -96,6 +105,8 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     doorSink = sinkFor(HD_WALL, f);
   } };
   let pillarIm = null, capIm = null, doorSink = 0;
+  // the castle's outer wall stands full height while you're outside (it's the castle front), and cuts away like the rest once you're in
+  let extFull = s.p.x < m.ox;
 
   // ---- contact shadows: a soft dark band where each wall meets the floor and the ceiling (first person only)
   const shadowFaces = [];
@@ -112,7 +123,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       q.setFromAxisAngle(up, Math.atan2(dx, dy));
       pos.set(x + 0.5 + dx * 0.502, 0.45, y + 0.5 + dy * 0.502); sc.set(1, 1, 1);
       contact.setMatrixAt(i * 2, M4.compose(pos, q, sc));
-      pos.y = wallH - 0.45; sc.set(1, -1, 1); // the same band, upside down, under the ceiling
+      pos.y = wallH - 0.45; sc.set(1, x + dx < m.ox || "wk".includes(cell(x + dx, y + dy)) ? 0 : -1, 1); // the same band, upside down, under the ceiling (none outdoors)
       contact.setMatrixAt(i * 2 + 1, M4.compose(pos, q, sc));
     }); }
   contact.visible = false; scene.add(contact);
@@ -124,7 +135,12 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     g.fillStyle = PAL["1"]; g.fillRect(0, 0, 32, 3); g.fillRect(0, 0, 3, 32); // beams
     g.fillStyle = PAL["5"]; g.fillRect(0, 3, 32, 1); g.fillRect(3, 0, 1, 32); }
   const ceilTex = nearest(new THREE.CanvasTexture(ceilC)); ceilTex.wrapS = ceilTex.wrapT = THREE.RepeatWrapping; ceilTex.repeat.set(m.w / 2, m.h / 2);
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: ceilTex }));
+  // outdoors there's sky instead: an alpha map cuts the ceiling away west of the castle wall
+  const ceilAlpha = document.createElement("canvas"); ceilAlpha.width = m.w; ceilAlpha.height = m.h;
+  { const g = ceilAlpha.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, m.w, m.h); g.fillStyle = "#fff";
+    for (let y = 0; y < m.h; y++) for (let x = m.ox; x < m.w; x++) if (!"wk".includes(cell(x, y))) g.fillRect(x, y, 1, 1); } // only over the castle
+  const ceilAlphaTex = new THREE.CanvasTexture(ceilAlpha); ceilAlphaTex.magFilter = ceilAlphaTex.minFilter = THREE.NearestFilter; ceilAlphaTex.flipY = false;
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: ceilTex, alphaMap: ceilAlphaTex, alphaTest: 0.5 }));
   ceiling.rotation.x = Math.PI / 2; ceiling.position.set(m.w / 2, wallH, m.h / 2); ceiling.visible = false;
   scene.add(ceiling);
 
@@ -135,12 +151,19 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const capGeo = new THREE.BoxGeometry(0.8, 0.18, 0.8);
   const capMat = new THREE.MeshLambertMaterial({ color: 0x5e5e6e });
   const slimes = [];
+  // frozen slime: pale cracked ice laid over the pit
+  const iceTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 16; const g = c.getContext("2d");
+    g.fillStyle = PAL["7"]; g.fillRect(0, 0, 16, 16); g.fillStyle = PAL["8"]; for (const [x, y, w, h] of [[1, 1, 6, 1], [9, 3, 5, 1], [2, 9, 4, 1], [10, 12, 4, 1], [6, 6, 1, 1], [13, 7, 1, 1]]) g.fillRect(x, y, w, h);
+    g.fillStyle = PAL["4"]; for (const [x, y, w, h] of [[7, 0, 1, 5], [7, 5, 4, 1], [11, 5, 1, 5], [3, 11, 4, 1], [3, 11, 1, 5], [0, 7, 5, 1]]) g.fillRect(x, y, w, h);
+    return nearest(new THREE.CanvasTexture(c)); })();
+  const iceMat = new THREE.MeshLambertMaterial({ map: iceTex, transparent: true, opacity: 0.9, emissive: 0x1a1830 });
   const flameMats = [0, 1, 2].map((f) => {
     const c = document.createElement("canvas"); c.width = c.height = 8; const g = c.getContext("2d");
     const P = (ch, x, y, w = 1, h = 1) => { g.fillStyle = PAL[ch]; g.fillRect(x, y, w, h); };
     P("a", 2, 3 - (f === 1), 4, 5); P("9", 3, 2 - f % 2, 2, 5); P("8", 3, 5, 2, 2); P("a", 1 + f, 1, 1, 1);
     return new THREE.SpriteMaterial({ map: spriteTex(c), fog: false });
   });
+  const lampMats = flameMats.map((mt) => { const c = mt.clone(); c.fog = true; return c; });
   const flames = [], torchSpots = [], pillarSpots = [], capSpots = [], sconceSpots = [];
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const c = cell(x, y);
@@ -151,7 +174,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       const tex = nearest(new THREE.CanvasTexture(slimeTile(0, x * 7 + y * 13)));
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex }));
       pl.rotation.x = -Math.PI / 2; pl.position.set(x + 0.5, 0.012, y + 0.5);
-      scene.add(pl); slimes.push({ tex, x, y });
+      const ice = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 1.02), iceMat.clone()); ice.rotation.x = -Math.PI / 2; ice.rotation.z = ((x * 3 + y) % 4) * Math.PI / 2;
+      ice.position.set(x + 0.5, 0.022, y + 0.5); ice.visible = false; scene.add(ice);
+      scene.add(pl); slimes.push({ tex, x, y, ice, key: `${x},${y}` });
     } else if (c === "T") {
       const faces = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => open(x + dx, y + dy));
       for (const [dx, dy] of faces) {
@@ -161,6 +186,10 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}` });
       }
       if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10, key: `${x},${y}` }); }
+    } else if (c === "L") { // a lamp post on the road: a green flame in an iron cage
+      const fl = new THREE.Sprite(lampMats[0]); fl.scale.set(0.42, 0.42, 1); fl.position.set(x + 0.5, 2.48, y + 0.5); scene.add(fl);
+      flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}`, mats: lampMats });
+      torchSpots.push({ x: x + 0.5, y: 2.5, z: y + 0.5, ph: Math.random() * 10, key: `${x},${y}` });
     }
   }
   pillarIm = batch(pillarGeo, pillarMat, pillarSpots, () => wallH / 2);
@@ -222,7 +251,11 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     }
   }
 
+  const outdoors = m.ox > 0 ? buildOutdoors(scene, s, { wallH, stoneMat, boxGeo }) : null; // the deeper floors have no outdoors
+  let outK = m.ox > 0 ? 1 : 0, lostK = 0; // how far outside you are (0 indoors, 1 out under the sky); how deep in the lost wood (smoothed)
   const selfLight = new THREE.PointLight(0xc8ffd8, 1, 3.2, 1.3); scene.add(selfLight);
+  // Ember Cloak: flames circling you
+  const cloakFlames = [0, 1, 2, 3].map(() => { const f = new THREE.Sprite(flameMats[0]); f.scale.set(0.34, 0.34, 1); f.visible = false; scene.add(f); return f; });
   // wisps (floating flames from the Fire + Levitate weave) and the ward bubble
   const wispLights = [0, 1].map(() => { const L = new THREE.PointLight(0x39ff6a, 0, 6, 1.3); scene.add(L); return L; });
   const wispSprites = [];
@@ -395,6 +428,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   // glowing fireball sprites
   const fireSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("fire", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
   const fireSprites = new Map();
+  const iceSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("ice", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const liftSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("liftorb", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const SHOT_COLOR = { ice: 0xc8c0ff, lift: 0x9a86c4 };
 
   // ---- particles: little squares that fly and fall
   const puffGeo = new THREE.PlaneGeometry(1, 1);
@@ -444,8 +480,6 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     lowWalls.set(f);
     ceiling.visible = f > 0.9;
     contact.visible = f > 0.9;
-    hemi.intensity = L(HD.ambient, FP.ambient);
-    scene.fog.density = L(HD.fog, FP.fog);
     motes.material.size = L(HD.mote, FP.mote);
   }
 
@@ -457,7 +491,20 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const cx = camera.position.x, cz = camera.position.z;
     const faceCam = (x, z) => (view > 0.5 ? Math.atan2(cx - x, cz - z) : camYaw);
     const fp = view > 0.5;
-    for (const f of flames) { f.fl.visible = s.lit.has(f.key); f.fl.material = flameMats[Math.floor(t * 9 + f.ph) % 3]; }
+    // outdoors or in: moonlight, violet mist and open sky, or torchlit stone and thick dark
+    const outside = s.outdoors ?? m.ox > 0;
+    outK += ((outside ? 1 : 0) - outK) * Math.min(1, dt * 3);
+    const lostT = Math.max(0, Math.min(1, ((s.depthHere || 0) - 3) / 7));
+    lostK += (lostT * lostT * (3 - 2 * lostT) - lostK) * Math.min(1, dt * 2.5);
+    const { flash } = outdoors ? outdoors.tick(t, dt, camera, fp, outK, s.p, camYaw, lostK) : { flash: 0 };
+    const wantFull = s.p.x < m.ox - 0.2;
+    if (wantFull !== extFull) { extFull = wantFull; lowWalls.set(view); }
+    const mix = (a, b, k) => a + (b - a) * k;
+    scene.fog.density = mix(mix(HD.fog, FP.fog, view), mix(mix(OUT_HD.fog, OUT_FP.fog, view), mix(LOST_HD_FOG, LOST_FP_FOG, view), lostK), outK);
+    hemi.intensity = mix(mix(HD.ambient, FP.ambient, view), mix(OUT_HD.ambient, OUT_FP.ambient, view), outK) + flash * 1.4;
+    scene.fog.color.copy(FOG_IN).lerp(FOG_OUT, outK).lerp(FOG_LOST, outK * lostK * view); scene.background.copy(scene.fog.color);
+    hemi.color.copy(SKY_IN).lerp(SKY_OUT, outK);
+    for (const f of flames) { f.fl.visible = s.lit.has(f.key); f.fl.material = (f.mats || flameMats)[Math.floor(t * 9 + f.ph) % 3]; }
     // the lit torches nearest the point the camera is looking at get the real lights (unlit ones stay dark)
     const fx = fp ? cx : s.p.x, fz = fp ? cz : s.p.y;
     const litSpots = torchSpots.filter((ts) => s.lit.has(ts.key));
@@ -471,6 +518,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     if ((slimeT += dt) > 0.12) {
       slimeT = 0;
       for (const sl of slimes) { sl.tex.image = slimeTile(t, sl.x * 7 + sl.y * 13); sl.tex.needsUpdate = true; }
+      for (const sl of slimes) { const left = s.ice[sl.key] || 0; sl.ice.visible = left > 0; if (left > 0) sl.ice.material.opacity = left < 2 ? 0.45 + 0.4 * (Math.floor(t * 8) % 2) : 0.9; }
       exTex.image = exitTile(t); exTex.needsUpdate = true;
     }
     exitLight.intensity = 2.6 + Math.sin(t * 3) * 0.6;
@@ -507,8 +555,16 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     // your own light: a faint glow around you, and a bright flame when you hold one up on the staff
     const p = s.p;
     selfLight.position.set(p.x, p.h + 1.2, p.y);
-    selfLight.intensity = (p.torch ? 9.5 + Math.sin(t * 17) * 1.0 : 1.3) * (fp && !p.torch ? 0.6 : 1);
-    selfLight.distance = p.torch ? 9 : 3.4;
+    const blaze = p.torch || p.cloakT > 0;
+    selfLight.intensity = (blaze ? 9.5 + Math.sin(t * 17) * 1.0 : 1.3) * (fp && !blaze ? 0.6 : 1);
+    selfLight.distance = blaze ? 9 : 3.4;
+    cloakFlames.forEach((f, i) => {
+      f.visible = p.cloakT > 0 && !fp;
+      if (!f.visible) return;
+      const a = t * 4 + i * Math.PI / 2; f.material = flameMats[Math.floor(t * 12 + i) % 3];
+      f.position.set(p.x + Math.cos(a) * 0.45, p.h + 0.5 + Math.sin(t * 6 + i) * 0.15, p.y + Math.sin(a) * 0.45);
+    });
+    if (p.cloakT > 0 && Math.random() < (fp ? 0.15 : 0.5)) burst(p.x + (Math.random() - 0.5) * 0.6, p.y + (Math.random() - 0.5) * 0.6, 1, ["9", "a"], p.h + 0.3, 0.4, 0.05);
     staffFlame.visible = p.torch && !fp;
     if (staffFlame.visible) { staffFlame.material = flameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(p.x + Math.cos(camYaw) * 0.45, p.h + 1.55, p.y - Math.sin(camYaw) * 0.45); }
 
@@ -545,8 +601,12 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         lift = name === "bones" ? -0.1 : 0;
       }
       if (e.type === "gargoyle") { name = e.state === "wind" ? "gargoyle_atk" : "gargoyle"; frame = 0; lift = -0.05; }
-      b.set(sprite(name, frame, flip), e.x, e.y, lift + (e.h || 0) + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
+      const up = (e.liftH || 0) > 0 ? e.liftH + Math.sin(t * 3 + e.x) * 0.06 : 0;
+      b.set(sprite(name, frame, flip), e.x, e.y, lift + (e.h || 0) + up + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
       b.sh.position.y = (e.h || 0) + (e.type === "gargoyle" ? perchSink() : 0) + 0.016;
+      b.sh.scale.setScalar(size * 0.7 * (1 - Math.min(0.6, up * 0.5)));
+      if (up > 0.05 && Math.random() < 0.3) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["4", "8"], (e.h || 0) + up, 0.2, 0.05);
+      if (e.frozen > 0 && Math.random() < 0.08) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["8", "7"], (e.h || 0) + 0.3 + Math.random() * 0.8, 0.15, 0.045);
       const ring = ringFor(e);
       ring.visible = e.state === "wind";
       if (ring.visible) {
@@ -555,7 +615,8 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         ring.material.opacity = 0.35 + 0.5 * k;
       }
       const windFlash = (e.state === "wind" || e.state === "volley") && Math.floor(t * 16) % 2;
-      b.flash((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || windFlash, windFlash ? 0x2a6a3a : 0x39ff6a);
+      if (e.frozen > 0) b.flash(true, e.frozen < 0.8 && Math.floor(t * 10) % 2 ? 0x2a2a48 : 0x50508a);
+      else b.flash((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || windFlash, windFlash ? 0x2a6a3a : 0x39ff6a);
     }
 
     // urns and chests
@@ -585,17 +646,19 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     let sl = 0;
     for (const sh of s.shots) {
       live.add(sh);
-      if (sh.kind === "fire" || sh.kind === "flame" || sh.kind === "spit") {
+      if (sh.kind === "fire" || sh.kind === "flame" || sh.kind === "spit" || sh.kind === "ice" || sh.kind === "lift") {
         let spr = fireSprites.get(sh);
         if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
-        spr.material = fireSpriteMats[Math.floor(sh.t * 14) % 2];
-        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
+        const mats = sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : fireSpriteMats;
+        spr.material = mats[Math.floor(sh.t * 14) % 2];
+        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.kind === "ice" ? 0.34 : sh.kind === "lift" ? 0.44 + Math.sin(sh.t * 12) * 0.04 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
         const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : sh.h;
         spr.position.set(sh.x, fy, sh.y);
         const near = Math.hypot(sh.x - cx, sh.y - cz);
         spr.visible = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
-        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; }
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(SHOT_COLOR[sh.kind] ?? 0x39ff6a); }
         if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["a", "9"], fy, 0.25, 0.05);
+        if ((sh.kind === "ice" || sh.kind === "lift") && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, sh.kind === "ice" ? ["8", "7"] : ["4", "8"], fy, 0.2, 0.045);
       } else {
         const b = bbFor(sh, 0.5, false);
         b.set(sprite("bone", Math.floor(sh.t * 10)), sh.x, sh.y, 0.35, faceCam(sh.x, sh.y));
@@ -674,7 +737,25 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       parts.push({ p, v: new THREE.Vector3(Math.cos(a) * r * 2.4, 1.2 + Math.random(), Math.sin(a) * r * 2.4), life: 0.45 });
     }
   }
-  return { scene, tick, blend, burst, bolt, fireRing, dispelWave, wallH, bridges };
+  // a burst of frost spreading out along the floor (Frost Nova)
+  function frostRing(x, z, r, h = 0.25) {
+    for (let i = 0; i < 48; i++) {
+      const a = i / 48 * Math.PI * 2, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "8" : i % 2 ? "4" : "7"]);
+      p.scale.setScalar(0.1); p.position.set(x + Math.cos(a) * 0.3, h, z + Math.sin(a) * 0.3); scene.add(p);
+      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * r * 2.6, 0.6 + Math.random() * 0.8, Math.sin(a) * r * 2.6), life: 0.5 });
+    }
+  }
+  // lilac motes streaming upward (Updraft, Lift)
+  function updraftFx(x, z, r, h = 0.1) {
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * 6.28, d = Math.random() * r, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "4" : "8"]);
+      p.scale.setScalar(0.07); p.position.set(x + Math.cos(a) * d, h, z + Math.sin(a) * d); scene.add(p);
+      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * 0.3, 5 + Math.random() * 3, Math.sin(a) * 0.3), life: 0.6 });
+    }
+  }
+  return { scene, tick, blend, burst, bolt, fireRing, frostRing, updraftFx, dispelWave, wallH, bridges, outK: () => outK, lostK: () => lostK, snap: () => outdoors?.snap(),
+    // free the GPU side of this world (going down to a new floor)
+    dispose() { scene.traverse((o) => { o.geometry?.dispose?.(); for (const mt of [].concat(o.material || [])) mt.dispose?.(); }); } };
 }
 
 // ---------- post: render to a texture, then tilt-shift + bloom + vignette + grain ----------
@@ -687,7 +768,7 @@ void main(){ vec3 c = texture2D(tSrc, vUv).rgb * .227;
 const BRIGHT = `uniform sampler2D tSrc; uniform float uThr; varying vec2 vUv;
 void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(uThr, uThr + .25, l), 1.); }`;
 const COPY = `uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tSrc, vUv); }`;
-const COMP = `uniform sampler2D tScene, tTilt, tBloom; uniform float uTilt, uFocus, uBand, uBloom, uTime, uVig, uHurt; uniform vec2 uRes; varying vec2 vUv;
+const COMP = `uniform sampler2D tScene, tTilt, tBloom; uniform float uTilt, uFocus, uBand, uBloom, uTime, uVig, uVr, uHurt; uniform vec2 uRes; varying vec2 vUv;
 void main(){
   vec3 c = texture2D(tScene, vUv).rgb;
   float d = smoothstep(uBand, uBand + .32, abs(vUv.y - uFocus));
@@ -695,7 +776,7 @@ void main(){
   c += texture2D(tBloom, vUv).rgb * uBloom;
   c += vec3(.012, .006, .022) * (1. - c);
   float r = length((vUv - .5) * vec2(1.25, 1.));
-  float v = smoothstep(.95, .3, r);
+  float v = smoothstep(uVr, uVr * .32, r);
   c *= mix(1. - uVig, 1., v);
   c = mix(c, vec3(.22, 1., .42), uHurt * smoothstep(.25, .8, r) * .5);
   c += (fract(sin(dot(floor(vUv * uRes) + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .012;
@@ -706,7 +787,7 @@ void main(){
 export class Post {
   constructor(renderer, opts = {}) {
     this.r = renderer;
-    this.o = Object.assign({ tilt: 0, focus: 0.5, band: 0.1, bloom: 1.0, thr: 0.55, vig: 0.65, pixel: 1, hurt: 0 }, opts);
+    this.o = Object.assign({ tilt: 0, focus: 0.5, band: 0.1, bloom: 1.0, thr: 0.55, vig: 0.65, vr: 0.95, pixel: 1, hurt: 0 }, opts);
     const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
     this.rtScene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
@@ -714,7 +795,7 @@ export class Post {
     this.blur = mk(BLUR, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.bright = mk(BRIGHT, { tSrc: { value: null }, uThr: { value: this.o.thr } });
     this.copy = mk(COPY, { tSrc: { value: null } });
-    this.comp = mk(COMP, { tScene: { value: null }, tTilt: { value: null }, tBloom: { value: null }, uTilt: { value: 0 }, uFocus: { value: 0.5 }, uBand: { value: 0.1 }, uBloom: { value: 1 }, uTime: { value: 0 }, uVig: { value: 0.6 }, uHurt: { value: 0 }, uRes: { value: new THREE.Vector2() } });
+    this.comp = mk(COMP, { tScene: { value: null }, tTilt: { value: null }, tBloom: { value: null }, uTilt: { value: 0 }, uFocus: { value: 0.5 }, uBand: { value: 0.1 }, uBloom: { value: 1 }, uTime: { value: 0 }, uVig: { value: 0.6 }, uVr: { value: 0.95 }, uHurt: { value: 0 }, uRes: { value: new THREE.Vector2() } });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.copy);
     this.qs = new THREE.Scene(); this.qs.add(this.quad);
     this.qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -748,7 +829,7 @@ export class Post {
     this.blurPair(this.c, this.d, 1, 3);
     const u = this.comp.uniforms;
     u.tScene.value = this.rtScene.texture; u.tTilt.value = this.a.texture; u.tBloom.value = this.c.texture;
-    u.uTilt.value = o.tilt; u.uFocus.value = o.focus; u.uBand.value = o.band; u.uBloom.value = o.bloom; u.uTime.value = t % 100; u.uVig.value = o.vig; u.uHurt.value = o.hurt;
+    u.uTilt.value = o.tilt; u.uFocus.value = o.focus; u.uBand.value = o.band; u.uBloom.value = o.bloom; u.uTime.value = t % 100; u.uVig.value = o.vig; u.uVr.value = o.vr; u.uHurt.value = o.hurt;
     this.pass(this.comp, null);
   }
 }

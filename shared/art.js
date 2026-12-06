@@ -303,7 +303,17 @@ const ICON = {
   levitate: ["...9....", "..989...", ".98889..", "...8....", "...9....", "..989...", ".9...9..", "........"],
   disenchant: ["..444...", ".4...48.", "4...48.4", "4..48..4", "4.48...4", ".48...4.", "8.444...", "........"],
   enchant: ["...9....", ".66666..", ".67776.9", ".66666..", ".67776..", "966666..", "...9....", "........"],
+  ice: ["...8....", ".4.8.4..", "..484...", "8884888.", "..484...", ".4.8.4..", "...8....", "........"],
 };
+// a frost shard and the lilac orb of Lift, in flight
+const ICE_SHOT = [
+  ["...8....", "..878...", ".87478..", "8744478.", ".87478..", "..878...", "...8....", "........"],
+  ["........", "...8....", "..848...", ".84448..", "..848...", "...8....", "........", "........"],
+];
+const LIFT_ORB = [
+  ["..4444..", ".488884.", "48899884", "48988884", "48888884", "48888884", ".488884.", "..4444.."],
+  ["..3443..", ".488844.", "48888994", "48888984", "48888884", "44888884", ".448844.", "..3443.."],
+];
 const MANA = ["..44..", ".4884.", "448444", "444444", ".4334.", "..33.."];
 const MANA_EMPTY = MANA.map((r) => r.replace(/[348]/g, (c) => ({ "4": "2", "8": "3", "3": "1" }[c])));
 const DIGITS = {
@@ -325,6 +335,7 @@ export const SPRITES = {
   chest: [CHEST], chest_open: [CHEST_OPEN], urn: [URN], urn_broken: [URN_BROKEN],
   fire: FIRE, bone: BONE, mana: [MANA], mana_empty: [MANA_EMPTY], scroll: [SCROLL],
   icon_fire: [ICON.fire], icon_lightning: [ICON.lightning], icon_heal: [ICON.heal], icon_levitate: [ICON.levitate], icon_disenchant: [ICON.disenchant], icon_enchant: [ICON.enchant],
+  icon_ice: [ICON.ice], ice: ICE_SHOT, liftorb: LIFT_ORB,
 };
 for (const [d, rows] of Object.entries(DIGITS)) SPRITES["d" + d] = [rows];
 
@@ -525,6 +536,55 @@ export function exitTile(t) {
   ["5", "2", "2", "1"].forEach((ch, i) => px(g, 1 + i, 2 + i * 3, ch, 14 - i * 2, 3));
   const glow = Math.sin(t * 3) > 0 ? "9" : "a";
   px(g, 0, 0, glow, 16, 1); px(g, 0, 0, glow, 1, 16); px(g, 15, 0, glow, 1, 16);
+  return c;
+}
+
+// ---------- outside the castle: night grass, the cobbled road, the dead wood, and things standing in it ----------
+export function outdoorTile(kind, seed) {
+  const [c, g] = canvas16(); const r = rng(seed + 29);
+  if (kind === "path") {
+    px(g, 0, 0, "2", 16, 16);
+    for (const [ox, oy, w, h] of [[0, 0, 6, 5], [7, 0, 8, 4], [0, 6, 4, 5], [5, 5, 6, 6], [12, 5, 4, 5], [0, 12, 7, 4], [8, 12, 8, 4]]) {
+      const base = r() < 0.4 ? "6" : "5";
+      px(g, ox, oy, base, w, h); px(g, ox, oy, base === "6" ? "7" : "6", w, 1);
+      if (r() < 0.4) px(g, ox + Math.floor(r() * w), oy + 1 + Math.floor(r() * (h - 1)), "2");
+    }
+    if (r() < 0.4) px(g, Math.floor(r() * 15), Math.floor(r() * 15), "b", 1, 2);
+  } else if (kind === "forest") { // the floor of the dead wood: black earth, roots and dead leaves
+    px(g, 0, 0, "1", 16, 16);
+    for (let i = 0; i < 18; i++) px(g, Math.floor(r() * 16), Math.floor(r() * 16), r() < 0.5 ? "2" : r() < 0.5 ? "c" : "5");
+    for (let i = 0; i < 2; i++) { const y = Math.floor(r() * 15), x = Math.floor(r() * 8); px(g, x, y, "c", 6 + Math.floor(r() * 4), 1); }
+  } else if (kind === "tower") {
+    px(g, 0, 0, "5", 16, 16);
+    for (let y = 0; y < 16; y += 4) for (let x = (y / 4) % 2 ? -4 : 0; x < 16; x += 8) { px(g, Math.max(0, x), y, "6", 7, 3); px(g, Math.max(0, x), y, "7", 7, 1); }
+  } else { // grass: dark, tufted, the odd stone and a few pale flowers
+    px(g, 0, 0, "2", 16, 16);
+    for (let i = 0; i < 26; i++) { const x = Math.floor(r() * 16), y = Math.floor(r() * 15); px(g, x, y, r() < 0.55 ? "b" : r() < 0.6 ? "3" : "1", 1, 1 + (r() < 0.4)); }
+    if (r() < 0.3) { const x = Math.floor(r() * 13), y = Math.floor(r() * 13); px(g, x, y, "5", 3, 2); px(g, x, y, "6", 3, 1); }
+    if (r() < 0.25) px(g, Math.floor(r() * 16), Math.floor(r() * 16), "4");
+  }
+  return c;
+}
+// a gravestone seen from above (16x16): a slab or a cross, and the mound in front of it
+export function graveTop(seed) {
+  const [c, g] = canvas16(); const r = rng(seed + 31);
+  px(g, 3, 9, "1", 10, 6); px(g, 4, 10, "c", 8, 4); // the mound
+  if (r() < 0.35) { px(g, 7, 1, "6", 2, 9); px(g, 4, 3, "6", 8, 2); px(g, 7, 1, "7", 1, 9); px(g, 4, 3, "7", 8, 1); }
+  else { px(g, 4, 2, "6", 8, 7); px(g, 5, 1, "6", 6, 1); px(g, 5, 1, "7", 6, 1); px(g, 4, 2, "7", 1, 7); px(g, 6, 4, "5", 4, 1); px(g, 6, 6, "5", 3, 1); }
+  if (r() < 0.5) px(g, 4 + Math.floor(r() * 7), 8, "b", 2, 1);
+  return c;
+}
+// a dead tree from above (32x32, trunk at 16,26): bare crooked branches
+export function treeTop(seed) {
+  const c = document.createElement("canvas"); c.width = c.height = 32;
+  const g = c.getContext("2d"); const r = rng(seed + 37);
+  g.fillStyle = "rgba(14,10,22,.55)"; g.beginPath(); g.ellipse(16, 27, 7, 3, 0, 0, 6.3); g.fill();
+  const branch = (x, y, a, len, w, depth) => {
+    for (let i = 0; i < len; i++) { x += Math.cos(a); y += Math.sin(a); a += (r() - 0.5) * 0.5; px(g, Math.round(x), Math.round(y), depth > 1 ? "5" : "3", w, w); if (w > 1 && depth > 1) px(g, Math.round(x), Math.round(y), "6", 1, 1); }
+    if (depth > 0) for (let k = 0; k < 2 + (r() < 0.5); k++) branch(x, y, a + (r() - 0.5) * 1.8, len * (0.5 + r() * 0.2), Math.max(1, w - 1), depth - 1);
+  };
+  px(g, 15, 22, "5", 3, 5); px(g, 15, 22, "6", 1, 5);
+  branch(16, 22, -Math.PI / 2 + (r() - 0.5) * 0.4, 7, 2, 3);
   return c;
 }
 

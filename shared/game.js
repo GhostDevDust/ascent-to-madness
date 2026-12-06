@@ -1,32 +1,49 @@
 // The game rules, shared by all three views. Everything is in tile units: x across, y down the map.
 // Each view feeds input in, calls update(), draws the state, and reacts to state.events (sounds, effects, messages).
 import { sfx, music, MELEE, CAST } from "./art.js";
-import { MAP, ROOMS, STRUCTURES, LIT_ROOMS, CHEST_CONTENTS } from "./level1.js";
+import * as LEVEL1 from "./level1.js";
+export { generateFloor, tierOf } from "./floorgen.js";
+let WOOD = LEVEL1.WOOD;
 
 export const R = 0.3; // player radius
 const SPEED = 3.2, FIRE_CD = 0.32, MANA_REGEN = 1.1, POTION_HEAL = 2, MAX_POTIONS = 3;
-// spells: cast the selected one with the cast button; scrolls in the castle teach new ones
+// Rites: the utility spells. Pick one (4-6, G, mouse wheel) and cast it with F. Scrolls teach new ones.
 export const SPELLS = {
-  fire: { name: "Fireball", cost: 1 },
-  lightning: { name: "Lightning", cost: 2 },
   heal: { name: "Heal", cost: 3 },
-  levitate: { name: "Levitate", cost: 2 },
   disenchant: { name: "Disenchant", cost: 2 },
   enchant: { name: "Enchant", cost: 3 },
 };
-export const SPELL_ORDER = ["fire", "lightning", "heal", "levitate", "disenchant", "enchant"];
-const CONJURE_TIME = 10, FLAMEWALL_TIME = 6, DISPEL_RANGE = 4.5;
-// Weaving: two spells cast together make something new (costs one less than both)
-export const COMBOS = {
-  "fire+lightning": { name: "Storm Orb", cost: 2, desc: "a fireball that bursts into chain lightning" },
-  "fire+levitate": { name: "Wisp", cost: 2, desc: "a floating flame that lights the room and burns what comes close" },
-  "fire+heal": { name: "Purging Flame", cost: 3, desc: "a ring of fire that sears the undead and heals you" },
-  "heal+lightning": { name: "Quickening", cost: 4, desc: "+1 heart and a burst of speed" },
-  "heal+levitate": { name: "Ward", cost: 4, desc: "a bubble that blocks the next two hits" },
-  "levitate+lightning": { name: "Skybolt", cost: 3, desc: "lightning that arcs up to anything perched above you" },
-  "enchant+fire": { name: "Flame Wall", cost: 3, desc: "a line of fire on the floor that burns anything crossing it" },
+export const SPELL_ORDER = ["heal", "disenchant", "enchant"];
+// Spell builds: an element plus a shape. Each of the three spell buttons holds one build; change them in the pause menu.
+export const ELEMENTS = { fire: { name: "Fire" }, ice: { name: "Ice" }, lightning: { name: "Lightning" }, levitate: { name: "Levitate" } };
+export const ELEMENT_ORDER = ["fire", "ice", "lightning", "levitate"];
+export const SHAPES = { projectile: { name: "Projectile", short: "Bolt" }, aoe: { name: "Area", short: "Area" }, self: { name: "Self", short: "Self" } };
+export const SHAPE_ORDER = ["projectile", "aoe", "self"];
+export const BUILDS = {
+  "fire:projectile": { name: "Fireball", cost: 1, desc: "flies straight and lights torches; hold the button to raise a flame on your staff" },
+  "fire:aoe": { name: "Fire Ring", cost: 3, desc: "a ring of fire around you; burns everything close, bones included" },
+  "fire:self": { name: "Ember Cloak", cost: 2, desc: "8 s wreathed in flame: you light the way, catch torches, and burn whatever touches you" },
+  "ice:projectile": { name: "Frost Shard", cost: 1, desc: "freezes what it hits, and turns slime it flies over into ice you can walk on" },
+  "ice:aoe": { name: "Frost Nova", cost: 3, desc: "freezes everything around you, and the slime at your feet" },
+  "ice:self": { name: "Ice Armor", cost: 3, desc: "blocks the next two hits and freezes whoever struck you" },
+  "lightning:projectile": { name: "Chain Lightning", cost: 2, desc: "instant; leaps between enemies, stuns them, burns bones" },
+  "lightning:aoe": { name: "Thunderclap", cost: 3, desc: "strikes up to four enemies around you, high or low" },
+  "lightning:self": { name: "Quickening", cost: 2, desc: "6 s of speed, and your staff strikes shock and stun" },
+  "levitate:projectile": { name: "Lift", cost: 2, desc: "an orb that leaves its target floating helpless, then drops it; plucks gargoyles off their perches" },
+  "levitate:aoe": { name: "Updraft", cost: 3, desc: "lifts every enemy around you, and floats broken walkways into place" },
+  "levitate:self": { name: "Levitate", cost: 2, desc: "float for 4 s over slime; lifts broken walkways nearby" },
 };
-export const comboKey = (a, b) => [a, b].sort().join("+");
+export const buildKey = (b) => `${b.el}:${b.shape}`;
+export const DEFAULT_LOADOUT = [{ el: "fire", shape: "projectile" }, { el: "ice", shape: "projectile" }, { el: "fire", shape: "aoe" }];
+export const PRESETS = [
+  { name: "Pyromancer", slots: [["fire", "projectile"], ["fire", "aoe"], ["fire", "self"]] },
+  { name: "Frost Warden", slots: [["ice", "projectile"], ["ice", "aoe"], ["ice", "self"]] },
+  { name: "Spellblade", slots: [["fire", "projectile"], ["ice", "projectile"], ["lightning", "self"]] },
+  { name: "Stormcaller", slots: [["lightning", "projectile"], ["lightning", "aoe"], ["ice", "self"]] },
+  { name: "Skywalker", slots: [["levitate", "projectile"], ["levitate", "aoe"], ["levitate", "self"]] },
+];
+const CONJURE_TIME = 10, FLAMEWALL_TIME = 6, DISPEL_RANGE = 4.5;
+const ICE_TIME = 10, CLOAK_TIME = 8, AOE_R = 2.5, FREEZE_TIME = 2.5, LIFT_TIME = 3;
 const MAP_SLOW = 0.2, MAP_DRAIN = 1.5; // the scrying map slows the world and draws on your mana
 const RAISE_TIME = 7, RAISE_RANGE = 7.5; // Levitate near a broken walkway lifts its stones into place for a while
 const LEVITATE_TIME = 4, BOLT_RANGE = 6, BOLT_CHAIN = 2.8, BOLT_DMG = 2;
@@ -47,31 +64,37 @@ export function dirOf(a) {
 }
 
 // ---------- building a new game from the map ----------
-export function newGame() {
+// level: the handmade castle (level1.js) or a generated floor (floorgen.js); carry: { p, stats } from the floor above
+export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) {
+  const { MAP, ROOMS, STRUCTURES, LIT_ROOMS, CHEST_CONTENTS, OX } = level;
+  WOOD = level.WOOD;
   const h = MAP.length, w = MAP[0].length;
   const s = {
     m: { w, h, cells: [], exit: null, torches: [] },
     rooms: ROOMS, enemies: [], items: [], props: {}, shots: [], doors: {},
-    secrets: {}, hidden: {}, struct: {}, lit: new Set(), view: 1, camYaw: 0, boss: "idle", wisps: [], weavesFound: new Set(), seen: new Uint8Array(w * h), conjured: [], plates: [], bossRef: null, room: null, seenRooms: new Set(), hints: new Set(),
+    secrets: {}, hidden: {}, struct: {}, lit: new Set(), view: 1, camYaw: 0, boss: "idle", wisps: [], ice: {}, seen: new Uint8Array(w * h), conjured: [], plates: [], bossRef: null, room: null, seenRooms: new Set(), hints: new Set(),
     checkpoint: null, time: 0, events: [], won: false, dead: false,
-    stats: { kills: 0, secrets: 0, potions: 0, upgrades: 0, deaths: 0 },
+    stats: carry?.stats || { kills: 0, secrets: 0, potions: 0, upgrades: 0, deaths: 0 },
+    floor: level.floor || 1, tier: level.tier || 0,
   };
   const key = (x, y) => `${x},${y}`;
   for (const st of STRUCTURES) { st.raisedT = 0; st.warned = false; for (const [x, y] of st.cells) s.struct[key(x, y)] = st; }
   s.bridgeList = STRUCTURES.filter((st) => st.kind === "bridge");
+  s.m.ox = OX;
   for (let y = 0; y < h; y++) {
     const row = [];
     for (let x = 0; x < w; x++) {
       let c = MAP[y][x];
-      const at = { x: x + 0.5, y: y + 0.5 };
-      if (c === "P") { s.p = newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; c = "."; }
+      const at = { x: x + 0.5, y: y + 0.5 }, out = x < OX;
+      if (c === "P") { s.p = carry ? arrive(carry.p, at.x, at.y) : newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; if (out) s.p.face = 0; c = out ? "," : "."; }
       else if (c === "h" || c === "s" || c === "W" || c === "g") {
         const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle" }[c];
-        const e = newEnemy(type, at.x, at.y, s.enemies.length);
+        const e = newEnemy(type, at.x, at.y, s.enemies.length, s.tier);
         e.h = e.hh = topAt(s, at.x, at.y);
         s.enemies.push(e);
-        c = MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : ".";
+        c = out ? "," : MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : ".";
       }
+      else if (c === "L") s.lit.add(key(x, y)); // lamp posts along the road are always burning
       else if (c === "p") { s.items.push({ type: "potion", ...at }); c = "."; }
       else if (c === "q") { s.items.push({ type: "potion", ...at }); c = "~"; } // floating over a slime pit
       else if (c === "v") { s.items.push({ type: "scroll", spell: "levitate", ...at }); c = "."; }
@@ -103,16 +126,133 @@ export function newGame() {
   }
   // torches in the rooms that start lit
   for (const r of ROOMS) if (LIT_ROOMS.includes(r.name)) for (const t of s.m.torches) if (t.x >= r.x0 - 1 && t.x <= r.x1 + 1 && t.y >= r.y0 - 1 && t.y <= r.y1 + 1) s.lit.add(key(t.x, t.y));
+  for (const it of level.ITEMS || []) s.items.push({ ...it });
   for (const it of s.items) it.h = topAt(s, it.x, it.y);
+  buildWoods(s);
   return s;
 }
 
+// ---------- the lost wood: however far you walk away from the castle, the wood leads you back to it ----------
+// depth: how many tiles into the patterned wood a cell is, counted from anything that isn't the pattern
+// (the clearing, the thicket, the castle, the edge of the map). Deep in (depth >= WOOD.deep) the fog is so thick
+// that every spot looks like every other, so the game can move you between matching spots without a seam:
+//  - wraps: a shift by whole pattern tiles keeps you inside a deep box, so the wood never ends;
+//  - the return: after 100-300 steps, a quarter-turn-matched jump puts you at the edge of the deep wood,
+//    already walking toward the castle.
+const WOOD_STEP = 0.6; // tiles per step
+function buildWoods(s) {
+  if (!WOOD) { s.woods = null; s.depthHere = 0; return; } // generated floors have no wood
+  const { w, h, cells } = s.m, depth = new Int16Array(w * h).fill(-1), near = new Uint8Array(w * h); // near: 1 = the clearing is the closest edge
+  const isWood = (x, y) => x >= 0 && y >= 0 && x < w && y < h && (cells[y][x] === "w" || cells[y][x] === "k");
+  let front = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!isWood(x, y)) continue;
+    let d = Infinity, clear = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; // the map edge doesn't count: the deep wood reaches it, so you never get there
+      if (!isWood(nx, ny)) { d = 1; if (nx < s.m.ox && !"^O#".includes(cells[ny][nx])) clear = 1; }
+    }
+    if (d === 1) { depth[y * w + x] = 1; near[y * w + x] = clear; front.push([x, y]); }
+  }
+  for (let k = 2; front.length; k++) {
+    const next = [];
+    for (const [x, y] of front) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy, i = ny * w + nx;
+      if (!isWood(nx, ny) || depth[i] !== -1) continue;
+      depth[i] = k; near[i] = near[y * w + x]; next.push([nx, ny]);
+    }
+    front = next;
+  }
+  // where the return can put you: the rim of the deep wood, on the clearing's side, on open ground
+  const rim = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (cells[y][x] === "w" && near[i] && depth[i] >= WOOD.deep && depth[i] <= WOOD.deep + 1) rim.push([x, y]); }
+  const gateY = cells.findIndex((row) => row[s.m.ox] === ".");
+  s.woods = { depth, near, rim, gate: { x: s.m.ox - 0.5, y: gateY + 0.5 }, steps: 0, goal: 100 + Math.random() * 200, looped: false };
+  s.depthHere = 0;
+}
+const woodDepth = (s, x, y) => s.woods.depth[Math.floor(y) * s.m.w + Math.floor(x)];
+// outside the castle: the grounds west of it, or the wood all around it
+export const outdoorAt = (s, x, y) => x < s.m.ox || "wk".includes(cellAt(s, x, y) ?? "#");
+// move everything that's with you: p' = R(a)(p - c) + c + t (a is a multiple of a quarter turn)
+function woodShift(s, a, cx, cy, tx, ty, kind) {
+  const cs = Math.round(Math.cos(a)), sn = Math.round(Math.sin(a));
+  const pt = (x, y) => [cs * (x - cx) - sn * (y - cy) + cx + tx, sn * (x - cx) + cs * (y - cy) + cy + ty];
+  const vec = (x, y) => [cs * x - sn * y, sn * x + cs * y];
+  const p = s.p, ox = p.x, oy = p.y;
+  // enemies close enough to see come along, so nothing pops out of the fog
+  for (const e of s.enemies) if (e.alive && e.type !== "dragon" && Math.hypot(e.x - ox, e.y - oy) < 10) { [e.x, e.y] = pt(e.x, e.y); [e.kx, e.ky] = vec(e.kx, e.ky); }
+  for (const sh of s.shots) { [sh.x, sh.y] = pt(sh.x, sh.y); [sh.vx, sh.vy] = vec(sh.vx, sh.vy); }
+  [p.x, p.y] = pt(p.x, p.y); [p.safeX, p.safeY] = pt(p.safeX, p.safeY); [p.kx, p.ky] = vec(p.kx, p.ky);
+  p.face += a; p.dir = dirOf(p.face);
+  if (p.aim) [p.aim.x, p.aim.y] = vec(p.aim.x, p.aim.y);
+  if (p.heading) p.heading = vec(...p.heading);
+  ev(s, "woodloop", { a, cx, cy, tx, ty, kind });
+}
+function updateWoods(s, moved) {
+  const W = s.woods, p = s.p;
+  s.outdoors = outdoorAt(s, p.x, p.y);
+  if (!W || !s.outdoors) { s.depthHere = 0; return; }
+  const d = woodDepth(s, p.x, p.y);
+  s.depthHere = Math.max(0, d);
+  if (d < 1) { // back in the clearing (or never left): the wood forgets you
+    if (W.steps > 0) { if (W.looped) ev(s, "woodback"); W.steps = 0; W.goal = 100 + Math.random() * 200; W.looped = false; }
+    return;
+  }
+  W.steps += moved / WOOD_STEP;
+  // on the way home after a return, the wood lets you go (unless you turn around and wander deep again)
+  if (W.homeward) { if (d < WOOD.deep - 1) W.homeward = false; else if (d >= WOOD.deep + 4) W.homeward = false; else return; }
+  if (d < WOOD.deep || p.falling) return;
+  const P = WOOD.P, B = WOOD.box;
+  if (W.steps >= W.goal && tryReturn(s)) return;
+  // wrap: keep the wanderer inside the deep box by whole tiles
+  if (p.x < B.x0 || p.x >= B.x1 || p.y < B.y0 || p.y >= B.y1) {
+    const i = Math.round(((B.x0 + B.x1) / 2 - p.x) / P), j = Math.round(((B.y0 + B.y1) / 2 - p.y) / P);
+    if (i || j) woodShift(s, 0, 0, 0, i * P, j * P, "wrap");
+  }
+}
+// the return: find a spot on the rim that matches where you are (turned by a quarter turn, or not)
+// and where the way you're walking leads straight to the castle gate
+function tryReturn(s) {
+  const W = s.woods, p = s.p, P = WOOD.P, C = WOOD.C;
+  const hx = p.heading ? p.heading[0] : Math.cos(p.face), hy = p.heading ? p.heading[1] : Math.sin(p.face);
+  let best = null;
+  for (let k = 0; k < (s.view === 0 ? 1 : 4); k++) { // the top-down map is always north-up, so no turning there
+    const a = k * Math.PI / 2, cs = Math.round(Math.cos(a)), sn = Math.round(Math.sin(a));
+    const qx = cs * (p.x - C) - sn * (p.y - C) + C, qy = sn * (p.x - C) + cs * (p.y - C) + C; // you, turned about a tile centre
+    const h2x = cs * hx - sn * hy, h2y = sn * hx + cs * hy;
+    for (const [rx, ry] of W.rim) {
+      const ti = Math.round((rx + 0.5 - qx) / P), tj = Math.round((ry + 0.5 - qy) / P);
+      const nx = qx + ti * P, ny = qy + tj * P;
+      if (Math.abs(nx - rx - 0.5) > 2 || Math.abs(ny - ry - 0.5) > 2) continue;
+      const dd = woodDepth(s, nx, ny);
+      if (dd < WOOD.deep || dd > WOOD.deep + 2 || !W.near[Math.floor(ny) * s.m.w + Math.floor(nx)]) continue;
+      if ([[-R, -R], [R, -R], [-R, R], [R, R]].some(([ex, ey]) => solidAt(s, nx + ex, ny + ey))) continue;
+      const gx = W.gate.x - nx, gy = W.gate.y - ny, gl = Math.hypot(gx, gy), score = (h2x * gx + h2y * gy) / gl;
+      if (!best || score > best.score) best = { score, a, tx: ti * P, ty: tj * P };
+    }
+  }
+  if (!best || best.score < 0.75) return false;
+  W.looped = true; W.homeward = true; W.steps = 0; W.goal = 100 + Math.random() * 200;
+  woodShift(s, best.a, C, C, best.tx, best.ty, "return");
+  return true;
+}
+
 function newPlayer(x, y) {
-  return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, torchT: 0, weave: null, ward: 0, wardT: 0, quickT: 0, mapT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0, spells: ["fire", "heal", "disenchant"], spell: "fire", lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
+  return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, chargeSlot: 0, torchT: 0, ward: 0, wardT: 0, quickT: 0, cloakT: 0, mapT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0,
+    spells: ["heal", "disenchant"], spell: "heal", elements: ["fire", "ice"], loadout: DEFAULT_LOADOUT.map((b) => ({ ...b })), lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
     walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
 }
-function newEnemy(type, x, y, i) {
-  const e = { type, x, y, hx: x, hy: y, hp: ENEMY[type].hp, maxHp: ENEMY[type].hp, r: ENEMY[type].r, alive: true, state: type === "dragon" ? "idle" : "walk",
+// down the stairs: same wizard, same gear, fresh on their feet in a new place
+function arrive(p, x, y) {
+  return Object.assign(p, { x, y, h: 0, vh: 0, falling: false, safeX: x, safeY: y, safeH: 0, kx: 0, ky: 0, inv: 1.5, melee: 0, cast: 0, fireCd: 0, lev: 0, torch: false, charging: -1,
+    hasKey: false, face: -Math.PI / 2, heading: null, cloakT: 0, quickT: 0 });
+}
+// tier: how much tougher the dead are on this floor (more health, a little faster, and from tier 3 they hit for two hearts)
+function newEnemy(type, x, y, i, tier = 0) {
+  const hp = type === "dragon" ? ENEMY[type].hp : Math.round(ENEMY[type].hp * (1 + 0.4 * tier));
+  const e = { type, x, y, hx: x, hy: y, hp, maxHp: hp, spd: 1 + 0.07 * tier, dmg: tier >= 3 ? 2 : 1, tier, r: ENEMY[type].r, alive: true, state: type === "dragon" ? "idle" : "walk",
     st: 0, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1, aggro: false, cd: 0, face: 1 };
   if (type === "dragon") resetDragon(e);
   return e;
@@ -235,6 +375,7 @@ export function groundAt(s, x, y, h) {
   return best ?? below;
 }
 const propAt = (s, x, y) => s.props[`${Math.floor(x)},${Math.floor(y)}`];
+export const iceAt = (s, x, y) => s.ice[`${Math.floor(x)},${Math.floor(y)}`] > 0;
 const doorAt = (s, x, y) => s.doors[`${Math.floor(x)},${Math.floor(y)}`];
 // what stops a walker
 // h: the walker's height; drop: may it step off a ledge (the player can, monsters can't)
@@ -243,8 +384,8 @@ export function solidAt(s, x, y, fly = false, h = 0, drop = false) {
   const cj = conjuredAt(s, x, y);
   if (cj?.kind === "wall") return true;
   const c = cellAt(s, x, y);
-  if (c === "~") return !fly && cj?.kind !== "slab"; // levitating (or a conjured slab) carries you over slime
-  if (c === undefined || c === "#" || c === "T" || c === "|" || c === "b") return true;
+  if (c === "~") return !fly && cj?.kind !== "slab" && !iceAt(s, x, y); // levitating, a conjured slab or frozen slime carries you over it
+  if (c === undefined || "#T|b^tf+LOk".includes(c)) return true;
   if (c === "S") return !secretAt(s, x, y).open;
   if (c === "D" || c === "G" || c === "B") return !doorAt(s, x, y).open;
   if (c === "u") return !propAt(s, x, y).broken;
@@ -257,8 +398,9 @@ export function solidAt(s, x, y, fly = false, h = 0, drop = false) {
 function shotSolid(s, x, y, h = 0.6) {
   if (conjuredAt(s, x, y)?.kind === "wall" && h < 2.2) return true;
   const c = cellAt(s, x, y);
-  if (c === "~" || c === "u" && propAt(s, x, y).broken) return false;
-  if (c === undefined || c === "#" || c === "T" || c === "|" || c === "b" || c === "u" || c === "C") return h < WALL_H || c === undefined;
+  if (c === "~" || c === "u" && propAt(s, x, y).broken || c === "f" || c === "L") return false; // shots slip between fence bars and past lamp posts
+  if (c === "+") return h < 0.85; // over a gravestone
+  if (c === undefined || "#T|buC^tOk".includes(c)) return h < WALL_H || c === undefined;
   if (c === "S") return !secretAt(s, x, y).open;
   if (c === "D" || c === "G" || c === "B") return !doorAt(s, x, y).open;
   const st = structAt(s, x, y);
@@ -297,7 +439,7 @@ function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
   if (e.hp > 0) { ev(s, "hit", { x: part ? part.x : e.x, y: part ? part.y : e.y, fire: byFire }); sfx("hit"); return; }
   if (e.type === "skeleton" && !byFire) {
     // knocked apart, not destroyed: it gets back up unless you burn the bones
-    e.state = "bones"; e.st = 5; ev(s, "collapse", { x: e.x, y: e.y }); sfx("bones");
+    e.state = "bones"; e.st = Math.max(2.5, 5 - (e.tier || 0) * 0.5); // deeper down they get up faster ev(s, "collapse", { x: e.x, y: e.y }); sfx("bones");
     return;
   }
   kill(s, e, byFire);
@@ -315,7 +457,11 @@ function kill(s, e, byFire) {
 function hurtPlayer(s, fromX, fromY, dmg = 1) {
   const p = s.p;
   if (p.inv > 0 || s.dead) return;
-  if (p.ward > 0) { p.ward--; p.inv = 0.6; ev(s, "wardblock", { left: p.ward }); sfx("hit"); return; } // the ward takes it
+  if (p.ward > 0) { // the ice armor takes it, and freezes whoever struck
+    p.ward--; p.inv = 0.6; ev(s, "wardblock", { left: p.ward }); sfx("hit");
+    for (const e of s.enemies) if (e.alive && hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < 1.6 + c.r)) freezeEnemy(s, e, 1.5);
+    return;
+  }
   p.hp -= dmg; p.inv = 1.1;
   const dx = p.x - fromX, dy = p.y - fromY, d = Math.hypot(dx, dy) || 1;
   p.kx = (dx / d) * 9; p.ky = (dy / d) * 9;
@@ -366,7 +512,10 @@ export function update(s, dt, input) {
   p.dir = dirOf(p.face);
   if (p.moving) p.walk += dt * 7;
   const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1) * (p.quickT > 0 ? 1.4 : 1);
+  const px0 = p.x, py0 = p.y;
   move(s, p, mx * SPEED * slow * dt + p.kx * dt, my * SPEED * slow * dt + p.ky * dt, R, p.lev > 0, true);
+  if (p.moving) p.heading = [mx / (Math.hypot(mx, my) || 1), my / (Math.hypot(mx, my) || 1)];
+  updateWoods(s, Math.hypot(p.x - px0, p.y - py0));
   // standing, climbing a stair, or falling (off a ledge, or when an illusory bridge vanishes under you)
   const under = structAt(s, p.x, p.y);
   if (under?.kind === "bridge" && !bridgeActive(s, under) && p.h > 0.6 && !p.falling) ev(s, "illusion", { x: p.x, y: p.y });
@@ -384,7 +533,9 @@ export function update(s, dt, input) {
       if (cellAt(s, p.x, p.y) === "~") { p.x = p.safeX; p.y = p.safeY; p.h = p.safeH || 0; ev(s, "fall"); p.inv = 0; hurtPlayer(s, p.x, p.y); }
     }
   }
-  if (!p.falling && under?.kind !== "bridge" && !solidAt(s, p.x - R, p.y - R, false, p.h) && !solidAt(s, p.x + R, p.y + R, false, p.h) && !solidAt(s, p.x + R, p.y - R, false, p.h) && !solidAt(s, p.x - R, p.y + R, false, p.h)) { p.safeX = p.x; p.safeY = p.y; p.safeH = p.h; }
+  // standing over slime with nothing holding you up (the ice melted, the slab faded): in you go
+  if (!p.lev && !p.falling && cellAt(s, p.x, p.y) === "~" && solidAt(s, p.x, p.y, false, p.h)) { p.x = p.safeX; p.y = p.safeY; p.h = p.safeH || 0; ev(s, "fall"); p.inv = 0; hurtPlayer(s, p.x, p.y); }
+  if (!p.falling && under?.kind !== "bridge" && cellAt(s, p.x, p.y) !== "~" && !solidAt(s, p.x - R, p.y - R, false, p.h) && !solidAt(s, p.x + R, p.y + R, false, p.h) && !solidAt(s, p.x + R, p.y - R, false, p.h) && !solidAt(s, p.x - R, p.y + R, false, p.h)) { p.safeX = p.x; p.safeY = p.y; p.safeH = p.h; }
   p.kx *= Math.pow(0.001, dt); p.ky *= Math.pow(0.001, dt);
   p.inv = Math.max(0, p.inv - dt);
   p.cast = Math.max(0, p.cast - dt);
@@ -395,7 +546,7 @@ export function update(s, dt, input) {
   const fireAim = input.aim || { x: Math.cos(p.face), y: Math.sin(p.face) };
   p.aim = p.cast > 0 ? fireAim : meleeAim;
 
-  if (mapping) { input = { ...input, melee: false, cast: false, fire: false, castDown: false }; }
+  if (mapping) { input = { ...input, melee: false, slot: -1, slotDown: null, rite: false }; }
   // staff strike
   if (input.melee && p.melee <= 0 && p.cast <= 0) {
     p.melee = MELEE; p.meleeId++; ev(s, "swing"); sfx("swing");
@@ -416,35 +567,46 @@ export function update(s, dt, input) {
         const dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy);
         if (d < st.reach + c.r * 0.6 && (dx * meleeAim.x + dy * meleeAim.y) / (d || 1) > st.cone) {
           e.hit = p.meleeId;
-          damageEnemy(s, e, st.dmg * c.mul, p.x, p.y, false, st.knock, c);
+          // a frozen enemy shatters for double damage; Quickening makes every strike shock
+          const frozen = e.frozen > 0, shock = p.quickT > 0;
+          if (frozen) { e.frozen = 0; ev(s, "shatter", { x: c.x, y: c.y }); }
+          damageEnemy(s, e, (st.dmg + (shock ? 1 : 0)) * (frozen ? 2 : 1) * c.mul, p.x, p.y, false, st.knock, c);
+          if (shock && e.alive) { e.stun = 1.0; ev(s, "shock", { x: c.x, y: c.y }); }
           break;
         }
       }
     }
   }
+  // Ember Cloak: you burn whatever touches you, and light torches you walk past
+  if (p.cloakT > 0) {
+    if ((p.cloakT -= dt) <= 0) { p.cloakT = 0; ev(s, "cloakend"); }
+    for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - p.x, t.y + 0.5 - p.y) < 1.4) lightTorch(s, t.x, t.y);
+    for (const e of s.enemies) {
+      if (!e.alive || (e.type !== "dragon" && Math.abs((e.h || 0) - p.h) > 0.8)) continue;
+      if (!hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < R + c.r + 0.35)) continue;
+      if (e.state === "bones") { burnBones(s, e); continue; }
+      if ((e.cloakHitT = (e.cloakHitT || 0) - dt) <= 0) { e.cloakHitT = 0.5; e.frozen = 0; damageEnemy(s, e, 1, p.x, p.y, true, 6); }
+    }
+  }
 
-  // spells: choose, then cast the chosen one
-  // choosing a spell on its own clears any weave
-  if (input.nextSpell) { const i = p.spells.indexOf(p.spell); p.spell = p.spells[(i + 1) % p.spells.length]; p.weave = null; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
-  if (input.pickSpell && p.spells.includes(input.pickSpell) && (p.spell !== input.pickSpell || p.weave)) { p.spell = input.pickSpell; p.weave = null; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
-  // weave a second spell into the chosen one
-  if (input.weaveSpell && p.spells.includes(input.weaveSpell) && input.weaveSpell !== p.spell && p.weave !== input.weaveSpell) {
-    p.weave = input.weaveSpell; ev(s, "spell", { spell: p.spell, weave: p.weave }); sfx("empty");
+  // rites (the utility spells): choose one, then cast it with F
+  if (input.nextSpell) { const i = p.spells.indexOf(p.spell); p.spell = p.spells[(i + 1) % p.spells.length]; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
+  if (input.pickSpell && p.spells.includes(input.pickSpell) && p.spell !== input.pickSpell) { p.spell = input.pickSpell; ev(s, "spell", { spell: p.spell }); sfx("empty"); }
+  if (input.rite && p.fireCd <= 0 && p.melee <= 0) castRite(s, fireAim);
+  // the three spell buttons, each holding a build (element + shape).
+  // A Fireball button held down raises a flame on the staff instead (a torch that slowly uses mana); a tap throws it.
+  const isFireball = (i) => p.loadout[i]?.el === "fire" && p.loadout[i]?.shape === "projectile";
+  const slot = input.slot ?? -1;
+  let release = -1;
+  if (slot >= 0 && p.fireCd <= 0 && p.melee <= 0) {
+    if (isFireball(slot) && input.slotDown) { p.charging = 0; p.chargeSlot = slot; }
+    else castBuild(s, slot, input, fireAim);
   }
-  if (input.nextWeave) {
-    const others = p.spells.filter((x) => x !== p.spell);
-    const i = others.indexOf(p.weave);
-    p.weave = i + 1 < others.length ? others[i + 1] : null; ev(s, "spell", { spell: p.spell, weave: p.weave }); sfx("empty");
-  }
-  // Fireball: a tap throws it; holding the button raises a flame on the staff instead (a torch that slowly uses mana)
-  const holdable = input.castDown !== undefined && p.spell === "fire" && !p.weave;
-  if (holdable && input.cast && p.fireCd <= 0 && p.melee <= 0) p.charging = 0;
-  let release = false;
   if (p.charging >= 0) {
-    if (input.castDown) {
+    if (input.slotDown?.[p.chargeSlot]) {
       p.charging += dt;
       if (p.charging > HOLD && !p.torch && p.mana > 0) { p.torch = true; p.torchT = 0; ev(s, "torchon"); sfx("cast"); }
-    } else { release = !p.torch; p.charging = -1; if (p.torch) { p.torch = false; ev(s, "torchoff"); } }
+    } else { if (!p.torch && !mapping) release = p.chargeSlot; p.charging = -1; if (p.torch) { p.torch = false; ev(s, "torchoff"); } }
   }
   if (p.torch) {
     if ((p.torchT += dt) >= TORCH_DRAIN) { p.torchT = 0; p.mana--; p.manaT = 0; }
@@ -455,31 +617,7 @@ export function update(s, dt, input) {
       for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - tx, t.y + 0.5 - ty) < 1.25) lightTorch(s, t.x, t.y);
     }
   }
-  const wantCast = (input.cast && !holdable) || input.fire || release;
-  if (wantCast && p.weave && !input.fire && p.fireCd <= 0 && p.melee <= 0) castWeave(s, input, fireAim);
-  else if (wantCast && p.fireCd <= 0 && p.melee <= 0) {
-    const spell = input.fire && !input.cast ? "fire" : p.spell, cost = SPELLS[spell].cost;
-    if (spell === "heal" && p.hp >= p.maxHp) { ev(s, "fullhp"); p.fireCd = 0.25; }
-    else if (p.mana < cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); }
-    else {
-      p.mana -= cost; p.fireCd = FIRE_CD; p.cast = CAST; p.aim = fireAim;
-      if (spell === "fire") {
-        // in first person the fireball follows where you look, up or down
-        const f = FIRE[p.fireLv], pitch = input.pitch || 0, cp = Math.cos(pitch);
-        s.shots.push({ kind: "fire", x: p.x + fireAim.x * 0.35, y: p.y + fireAim.y * 0.35, h: p.h + (input.pitch !== undefined ? 0.95 : 0.6), vh: Math.sin(pitch) * f.speed,
-          vx: fireAim.x * f.speed * cp, vy: fireAim.y * f.speed * cp, r: f.r, dmg: f.dmg, blast: f.blast, life: 1.5, lv: p.fireLv, t: 0 });
-        ev(s, "cast"); sfx("cast");
-      } else if (spell === "lightning") castLightning(s, fireAim, input.pitch);
-      else if (spell === "heal") { p.hp = Math.min(p.maxHp, p.hp + 1); ev(s, "heal"); sfx("potion"); }
-      else if (spell === "disenchant") castDisenchant(s, fireAim);
-      else if (spell === "enchant") castEnchant(s, fireAim, "wall");
-      else if (spell === "levitate") {
-        p.lev = LEVITATE_TIME; ev(s, "levitate"); sfx("power");
-        // any broken walkway close by: its stones float up and lock together
-        for (const st of s.bridgeList) if (st.cells.some(([x, y]) => Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < RAISE_RANGE)) { st.raisedT = RAISE_TIME; st.warned = false; ev(s, "raise", { x: st.cells[0][0] + 0.5, y: st.cells[0][1] + 0.5 }); }
-      }
-    }
-  }
+  if (release >= 0) castBuild(s, release, input, fireAim);
 
   // potion
   if (input.drink) {
@@ -487,8 +625,8 @@ export function update(s, dt, input) {
     else ev(s, p.potions > 0 ? "fullhp" : "nopotion");
   }
 
-  updateWisps(s, wdt);
   updateConjured(s, wdt);
+  updateIce(s, wdt);
   for (const st of s.bridgeList) if (st.raisedT > 0) {
     st.raisedT -= wdt;
     if (st.raisedT < 1.5 && !st.warned) { st.warned = true; ev(s, "raisewarn"); }
@@ -499,53 +637,127 @@ export function update(s, dt, input) {
   updateWorld(s, dt);
 }
 
-// ---------- weaves: two spells at once ----------
-function castWeave(s, input, aim) {
-  const p = s.p, key = comboKey(p.spell, p.weave), c = COMBOS[key];
-  if (!c) return;
-  if (p.mana < c.cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); return; }
-  if ((key === "heal+lightning") && p.hp >= p.maxHp && false) return;
-  p.mana -= c.cost; p.fireCd = FIRE_CD + 0.1; p.cast = CAST; p.aim = aim;
-  if (!s.weavesFound.has(key)) { s.weavesFound.add(key); ev(s, "newweave", { key, name: c.name, desc: c.desc }); }
-  ev(s, "weave", { key, name: c.name }); sfx("power");
-  const pitch = input.pitch || 0, eye = p.h + (input.pitch !== undefined ? 0.95 : 0.6);
-  if (key === "fire+lightning") { // Storm Orb
-    const f = FIRE[p.fireLv], cp = Math.cos(pitch);
-    s.shots.push({ kind: "fire", storm: true, x: p.x + aim.x * 0.35, y: p.y + aim.y * 0.35, h: eye, vh: Math.sin(pitch) * 7, vx: aim.x * 7 * cp, vy: aim.y * 7 * cp, r: 0.24, dmg: f.dmg + 1, blast: 1.2, life: 1.6, lv: 2, t: 0 });
-    sfx("cast");
-  } else if (key === "fire+levitate") { // Wisp
-    s.wisps.push({ x: p.x + aim.x * 0.9, y: p.y + aim.y * 0.9, h: p.h + 1.5, life: 20, t: 0 });
-  } else if (key === "fire+heal") { // Purging Flame
-    for (const e of s.enemies) {
-      if (!e.alive || (e.type !== "dragon" && Math.abs((e.h || 0) - p.h) > 1)) continue;
-      const near = hitCircles(e).some((cc) => Math.hypot(cc.x - p.x, cc.y - p.y) < 2.3 + cc.r);
-      if (!near) continue;
-      if (e.state === "bones") burnBones(s, e);
-      else damageEnemy(s, e, e.type === "dragon" ? 1 : 2, p.x, p.y, true, 6);
-    }
-    p.hp = Math.min(p.maxHp, p.hp + 1);
-    ev(s, "purge", { x: p.x, y: p.y }); sfx("boom");
-  } else if (key === "heal+lightning") { // Quickening
-    p.hp = Math.min(p.maxHp, p.hp + 1); p.quickT = 6; ev(s, "quick");
-  } else if (key === "heal+levitate") { // Ward
-    p.ward = 2; p.wardT = 12; ev(s, "ward");
-  } else if (key === "enchant+fire") { // Flame Wall
-    castEnchant(s, aim, "fire");
-  } else if (key === "levitate+lightning") { // Skybolt: everything above you, any view
-    const pts = [[p.x, p.y, eye]], hit = [];
-    for (const e of s.enemies) {
-      if (!e.alive || (e.h || 0) < p.h + 0.8) continue;
-      const d = Math.hypot(e.x - p.x, e.y - p.y);
-      if (d > 8 || !sight(s, p.x, p.y, e.x, e.y, eye, (e.h || 0) + 0.55)) continue;
-      hit.push([d, e]);
-    }
-    hit.sort((a, b) => a[0] - b[0]);
-    for (const [, e] of hit.slice(0, 3)) {
-      pts.push([e.x, e.y, (e.h || 0) + 0.55]);
-      if (e.state === "bones") burnBones(s, e); else { damageEnemy(s, e, 3, p.x, p.y, true, 2); if (e.alive) e.stun = 1.5; }
-    }
-    if (hit.length === 0) pts.push([p.x + aim.x * 0.5, p.y + aim.y * 0.5, WALL_H - 0.1]);
-    ev(s, "bolt", { pts, hits: hit.length }); sfx("boom");
+// ---------- rites: Heal, Disenchant, Enchant ----------
+function castRite(s, aim) {
+  const p = s.p, spell = p.spell, cost = SPELLS[spell].cost;
+  if (spell === "heal" && p.hp >= p.maxHp) { ev(s, "fullhp"); p.fireCd = 0.25; return; }
+  if (p.mana < cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); return; }
+  p.mana -= cost; p.fireCd = FIRE_CD; p.cast = CAST; p.aim = aim;
+  if (spell === "heal") { p.hp = Math.min(p.maxHp, p.hp + 1); ev(s, "heal"); sfx("potion"); }
+  else if (spell === "disenchant") castDisenchant(s, aim);
+  else if (spell === "enchant") castEnchant(s, aim, "wall");
+}
+
+// ---------- spell builds: one element, one shape ----------
+function castBuild(s, i, input, aim) {
+  const p = s.p, b = p.loadout[i];
+  if (!b || !p.elements.includes(b.el)) { p.fireCd = 0.25; ev(s, "emptyslot", { slot: i }); sfx("empty"); return; }
+  const key = buildKey(b), B = BUILDS[key];
+  if (p.mana < B.cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); return; }
+  p.mana -= B.cost; p.fireCd = FIRE_CD; p.cast = CAST; p.aim = aim;
+  ev(s, "build", { key, name: B.name, slot: i, el: b.el });
+  // in first person, shots follow where you look, up or down
+  const pitch = input.pitch || 0, cp = Math.cos(pitch), eye = p.h + (input.pitch !== undefined ? 0.95 : 0.6);
+  const shoot = (kind, speed, extra) => s.shots.push({ kind, mine: true, x: p.x + aim.x * 0.35, y: p.y + aim.y * 0.35, h: eye, vh: Math.sin(pitch) * speed,
+    vx: aim.x * speed * cp, vy: aim.y * speed * cp, t: 0, ...extra });
+  switch (key) {
+    case "fire:projectile": { const f = FIRE[p.fireLv]; shoot("fire", f.speed, { r: f.r, dmg: f.dmg, blast: f.blast, life: 1.5, lv: p.fireLv }); ev(s, "cast"); sfx("cast"); break; }
+    case "fire:aoe": fireRing(s); break;
+    case "fire:self": p.cloakT = CLOAK_TIME; ev(s, "cloak"); sfx("power"); break;
+    case "ice:projectile": shoot("ice", 9, { r: 0.18, dmg: 1, life: 1.4 }); ev(s, "cast"); sfx("cast"); break;
+    case "ice:aoe": frostNova(s); break;
+    case "ice:self": p.ward = 2; p.wardT = 15; ev(s, "ward"); sfx("power"); break;
+    case "lightning:projectile": castLightning(s, aim, input.pitch); break;
+    case "lightning:aoe": thunderclap(s, eye, aim); break;
+    case "lightning:self": p.quickT = 6; ev(s, "quick"); sfx("power"); break;
+    case "levitate:projectile": shoot("lift", 5.5, { r: 0.24, life: 2.2 }); ev(s, "cast"); sfx("cast"); break;
+    case "levitate:aoe": updraft(s); break;
+    case "levitate:self":
+      p.lev = LEVITATE_TIME; ev(s, "levitate"); sfx("power");
+      raiseWalkways(s);
+      break;
+  }
+}
+// everything around you at your level (the dragon is always in reach if any part of it is close)
+function around(s, r) {
+  const p = s.p;
+  return s.enemies.filter((e) => e.alive && (e.type === "dragon" || Math.abs((e.h || 0) - p.h) <= 1) && hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < r + c.r));
+}
+function fireRing(s) {
+  const p = s.p;
+  for (const e of around(s, AOE_R)) { e.frozen = 0; if (e.state === "bones") burnBones(s, e); else damageEnemy(s, e, 2, p.x, p.y, true, 6); }
+  for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - p.x, t.y + 0.5 - p.y) < AOE_R + 0.6) lightTorch(s, t.x, t.y);
+  for (const pr of Object.values(s.props)) if (Math.hypot(pr.x + 0.5 - p.x, pr.y + 0.5 - p.y) < 1.6) breakProp(s, pr);
+  for (const k of Object.keys(s.ice)) { const [x, y] = k.split(",").map(Number); if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < AOE_R) s.ice[k] = Math.min(s.ice[k], 0.01); } // it melts your own ice
+  ev(s, "purge", { x: p.x, y: p.y }); sfx("boom");
+}
+function frostNova(s) {
+  const p = s.p;
+  for (const e of around(s, AOE_R)) { if (e.state === "bones") continue; damageEnemy(s, e, 1, p.x, p.y, false, 2); freezeEnemy(s, e, FREEZE_TIME + 0.5); }
+  freezeSlimeAround(s, p.x, p.y, AOE_R + 0.3);
+  ev(s, "nova", { x: p.x, y: p.y }); sfx("cast"); sfx("urn");
+}
+// lightning from the sky onto up to four enemies around you, at any height
+function thunderclap(s, eye, aim) {
+  const p = s.p, hit = [];
+  for (const e of s.enemies) {
+    if (!e.alive) continue;
+    const c = hitCircles(e).reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a));
+    const d = Math.hypot(c.x - p.x, c.y - p.y), eh = e.type === "dragon" ? (c.head ? e.headH : 1.2) : (e.h || 0) + 0.55;
+    if (d > 4.5 || !sight(s, p.x, p.y, c.x, c.y, eye, eh)) continue;
+    hit.push({ d, e, c, eh });
+  }
+  hit.sort((a, b) => a.d - b.d);
+  for (const { e, c, eh } of hit.slice(0, 4)) {
+    ev(s, "bolt", { pts: [[p.x, p.y, eye], [c.x, c.y, eh]], hits: 1, quiet: true });
+    if (e.state === "bones") burnBones(s, e); else { damageEnemy(s, e, 2 * c.mul, p.x, p.y, true, 3, c); if (e.alive) e.stun = 1.2; }
+  }
+  if (!hit.length) ev(s, "bolt", { pts: [[p.x, p.y, eye], [p.x + aim.x * 0.3, p.y + aim.y * 0.3, WALL_H - 0.1]], hits: 0, quiet: true });
+  ev(s, "thunder", { x: p.x, y: p.y, hits: hit.length }); sfx("boom"); sfx("cast");
+}
+function updraft(s) {
+  const p = s.p;
+  const lifted = s.enemies.filter((e) => e.alive && e.state !== "bones" && (e.type === "dragon" || Math.abs((e.h || 0) - p.h) <= 2.6) && hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < AOE_R + 0.3 + c.r));
+  for (const e of lifted) liftEnemy(s, e, LIFT_TIME - 0.5);
+  raiseWalkways(s);
+  ev(s, "updraft", { x: p.x, y: p.y, n: lifted.length }); sfx("power");
+}
+// any broken walkway close by: its stones float up and lock together for a while
+function raiseWalkways(s) {
+  const p = s.p;
+  for (const st of s.bridgeList) if (st.cells.some(([x, y]) => Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < RAISE_RANGE)) { st.raisedT = RAISE_TIME; st.warned = false; ev(s, "raise", { x: st.cells[0][0] + 0.5, y: st.cells[0][1] + 0.5 }); }
+}
+// frozen: can't move or attack (the dragon is too big to freeze; it just staggers)
+function freezeEnemy(s, e, t) {
+  if (!e.alive || e.state === "bones" || e.state === "rise") return;
+  if (e.type === "dragon") { e.stun = Math.max(e.stun || 0, 0.8); return; }
+  if (!(e.frozen > 0)) ev(s, "freeze", { x: e.x, y: e.y });
+  e.frozen = Math.max(e.frozen || 0, t);
+}
+// lifted: floats up helpless, then drops (and takes a knock); a gargoyle plucked off its perch shatters on the floor
+function liftEnemy(s, e, t) {
+  if (!e.alive || e.state === "bones" || e.state === "rise") return;
+  if (e.type === "dragon") { e.stun = Math.max(e.stun || 0, 1.0); ev(s, "toobig"); return; }
+  if (!(e.lift > 0)) ev(s, "lift", { x: e.x, y: e.y, kind: e.type });
+  e.lift = e.type === "gargoyle" ? 1.2 : Math.max(e.lift || 0, t); e.frozen = 0;
+}
+// slime turns to ice you can walk on, for a while
+function freezeCell(s, x, y) {
+  if (s.m.cells[y]?.[x] !== "~") return false;
+  const k = `${x},${y}`, was = s.ice[k] > 0;
+  s.ice[k] = ICE_TIME;
+  return !was;
+}
+function freezeSlimeAround(s, cx, cy, r) {
+  let n = 0;
+  for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) < r && freezeCell(s, x, y)) n++;
+  if (n) ev(s, "icesheet", { x: cx, y: cy, n });
+}
+function updateIce(s, dt) {
+  for (const [k, t] of Object.entries(s.ice)) {
+    const nt = t - dt, [x, y] = k.split(",").map(Number);
+    if (nt < 2 && t >= 2) ev(s, "icewarn", { x: x + 0.5, y: y + 0.5 });
+    if (nt <= 0) { delete s.ice[k]; ev(s, "thaw", { x: x + 0.5, y: y + 0.5 }); } else s.ice[k] = nt;
   }
 }
 
@@ -640,22 +852,6 @@ function chainFrom(s, x, y, h) {
   if (pts.length > 1) ev(s, "bolt", { pts, hits: hit.size });
 }
 
-// wisps: floating flames that light the room and burn whatever comes close
-function updateWisps(s, dt) {
-  for (const w of s.wisps) {
-    w.life -= dt; w.t += dt;
-    for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - w.x, t.y + 0.5 - w.y) < 1.6) lightTorch(s, t.x, t.y);
-    for (const e of s.enemies) {
-      if (!e.alive || Math.abs((e.h || 0) + 0.55 - w.h) > 1.6) continue;
-      if (!hitCircles(e).some((c) => Math.hypot(c.x - w.x, c.y - w.y) < 0.9 + c.r)) continue;
-      if (e.state === "bones") { burnBones(s, e); continue; }
-      if ((e.wispT = (e.wispT || 0) - dt) <= 0) { e.wispT = 0.8; damageEnemy(s, e, 1, w.x, w.y, true, 4); }
-    }
-    if (w.life <= 0) ev(s, "wispout", { x: w.x, y: w.y });
-  }
-  s.wisps = s.wisps.filter((w) => w.life > 0);
-}
-
 // lightning: the nearest enemy in front of you that you can see, then it jumps to up to two more nearby
 function castLightning(s, aim, pitch) {
   const p = s.p, hit = new Set(), eye = p.h + (pitch !== undefined ? 0.95 : 0.6), pts = [[p.x + aim.x * 0.4, p.y + aim.y * 0.4, eye]];
@@ -718,34 +914,48 @@ function updateShots(s, dt) {
     sh.t += dt; sh.life -= dt;
     const steps = 3;
     if (sh.h === undefined) sh.h = 0.6;
+    const mine = sh.mine || sh.kind === "fire";
+    // where a player's shot ends: fire explodes, ice shatters, the lift orb pops
+    const end = () => { sh.life = 0; if (sh.kind === "fire") explode(s, sh); else if (sh.kind === "ice") ev(s, "iceburst", { x: sh.x, y: sh.y, h: sh.h }); else if (sh.kind === "lift") ev(s, "liftpop", { x: sh.x, y: sh.y, h: sh.h }); };
     for (let k = 0; k < steps && sh.life > 0; k++) {
       sh.x += sh.vx * dt / steps; sh.y += sh.vy * dt / steps; sh.h += (sh.vh || 0) * dt / steps;
-      if (sh.h < 0.04 || sh.h > WALL_H - 0.05) { sh.life = 0; if (sh.kind === "fire") explode(s, sh); break; } // hit the floor or the ceiling
+      if (sh.h < 0.04 || sh.h > WALL_H - 0.05) { if (mine) end(); else sh.life = 0; break; } // hit the floor or the ceiling
+      // a frost shard skimming over slime freezes a path three tiles wide
+      if (sh.kind === "ice" && sh.h < 1.6 && cellAt(s, sh.x, sh.y) === "~") {
+        const cx = Math.floor(sh.x), cy = Math.floor(sh.y), side = Math.abs(sh.vx) > Math.abs(sh.vy) ? [0, 1] : [1, 0];
+        let n = 0;
+        for (const k2 of [-1, 0, 1]) if (freezeCell(s, cx + side[0] * k2, cy + side[1] * k2)) n++;
+        if (n) ev(s, "icesheet", { x: cx + 0.5, y: cy + 0.5, n });
+      }
       if (shotSolid(s, sh.x, sh.y, sh.h)) {
-        // fire smashes urns and cracked walls and lights torches; everything else just stops it
+        // fire smashes urns and lights torches; everything else just stops it
         const pr = propAt(s, sh.x, sh.y);
         if (sh.kind === "fire") {
           if (pr && Math.abs((pr.h || 0) + 0.4 - sh.h) < 0.8) breakProp(s, pr);
           if (cellAt(s, sh.x, sh.y) === "T" && sh.h < 2.6) lightTorch(s, Math.floor(sh.x), Math.floor(sh.y));
         }
         sh.x -= sh.vx * dt / steps; sh.y -= sh.vy * dt / steps;
-        sh.life = 0;
-        if (sh.kind === "fire") explode(s, sh); else if (sh.kind === "flame") ev(s, "flamewall", { x: sh.x, y: sh.y }); else ev(s, "clatter", { x: sh.x, y: sh.y });
+        if (mine) end(); else { sh.life = 0; if (sh.kind === "flame") ev(s, "flamewall", { x: sh.x, y: sh.y }); else ev(s, "clatter", { x: sh.x, y: sh.y }); }
         break;
       }
-      if (sh.kind === "fire") {
+      if (mine) {
         for (const e of s.enemies) {
           if (!e.alive) continue;
           if (e.type !== "dragon" && Math.abs((e.h || 0) + 0.55 - sh.h) > (e.type === "gargoyle" ? 0.8 : 0.65)) continue; // flew over or under it
           const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < c.r + sh.r);
-          if (c) {
+          if (!c) continue;
+          if (sh.kind === "fire") {
+            e.frozen = 0; // fire thaws
             if (e.state === "bones") burnBones(s, e);
             else damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, true, 5, c);
-            sh.hitEnemy = e; sh.life = 0; explode(s, sh); break;
-          }
+            sh.hitEnemy = e;
+          } else if (sh.kind === "ice") {
+            if (e.state !== "bones") { damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, false, 2, c); freezeEnemy(s, e, FREEZE_TIME); }
+          } else if (sh.kind === "lift") liftEnemy(s, e, LIFT_TIME);
+          end(); break;
         }
       } else if (Math.hypot(p.x - sh.x, p.y - sh.y) < R + sh.r && Math.abs(p.h + 0.6 - sh.h) < 0.9) {
-        hurtPlayer(s, sh.x - sh.vx, sh.y - sh.vy); sh.life = 0;
+        hurtPlayer(s, sh.x - sh.vx, sh.y - sh.vy, sh.dmg || 1); sh.life = 0;
       }
     }
   }
@@ -757,6 +967,19 @@ function updateEnemies(s, dt) {
   for (const e of s.enemies) {
     if (!e.alive) continue;
     e.t += dt; e.hurt = Math.max(0, e.hurt - dt); e.cd = Math.max(0, e.cd - dt);
+    // lifted by Levitate: floats up helpless, then drops
+    if (e.lift > 0) {
+      e.liftH = Math.min(1.1, (e.liftH || 0) + dt * 2.5);
+      if (e.state === "wind" || e.state === "strike") e.state = "walk";
+      if ((e.lift -= dt) <= 0) {
+        e.lift = 0; ev(s, "drop", { x: e.x, y: e.y, kind: e.type });
+        if (e.type === "gargoyle") { e.h = 0; kill(s, e, false); } else damageEnemy(s, e, 1, e.x, e.y, false, 0);
+      }
+      continue;
+    }
+    e.liftH = Math.max(0, (e.liftH || 0) - dt * 6);
+    // frozen solid by ice: can't move or attack until it thaws (fire thaws it at once; the staff shatters it)
+    if (e.frozen > 0) { e.frozen -= dt; if (e.state === "wind" || e.state === "strike") e.state = "walk"; continue; }
     // stunned by lightning: frozen in place (the dragon drops whatever it was doing and its head sags)
     if (e.stun > 0) {
       if (e.type === "dragon") { if (e.state !== "idle") { e.state = "recover"; e.st = Math.max(e.st, e.stun); e.mouth = 0; } e.stun = 0; }
@@ -774,8 +997,8 @@ function updateEnemies(s, dt) {
     if (e.type === "hollow") {
       if (e.aggro) { vx = dx / d; vy = dy / d; }
       else { vx = e.hx + Math.cos(e.t * 0.7) * 1.2 - e.x; vy = e.hy + Math.sin(e.t * 0.9) * 0.8 - e.y; }
-      if (d < e.r + R + 0.05 && level) hurtPlayer(s, e.x, e.y);
-      const sp = e.hurt > 0 ? 0 : def.speed;
+      if (d < e.r + R + 0.05 && level) hurtPlayer(s, e.x, e.y, e.dmg);
+      const sp = e.hurt > 0 ? 0 : def.speed * (e.spd || 1);
       vx *= sp; vy *= sp;
     } else if (e.type === "skeleton") {
       e.st -= dt;
@@ -784,13 +1007,13 @@ function updateEnemies(s, dt) {
       } else if (e.state === "rise") {
         if (e.st <= 0) { e.state = "walk"; e.hp = e.maxHp; }
       } else if (e.state === "wind") {
-        if (e.st <= 0) { e.state = "strike"; e.st = 0.25; if (d < 1.3 && level) hurtPlayer(s, e.x, e.y); ev(s, "strike", { x: e.x, y: e.y }); }
+        if (e.st <= 0) { e.state = "strike"; e.st = 0.25; if (d < 1.3 && level) hurtPlayer(s, e.x, e.y, e.dmg); ev(s, "strike", { x: e.x, y: e.y }); }
       } else if (e.state === "strike") {
         if (e.st <= 0) { e.state = "walk"; e.cd = 0.6; }
       } else {
         if (e.aggro) {
           if (d < 1.0 && e.cd <= 0) { e.state = "wind"; e.st = 0.45; }
-          else if (d > 0.7) { vx = dx / d * def.speed; vy = dy / d * def.speed; }
+          else if (d > 0.7) { vx = dx / d * def.speed * (e.spd || 1); vy = dy / d * def.speed * (e.spd || 1); }
         }
         if (e.hurt > 0) { vx = vy = 0; }
       }
@@ -802,7 +1025,7 @@ function updateEnemies(s, dt) {
       if (e.state === "wind") {
         if (e.st <= 0) {
           const sh0 = eh + 0.55, th = p.h + 0.6, sp = 5, tt = d / sp;
-          s.shots.push({ kind: "spit", x: e.x + dx / d * 0.3, y: e.y + dy / d * 0.3, h: sh0, vh: (th - sh0) / tt, vx: dx / d * sp, vy: dy / d * sp, r: 0.18, life: 3, t: 0 });
+          s.shots.push({ kind: "spit", x: e.x + dx / d * 0.3, y: e.y + dy / d * 0.3, h: sh0, vh: (th - sh0) / tt, vx: dx / d * sp, vy: dy / d * sp, r: 0.18, life: 3, t: 0, dmg: e.dmg });
           ev(s, "spit", { x: e.x, y: e.y }); sfx("cast");
           e.state = "walk"; e.cd = 2.2 + Math.random() * 0.8;
         }
@@ -818,7 +1041,13 @@ function updateEnemies(s, dt) {
   const live = s.enemies.filter((e) => e.alive && e.state !== "bones" && e.type !== "dragon");
   for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
     const a = live[i], b = live[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
-    if (d > 0 && d < min) { const push = (min - d) / 2; move(s, a, -dx / d * push, -dy / d * push, a.r); move(s, b, dx / d * push, dy / d * push, b.r); }
+    if (d > 0 && d < min) {
+      // frozen or floating enemies hold still; the other one gets pushed aside
+      const fa = a.frozen > 0 || a.lift > 0, fb = b.frozen > 0 || b.lift > 0;
+      if (fa && fb) continue;
+      const push = min - d, ka = fa ? 0 : fb ? 1 : 0.5, kb = fb ? 0 : fa ? 1 : 0.5;
+      move(s, a, -dx / d * push * ka, -dy / d * push * ka, a.r); move(s, b, dx / d * push * kb, dy / d * push * kb, b.r);
+    }
   }
 }
 
@@ -831,7 +1060,7 @@ function updateWorld(s, dt) {
     for (let y = room.y0 - 1; y <= room.y1 + 1; y++) for (let x = room.x0 - 1; x <= room.x1 + 1; x++) s.seen[y * s.m.w + x] = 1;
     if (!s.seenRooms.has(room.name)) {
       s.seenRooms.add(room.name);
-      const dark = !s.m.torches.some((t) => s.lit.has(`${t.x},${t.y}`) && t.x >= room.x0 - 1 && t.x <= room.x1 + 1 && t.y >= room.y0 - 1 && t.y <= room.y1 + 1);
+      const dark = !room.outdoor && !s.m.torches.some((t) => s.lit.has(`${t.x},${t.y}`) && t.x >= room.x0 - 1 && t.x <= room.x1 + 1 && t.y >= room.y0 - 1 && t.y <= room.y1 + 1);
       ev(s, "room", { name: room.name, hint: room.hint, dark });
     }
   }
@@ -857,7 +1086,21 @@ function updateWorld(s, dt) {
     else if (it.type === "tome") { p.fireLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "tome"); sfx("power"); }
     else if (it.type === "heart") { p.maxHp++; p.hp = p.maxHp; it.taken = true; s.stats.upgrades++; ev(s, "heartup"); sfx("power"); }
     else if (it.type === "staff") { p.staffLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "staff"); sfx("power"); }
-    else if (it.type === "scroll") { if (!p.spells.includes(it.spell)) p.spells.push(it.spell); p.spells.sort((a, b) => SPELL_ORDER.indexOf(a) - SPELL_ORDER.indexOf(b)); p.spell = it.spell; it.taken = true; s.stats.upgrades++; ev(s, "learn", { spell: it.spell }); sfx("power"); }
+    else if (it.type === "scroll") {
+      it.taken = true; s.stats.upgrades++; sfx("power");
+      if (ELEMENTS[it.spell]) {
+        if (!p.elements.includes(it.spell)) p.elements.push(it.spell);
+        p.elements.sort((a, b) => ELEMENT_ORDER.indexOf(a) - ELEMENT_ORDER.indexOf(b));
+        // Levitate is how you cross things, so it goes straight onto the third button if no button has it yet
+        let slot = -1;
+        if (it.spell === "levitate" && !p.loadout.some((b) => b.el === "levitate")) { slot = 2; p.loadout[2] = { el: "levitate", shape: "self" }; }
+        ev(s, "learn", { spell: it.spell, element: true, slot });
+      } else {
+        if (!p.spells.includes(it.spell)) p.spells.push(it.spell);
+        p.spells.sort((a, b) => SPELL_ORDER.indexOf(a) - SPELL_ORDER.indexOf(b)); p.spell = it.spell;
+        ev(s, "learn", { spell: it.spell });
+      }
+    }
   }
   // chests open when you walk up to them
   for (const pr of Object.values(s.props)) {
@@ -881,11 +1124,11 @@ export function respawn(s) {
   const p = s.p;
   [p.x, p.y] = s.checkpoint;
   p.hp = p.maxHp; p.mana = p.maxMana; p.inv = 1.5; p.kx = p.ky = 0; p.melee = p.cast = 0; p.lev = 0; p.safeX = p.x; p.safeY = p.y;
-  p.h = topAt(s, p.x, p.y); p.falling = false; p.vh = 0; p.torch = false; p.charging = -1; p.quickT = 0;
+  p.h = topAt(s, p.x, p.y); p.falling = false; p.vh = 0; p.torch = false; p.charging = -1; p.quickT = 0; p.cloakT = 0;
   s.shots = [];
   for (const e of s.enemies) {
     if (!e.alive) continue;
-    e.x = e.hx; e.y = e.hy; e.h = e.hh || 0; e.hp = e.maxHp; e.aggro = false; e.kx = e.ky = 0;
+    e.x = e.hx; e.y = e.hy; e.h = e.hh || 0; e.hp = e.maxHp; e.aggro = false; e.kx = e.ky = 0; e.frozen = e.lift = e.liftH = 0;
     e.state = e.type === "dragon" ? "idle" : "walk";
     if (e.type === "dragon") resetDragon(e);
   }
