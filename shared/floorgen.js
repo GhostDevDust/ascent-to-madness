@@ -5,6 +5,8 @@
 
 // floor 1 is the handmade castle; tier goes up by one every 2 or 3 floors after that (3, 2, 3, 2…)
 export const tierOf = (floor) => Math.floor((floor - 1) * 0.4);
+// Morvane waits on this floor, in his throne room (the stairs down are behind him)
+export const THRONE = 5;
 
 function rng(seed) {
   let s = (seed * 2654435761) >>> 0 || 1;
@@ -24,8 +26,10 @@ export function generateFloor(floor, player, seed = (Math.random() * 1e9) | 0) {
 
   // ---- rooms: rectangles that don't touch
   const rooms = [];
+  const throne = floor === THRONE; // Morvane's floor: room 1 is his throne room, big, and the stairs are in it
   for (let tries = 0; tries < 400 && rooms.length < 10; tries++) {
-    const w = ri(5, 11), h = ri(5, 8), x0 = ri(2, W - w - 2), y0 = ri(2, H - h - 2);
+    const big = throne && rooms.length === 1;
+    const w = big ? 15 : ri(5, 11), h = big ? 11 : ri(5, 8), x0 = ri(2, W - w - 2), y0 = ri(2, H - h - 2);
     const rm = { x0, y0, x1: x0 + w - 1, y1: y0 + h - 1 };
     if (rooms.some((o) => rm.x0 <= o.x1 + 3 && rm.x1 >= o.x0 - 3 && rm.y0 <= o.y1 + 3 && rm.y1 >= o.y0 - 3)) continue;
     rooms.push(rm);
@@ -48,18 +52,24 @@ export function generateFloor(floor, player, seed = (Math.random() * 1e9) | 0) {
   // ---- start and stairs: the stairs go in the room furthest (by the joins) from the start
   const start = 0, hops = rooms.map(() => Infinity); hops[start] = 0;
   for (let changed = true; changed;) { changed = false; for (const [a, b] of edges) { if (hops[a] + 1 < hops[b]) { hops[b] = hops[a] + 1; changed = true; } if (hops[b] + 1 < hops[a]) { hops[a] = hops[b] + 1; changed = true; } } }
-  let stairs = 1; rooms.forEach((rm, i) => { if (i !== start && (hops[i] > hops[stairs] || (hops[i] === hops[stairs] && Math.abs(rm.cx - rooms[start].cx) > Math.abs(rooms[stairs].cx - rooms[start].cx)))) stairs = i; });
+  let stairs = 1; if (!throne) rooms.forEach((rm, i) => { if (i !== start && (hops[i] > hops[stairs] || (hops[i] === hops[stairs] && Math.abs(rm.cx - rooms[start].cx) > Math.abs(rooms[stairs].cx - rooms[start].cx)))) stairs = i; });
 
   // ---- what kind of room each one is, and what's in it
   const STRUCTURES = [], CHEST_CONTENTS = {}, ITEMS = [], names = new Set();
   const enemies = [];
   rooms.forEach((rm, i) => {
     const w = rm.x1 - rm.x0 + 1, h = rm.y1 - rm.y0 + 1;
-    let kind = i === start || i === stairs ? "plain" : pick(["hall", "library", "crypt", "pit", "chapel", "plain", "plain"]);
+    let kind = throne && i === stairs ? "throne" : i === start || i === stairs ? "plain" : pick(["hall", "library", "crypt", "pit", "chapel", "plain", "plain"]);
     if (kind === "hall" && (w < 7 || h < 6)) kind = "plain";
     if (kind === "pit" && (w < 7 || h < 6)) kind = "crypt";
     rm.kind = kind;
-    let name; do { name = `The ${pick(ADJ)} ${pick(NOUN[kind])}`; } while (names.has(name)); names.add(name); rm.name = name;
+    let name; if (kind === "throne") name = "The Throne of Morvane"; else do { name = `The ${pick(ADJ)} ${pick(NOUN[kind])}`; } while (names.has(name)); names.add(name); rm.name = name;
+    if (kind === "throne") { // two rows of pillars and a long carpet up to where he waits
+      for (let y = rm.y0 + 2; y <= rm.y1 - 2; y += 3) { set(rm.x0 + 2, y, "|"); set(rm.x1 - 2, y, "|"); }
+      for (let y = rm.y0; y <= rm.y1; y++) set(rm.cx, y, "r");
+      enemies.push({ rm, type: "M", at: [rm.cx, rm.y0 + 2] });
+      return;
+    }
     if (kind === "hall") for (let y = rm.y0 + 1; y < rm.y1; y += 3) for (let x = rm.x0 + 1; x < rm.x1; x += 3) if (y > rm.y0 && x > rm.x0) set(x, y, "|");
     if (kind === "library") for (let y = rm.y0 + 1; y < rm.y1; y += 2) for (let x = rm.x0 + 1; x < rm.x1; x++) if ((x - rm.x0) % 4 !== 0) set(x, y, "b");
     if (kind === "chapel") for (let y = rm.y0; y <= rm.y1; y++) set(rm.cx, y, "r");
@@ -142,12 +152,13 @@ export function generateFloor(floor, player, seed = (Math.random() * 1e9) | 0) {
   if (r() < 0.7) { const rm = rooms[ri(1, rooms.length - 1)], c = freeCell(rm); if (c) set(c[0], c[1], "p"); }
 
   // ---- the dead take their places, the stairs go down, you arrive
-  for (const e of enemies) { const c = freeCell(e.rm); if (c) set(c[0], c[1], e.type); }
-  const S = rooms[stairs]; set(S.cx, S.cy, "X");
+  for (const e of enemies) { const c = e.at || freeCell(e.rm); if (c) set(c[0], c[1], e.type); }
+  const S = rooms[stairs]; if (throne) set(S.cx, S.y1 - 1, "X"); else set(S.cx, S.cy, "X");
   const A = rooms[start]; set(A.cx, A.cy, "P");
 
   // a corridor that cut through a gargoyle's perch takes the perch too
   for (let i = STRUCTURES.length - 1; i >= 0; i--) { const [x, y] = STRUCTURES[i].cells[0]; if (at(x, y) !== "g") STRUCTURES.splice(i, 1); }
-  const ROOMS = rooms.map((rm) => ({ name: rm.name, x0: rm.x0, y0: rm.y0, x1: rm.x1, y1: rm.y1, spawn: [rm.cx + 0.5, rm.cy + 0.5] }));
+  const ROOMS = rooms.map((rm) => ({ name: rm.name, x0: rm.x0, y0: rm.y0, x1: rm.x1, y1: rm.y1, spawn: [rm.cx + 0.5, rm.cy + 0.5], ...(rm.kind === "throne" ? { boss: "throne" } : {}) }));
+  if (throne) LIT_ROOMS.push("The Throne of Morvane");
   return { MAP: g.map((row) => row.join("")), ROOMS, STRUCTURES, LIT_ROOMS, CHEST_CONTENTS, ITEMS, OX: 0, WOOD: null, floor, tier, seed };
 }

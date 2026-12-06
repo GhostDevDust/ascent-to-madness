@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
 import { buildOutdoors } from "./outdoors.js";
-import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite } from "./creatures.js";
+import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, archmageSprite } from "./creatures.js";
 import { stoneWall, contactShadow } from "./stone.js";
 import { theme } from "./theme.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
@@ -613,7 +613,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         if (ring.visible) { const k = Math.min(1, Math.max(0, 1 - e.st / 0.6)); ring.scale.setScalar(0.75 * (0.5 + 0.5 * k)); ring.position.set(e.aimX, 0.03, e.aimY); ring.material.opacity = 0.4 + 0.5 * k; }
         continue;
       }
-      const size = { hollow: 1.45, skeleton: 1.5, spider: 1.3, slime: e.small ? 0.75 : 1.2 }[e.type] || 1.25;
+      const size = { hollow: 1.45, skeleton: 1.5, spider: 1.3, slime: e.small ? 0.75 : 1.2, archmage: 2.7 }[e.type] || 1.25;
       const b = bbFor(e, size);
       const thread = e.type === "spider" ? threadFor(e) : null;
       if (!e.alive) { b.hide(true); if (rings.has(e)) rings.get(e).visible = false; if (thread) thread.visible = false; continue; }
@@ -634,6 +634,12 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       } else if (e.type === "slime") {
         const k = e.state === "hop" ? e.hopK || 0 : 0, squash = e.state === "hop" ? Math.sin(k * Math.PI) * 0.9 : -0.5 + Math.sin(e.t * 5) * 0.25;
         cv = slimeSprite(squash, !!e.small); lift = (e.state === "hop" ? Math.sin(k * Math.PI) * 0.4 : 0) - 0.06;
+      } else if (e.type === "archmage") {
+        cv = archmageSprite(Math.floor(e.t * 4), e.state === "wind" || e.state === "speak" || e.spiral > 0 ? "cast" : "idle");
+        lift = 0.12 + Math.sin(e.t * 2) * 0.08; // he floats, just off the floor
+        if ((e.vis ?? 1) < 1 && Math.random() > (e.vis ?? 1)) { b.hide(true); continue; } // flickering as he blinks away
+        b.flash(e.state === "wind" && Math.floor(e.t * 8) % 2 === 0, 0x0b2a12);
+        if (Math.random() < 0.25) burst(e.x + (Math.random() - 0.5) * 0.8, e.y + (Math.random() - 0.5) * 0.8, 1, ["9", "a", "3"], 0.2 + Math.random() * 0.4, 0.15, 0.05);
       } else { cv = sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0); lift = -0.05; }
       const up = (e.liftH || 0) > 0 ? e.liftH + Math.sin(t * 3 + e.x) * 0.06 : 0;
       b.set(flipCanvas(cv, flip), e.x, e.y, lift + (e.h || 0) + up + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
@@ -642,7 +648,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       if (up > 0.05 && Math.random() < 0.3) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["4", "8"], (e.h || 0) + up, 0.2, 0.05);
       if (e.frozen > 0 && Math.random() < 0.08) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["8", "7"], (e.h || 0) + 0.3 + Math.random() * 0.8, 0.15, 0.045);
       const ring = ringFor(e);
-      ring.visible = e.state === "wind";
+      ring.visible = e.state === "wind" && e.type !== "archmage";
       if (ring.visible) {
         const reach = e.type === "spider" ? 2.2 : 1.3, k = Math.min(1, Math.max(0, 1 - e.st / 0.45));
         ring.scale.setScalar(reach * (0.6 + 0.4 * k)); ring.position.set(e.x, 0.03, e.y);
@@ -682,22 +688,30 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     }
     for (; il < ITEM_LIGHTS; il++) itemLights[il].intensity = 0;
 
+    // your familiar flutters at your shoulder
+    if (s.fam) {
+      const f = s.fam, b = bbFor(f, 0.55, false);
+      b.hide(false);
+      b.set(flipCanvas(sprite("fam", Math.floor(f.t * 8)), f.face < 0), f.x, f.y, f.h - 0.3, faceCam(f.x, f.y));
+    }
+    for (const [thing, b] of bbs) if (thing.isFam && thing !== s.fam) { b.dispose(); bbs.delete(thing); }
+
     // shots: fireballs glow and light the walls as they fly; bones tumble
     const live = new Set();
     let sl = 0;
     for (const sh of s.shots) {
       live.add(sh);
-      if (sh.kind === "fire" || sh.kind === "flame" || sh.kind === "spit" || sh.kind === "ice" || sh.kind === "lift") {
+      if (sh.kind === "fire" || sh.kind === "flame" || sh.kind === "spit" || sh.kind === "ice" || sh.kind === "lift" || sh.kind === "fam") {
         let spr = fireSprites.get(sh);
         if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
-        const mats = sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : sh.kind === "fire" ? myFireMats : fireSpriteMats;
+        const mats = sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : sh.kind === "fire" || sh.kind === "fam" ? myFireMats : fireSpriteMats;
         spr.material = mats[Math.floor(sh.t * 14) % 2];
-        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.kind === "ice" ? 0.34 : sh.kind === "lift" ? 0.44 + Math.sin(sh.t * 12) * 0.04 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
+        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.kind === "fam" ? 0.22 : sh.kind === "ice" ? 0.34 : sh.kind === "lift" ? 0.44 + Math.sin(sh.t * 12) * 0.04 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
         const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : sh.h;
         spr.position.set(sh.x, fy, sh.y);
         const near = Math.hypot(sh.x - cx, sh.y - cz);
         spr.visible = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
-        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(SHOT_COLOR[sh.kind] ?? (sh.kind === "fire" ? theme.hex : 0x39ff6a)); }
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(SHOT_COLOR[sh.kind] ?? (sh.kind === "fire" || sh.kind === "fam" ? theme.hex : 0x39ff6a)); if (sh.kind === "fam") L.intensity = 1.6; }
         if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["U", "S"], fy, 0.25, 0.05);
         if ((sh.kind === "ice" || sh.kind === "lift") && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, sh.kind === "ice" ? ["8", "7"] : ["4", "8"], fy, 0.2, 0.045);
       } else {

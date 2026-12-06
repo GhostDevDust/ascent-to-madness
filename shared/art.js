@@ -16,6 +16,9 @@ export const PAL = {
   "c": "#2f1e11", // dark wood
   "d": "#5e4226", // wood
   "e": "#9a7244", // light wood
+  "f": "#e8c860", // gold
+  "g": "#cfeeff", // pale lightning
+  "h": "#ff7a3a", // ember orange
 };
 
 // ---------- sprite helpers ----------
@@ -323,7 +326,64 @@ const DIGITS = {
   "9": ["888", "8.8", "888", "..8", "888"], "x": ["...", "8.8", ".8.", "8.8", "..."],
 };
 
+// ---------- satchel items (16x16) and the familiar ----------
+const ETHER = mirror([
+  "........", "........", "........",
+  "......d7", "......c6", ".......7", "......76",
+  ".....7s4", "....7s4s", "...7s44s", "...7s4s4", "...7ss44", "....7ss4", ".....777",
+  "........", "........",
+].map((r) => r.replace(/s/g, "3")));
+const ELIXIR = mirror([
+  "........", "........",
+  "......ff", ".......8", ".......7", "......78",
+  ".....7f9", "....7ff9", "...79f99", "...7f999", "...7ff9f", "....7ff9", ".....777",
+  "........", "........", "........",
+]);
+const FLASK = mirror([
+  "........", "........", "........",
+  "......dd", ".......7", ".......7", "......76",
+  ".....76g", "....76gg", "....7g8g", "....7gg8", ".....7gg", "......77",
+  "........", "........", "........",
+]);
+const WAYSTONE = [
+  "................", "................", "................",
+  "......5666......", ".....566666.....", ".....56a6a6.....", "....5669996.....",
+  "....566a6a66....", "....56669666....", "....56a9a966....", "....56666666....",
+  "....55666666....", "...555555666....", "...1111111111...",
+  "................", "................",
+];
+const EYE = mirror([
+  "........", "........", "........", "........",
+  ".....111", "...11777", "..1778ab", ".17788a9", ".1778ab9", "..1778ab", "...11777", ".....111",
+  "........", "........", "........", "........",
+]);
+const FEATHER = [
+  "................", "................",
+  "...........hf...", "..........hhf...", ".........hhff...", "........hhff....",
+  ".......hhff.....", "......hhff......", ".....hhff.......", "....hhff........",
+  "....hff.........", "...ef...........", "..e.............", ".e..............",
+  "................", "................",
+];
+const EGG = mirror([
+  "........", "........", "........",
+  "......77", ".....778", "....7788", "....7a88", "...77888", "...7888a", "...78888", "...7a888", "....7788", ".....777",
+  "........", "........", "........",
+]);
+// the familiar: a little winged imp in your colours (robe 2-4, magic 9-b)
+const FAM_A = mirror([
+  "........", "........", "........",
+  "......4.", "......43", ".4...333", "434..399", "4334.333", ".433.233", "..433322", "...4.222",
+  "......22", ".......2", "........", "........", "........",
+]);
+const FAM_B = mirror([
+  "........", "........", "........",
+  "......4.", "......43", ".....333", "4....399", "43...333", "433..233", ".43333222", "..4..222",
+  "......22", "......2.", "........", "........", "........",
+].map((r) => r.slice(0, 8)));
+
 export const SPRITES = {
+  ether: [ETHER], elixir: [ELIXIR], flask: [FLASK], waystone: [WAYSTONE], eye: [EYE], feather: [FEATHER], egg: [EGG],
+  fam: [FAM_A, FAM_B],
   wizard_down: [WIZ_DOWN, walk(WIZ_DOWN)],
   wizard_up: [WIZ_UP, walk(WIZ_UP)],
   wizard_side: [WIZ_SIDE, walk(WIZ_SIDE)],
@@ -342,7 +402,7 @@ for (const [d, rows] of Object.entries(DIGITS)) SPRITES["d" + d] = [rows];
 const cache = new Map();
 // sprites drawn in your colour: the wizard's robe (2 3 4) and magic (9 a b), your fireballs, and the spell icons
 const ROBE_MAP = { "2": "J", "3": "K", "4": "N", "9": "S", a: "U", b: "V" }, SPELL_MAP = { "9": "S", a: "U", b: "V" };
-const themeMap = (name) => (name.startsWith("wizard") ? ROBE_MAP : name === "pfire" || name.startsWith("icon_") ? SPELL_MAP : null);
+const themeMap = (name) => (name.startsWith("wizard") || name === "fam" ? ROBE_MAP : name === "pfire" || name.startsWith("icon_") ? SPELL_MAP : null);
 export function sprite(name, frame = 0, flip = false) {
   const set = SPRITES[name];
   const rows = set[frame % set.length];

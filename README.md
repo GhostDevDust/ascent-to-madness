@@ -1,5 +1,7 @@
 # Dark Castle
 
+Morvane the Mad Archmage rules the Vale of Ashmere from his enchanted castle, and the dead won't stay buried. You are the last wizard of the Order, with a stick from the wood and a little fire. Go down through the castle and end him.
+
 A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first person. Press 1, 2 or 3 at any time to switch; you stay in the same spot, facing the same way.
 
 **Play:** double-click `Play.cmd` (starts a tiny local server and opens http://localhost:8091). Module scripts need http, so opening `game.html` straight from disk won't work.
@@ -13,12 +15,57 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 | Spell buttons | K · L · ; (or X · C · V). Each holds a spell build; set them in the pause menu |
 | Rites | F casts the chosen rite · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next |
 | Drink a potion | R (+2 hearts; carry up to 3) |
+| Satchel | 7 8 9 0 use the item in that slot (controller: R3 / L3 the first two) |
+| Opening | plays the first time you start; I on the title screen plays it again, Esc skips |
 | Switch view | 1 2 3 / Tab |
 | First person | ← → turn, PgUp / PgDn look up and down (Home levels out), A D strafe, click the view for mouse look (left = staff, right = spell button 1, middle = spell button 2) |
 | Xbox controller | A staff · X / RT / RB the three spell buttons · LT cast rite · View next rite · B potion · Y explore/combat · LB map · left stick move · right stick look (swings the camera in HD-2D) · d-pad moves · Menu pause and spell builder. Rumbles when you're hit. |
 | HD-2D | Q / E swing the camera, T tilt-shift on/off |
 | Pixelate | P (per view) |
 | Pause / spell builder / music | Esc / Esc / M |
+
+## The opening
+
+Five paintings tell how Morvane took the vale: the castle under a green aurora, Morvane on his throne, the graveyard rising, the last apprentice on the road, the gate. They were made with the local Stable Diffusion (ComfyUI, DreamShaper 8) and cut down to the game's own palette (purples, greys, greens, bone) as 480×270 pixel art, with slow pans and typed narration. `tools/sd_cutscene.py` makes them: run it with scene names to render new candidates into `art/cutscene/raw/` (2 per scene, about 35 s each on the GTX 970), set the chosen seeds in `PICKS`, then `python tools/sd_cutscene.py --finish` writes `art/cutscene/<scene>.png`.
+
+## Growing stronger
+
+**Levels.** Every kill gives experience (more for tougher things, and more on deeper floors; Vorthrax and Morvane give a lot). Each level fills your hearts and mana and offers **three gifts to choose from** (← → and Enter, 1 2 3, or click):
+
+| | |
+|---|---|
+| Vigor | +1 heart (up to 5 times) |
+| Deep Well | +2 mana (4) |
+| Quick Mind | mana refills 25% faster (3) |
+| Heavy Staff | staff strikes +1 damage (3) |
+| Long Reach | staff reaches 20% further (2) |
+| Spellblade | staff hits restore mana half the time |
+| Might | all your damage +20% (3) |
+| Swift Feet | move 8% faster (3) |
+| Leech | a kill sometimes heals a heart (2) |
+| Fortune | monsters drop items more often (3) |
+| Thorns | whatever hurts you up close takes damage back (3) |
+| Second Wind | once per floor, survive a killing blow |
+| Herbalist | potions heal one more heart (2) |
+| Echo | spells cost nothing one time in five |
+| Far Sight | the scrying map drains half as much |
+| Kindred | your familiar hits harder and fires faster (only once you have one) (3) |
+
+**The satchel** holds four things, used with 7 8 9 0. Monsters drop them now and then, and so do urns (better things deeper down):
+
+| | |
+|---|---|
+| Ether | refills your mana |
+| Elixir | refills hearts and mana |
+| Thunder Flask | lightning bursts out around you (3 damage and a stun to everything close) |
+| Waystone | carries you straight to this floor's stairs |
+| Seer's Eye | the whole floor appears on your map, secrets included |
+| Phoenix Feather | works by itself: if you'd fall, you rise again where you stand, fully healed |
+| Monster Egg | hatches a **familiar**: a little winged imp in your colours that hovers at your shoulder and spits bolts at whatever it can see. It grows (up to level 6) as it lands killing blows, and follows you down the stairs |
+
+## Your colour
+
+In the pause menu, the bottom row picks your colour (Verdant, Amethyst, Crimson, Azure, Gold, Frost, Ember, Ivory). It tints your robe, your staff's glow, every spell you cast and your familiar, in all three views. It's remembered, and it's set up so each player can have their own when multiplayer comes (`shared/theme.js`).
 
 ## Spell builds
 
@@ -71,6 +118,8 @@ The stairs at the bottom of the Lower Halls lead down into a castle that's never
 
 **Getting harder:** every 2-3 floors (floors 4, 6, 9, 11, 14…) the dead grow stronger: +40% health per tier, a little faster, more of them per room, skeletons get back up sooner, gargoyles start appearing from floor 4, and from floor 9 they hit for two hearts. A banner tells you when it happens.
 
+**Floor 5: the Throne of Morvane.** The stairs lie behind his throne, sealed while he lives. Step in and he speaks, then fights: he blinks around the room (get close and he flicks away), throws rings of green fire (slip through a gap) and fans of it at you, raises skeletons and hollows to fight for him, and at half health shouts "Enough!" and adds a spinning spiral and faster everything. He can't be frozen, lifted or knocked back; ice and Lift only make him falter. When he falls the vale is free: an ending, and then the stairs open, and the castle goes on down, endless, for as long as you last.
+
 If you fall on a deeper floor you rise again at the last room you entered on that floor. The top-left corner shows the floor you're on and the deepest you've reached (remembered between runs).
 
 ## Level 1: The Lower Halls
@@ -90,8 +139,10 @@ The Graveyard Road (start, outside: a moonlit road through a dead wood and a fen
 
 - `game.html`: the page: input, view switching and camera swoops, HUD, messages, the first-person staff.
 - `shared/level1.js`: the map (one character per tile, legend at the top) and room names. The map is built from blocks: the lost wood (generated from `WOOD`), the grounds outside (`OUTSIDE`), the castle (`CASTLE`), and more wood around all of it. Castle rooms and structures are written in castle coordinates and shifted by `OX` / `OY`. Edit the strings to change the level.
-- `shared/floorgen.js`: makes the deeper floors (`generateFloor(floor, player)`) in the same shape as `level1.js`; `tierOf(floor)` is the difficulty step.
-- `shared/game.js`: all game rules (player, enemies, boss, shots, spell builds and rites, items, doors, checkpoints). No drawing. `BUILDS` / `PRESETS` at the top list the twelve builds and the presets.
+- `shared/theme.js`: your colour (robe and spell ramps written into the painter and the sprite palette).
+- `art/cutscene/`: the opening's pixel-art paintings; `tools/sd_cutscene.py` makes them.
+- `shared/floorgen.js`: makes the deeper floors (floor 5, `THRONE`, gets Morvane's throne room) (`generateFloor(floor, player)`) in the same shape as `level1.js`; `tierOf(floor)` is the difficulty step.
+- `shared/game.js`: all game rules (player, levels and perks (`PERKS`), the satchel (`ITEMS`), the familiar, enemies, Vorthrax and Morvane, shots, spell builds and rites, items, doors, checkpoints). No drawing. `BUILDS` / `PRESETS` at the top list the twelve builds and the presets.
 - `shared/painter.js`, `shared/hd-wizard.js`, `shared/dragon-art.js`, `shared/creatures.js`: the detailed shaded sprites (HD-2D wizard, the dragon, hollows, skeletons, spiders, slimes, bats). Preview them all at http://localhost:8091/tools/sheet.html
 - `shared/art.js`: palette, every sprite and tile (drawn in code from character grids), sound effects and music.
 - `shared/view-top.js`: the 160×144 top-down renderer.

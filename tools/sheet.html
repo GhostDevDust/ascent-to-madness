@@ -5,13 +5,19 @@
 <div id="out"></div>
 <script type="module">
 // Preview of the detailed sprites, drawn 4x. Open http://localhost:8091/tools/sheet.html
+import "../shared/theme.js"; // fills in your colour (robe and spell ramps)
 import { wizardHD } from "../shared/hd-wizard.js";
 import { fpStaff } from "../shared/fp-staff.js";
+import { archmageSprite } from "../shared/creatures.js";
+import { sprite } from "../shared/art.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, dragonBodyTop, dragonHeadTop, neckTop } from "../shared/dragon-art.js";
 const out = document.getElementById("out");
 const show = (label, cv, k = 4) => { const c = document.createElement("canvas"); c.width = cv.width * k; c.height = cv.height * k; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, c.width, c.height); c.title = label; out.appendChild(c); };
 const h = (t) => out.appendChild(Object.assign(document.createElement("h3"), { textContent: t }));
 const snap = (cv) => { const c = document.createElement("canvas"); c.width = cv.width; c.height = cv.height; c.getContext("2d").drawImage(cv, 0, 0); return c; };
+h("Morvane: idle frames, casting · satchel items · familiar");
+for (let f = 0; f < 2; f++) show("m" + f, archmageSprite(f, "idle"), 4); show("mcast", archmageSprite(0, "cast"), 4);
+for (const n of ["ether", "elixir", "flask", "waystone", "eye", "feather", "egg", "fam"]) show(n, sprite(n, 0), 5);
 h("wizard: idle down / up / right / left, walk frames");
 for (const dir of ["down", "up", "right", "left"]) show(dir, snap(wizardHD({ dir, moving: false, walk: 0, melee: 0, cast: 0, aim: { x: 0, y: 1 }, staffLv: 1 })));
 for (let f = 0; f < 4; f++) show("walk" + f, snap(wizardHD({ dir: "down", moving: true, walk: f / 0.9 + 0.01, melee: 0, cast: 0, aim: { x: 0, y: 1 }, staffLv: 1 })));

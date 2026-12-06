@@ -1,6 +1,6 @@
 // Top-down handheld view: a 160x144 screen, 16-pixel tiles, camera following the wizard, a status bar along the bottom.
 import { dragonBodyTop, dragonHeadTop, neckTop } from "./dragon-art.js";
-import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, cobweb, small } from "./creatures.js";
+import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, cobweb, small, archmageSprite } from "./creatures.js";
 import { surfaces } from "./game.js";
 const HP = 5; // pixels of lift per tile of height
 import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile, outdoorTile, graveTop, treeTop } from "./art.js";
@@ -207,6 +207,9 @@ export function createTopView(cv) {
       else g.drawImage(sprite(it.type), X, Y);
     }
 
+    // your familiar
+    if (s.fam) { const f = s.fam; g.drawImage(sprite("fam", Math.floor(f.t * 8), f.face < 0), Math.round(f.x * T) - 8, Math.round(f.y * T - f.h * HP) - 6); }
+
     // danger rings while an enemy winds up a strike
     for (const e of s.enemies) {
       if (!e.alive || e.state !== "wind") continue;
@@ -253,6 +256,10 @@ export function createTopView(cv) {
           const k = e.state === "hop" ? e.hopK || 0 : 0, sq = e.state === "hop" ? Math.sin(k * Math.PI) * 0.9 : -0.5 + Math.sin(e.t * 5) * 0.25;
           shadow(X, Y, e.small ? 6 : 10);
           creature(slimeSprite(sq, !!e.small), X, Y + 5 - Math.round(Math.sin(k * Math.PI) * 5), e.small ? 10 : 16);
+        } else if (e.type === "archmage") {
+          if ((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || ((e.vis ?? 1) < 1 && Math.random() > e.vis)) return;
+          shadow(X, Y, 10);
+          creature(archmageSprite(Math.floor(e.t * 4), e.state === "wind" || e.state === "speak" || e.spiral > 0 ? "cast" : "idle"), X, Y + 3 - Math.round(Math.sin(e.t * 2) * 1.5), 28, e.face < 0);
         } else if (e.type === "gargoyle") {
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           g.drawImage(sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0, e.face < 0), X - 8, Y - 12);
@@ -300,6 +307,7 @@ export function createTopView(cv) {
         g.drawImage(sprite("pfire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
         if (Math.random() < 0.6) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 20, vy: -sh.vy * 2 + (Math.random() - 0.5) * 20, life: 0.25, c: Math.random() < 0.5 ? "U" : "S" });
       } else if (sh.kind === "spit") g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - 3, Y - 3, 6, 6);
+      else if (sh.kind === "fam") g.drawImage(sprite("pfire", Math.floor(sh.t * 14)), X - 2, Y - 2, 5, 5);
       else if (sh.kind === "ice" || sh.kind === "lift") {
         g.drawImage(sprite(sh.kind === "ice" ? "ice" : "liftorb", Math.floor(sh.t * 14)), X - 4, Y - 4);
         if (Math.random() < 0.5) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 16, vy: -sh.vy * 2 + (Math.random() - 0.5) * 16, life: 0.25, c: sh.kind === "ice" ? "8" : "4" });

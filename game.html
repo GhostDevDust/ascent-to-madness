@@ -26,6 +26,20 @@
 .hud .row { display: flex; gap: 4px; align-items: center; }
 .hud .sep { width: 10px; }
 .hud .num { color: #d8d8e0; font-weight: bold; font-size: 1.1rem; margin: 0 6px 0 -2px; }
+.hud .xp, .hud .bag { flex-basis: 100%; }
+.hud .xp { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: #d8d8e0; font-weight: bold; font-size: .95rem; text-shadow: 0 2px 0 #0e0a16; }
+.hud .xpbar { width: 180px; height: 8px; background: #1d1430; border: 2px solid #0e0a16; box-shadow: 0 0 0 1px #4b3a6b; }
+.hud .xpbar i { display: block; height: 100%; background: var(--spell, #39ff6a); box-shadow: 0 0 8px var(--spell, #39ff6a); }
+.hud .bag { display: flex; gap: 6px; margin-top: 6px; }
+.hud .bag .bs { position: relative; width: 44px; height: 44px; background: rgba(14,10,22,.75); border: 2px solid #4b3a6b; display: grid; place-items: center; }
+.hud .bag .bs.empty { opacity: .45; }
+.hud .bag .bs b { position: absolute; left: 2px; top: 0; font-size: .7rem; color: #9a9aa8; }
+.hud .fam { color: var(--spell, #39ff6a); font-size: .85rem; margin-left: 6px; }
+.perks { display: flex; gap: 14px; justify-content: center; margin: 18px 0 10px; flex-wrap: wrap; }
+.perks button { width: 200px; min-height: 120px; padding: 14px; background: #1d1430; color: #d8d8e0; border: 3px solid #4b3a6b; font: inherit; cursor: pointer; text-align: left; }
+.perks button b { display: block; font-size: 1.15rem; color: var(--spell, #39ff6a); margin-bottom: 6px; }
+.perks button small { display: block; margin-top: 8px; color: #9a9aa8; }
+.perks button.sel, .perks button:hover { border-color: var(--spell, #39ff6a); box-shadow: 0 0 18px var(--spell, #39ff6a); transform: translateY(-3px); }
 .bossbar { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(520px, 70vw); z-index: 3; pointer-events: none; text-align: center; }
 .bossbar[hidden] { display: none; }
 .bossbar b { display: block; letter-spacing: .3em; text-transform: uppercase; font-size: .8rem; color: #39ff6a; margin-bottom: 4px; text-shadow: 2px 2px 0 #0e0a16; }
@@ -53,6 +67,20 @@
 .spells .slot.rite.on { border-color: #9a86c4; box-shadow: 0 0 10px rgba(154,134,196,.55); }
 .spells .gap { width: 16px; }
 .spells { padding-bottom: 16px; }
+/* the opening cutscene: SD paintings turned to palette pixel art, slow pans, typed words */
+#cut { position: fixed; inset: 0; z-index: 50; background: #000; display: grid; place-items: center; overflow: hidden; }
+#cut[hidden] { display: none; }
+#cut .frame { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; overflow: hidden; }
+#cut img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; opacity: 0; transition: opacity 1.4s ease; will-change: transform; }
+#cut img.on { opacity: 1; }
+#cut .shade { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.75) 100%), linear-gradient(transparent 60%, rgba(5,3,10,.92) 88%); pointer-events: none; }
+#cut .words { position: absolute; left: 8%; right: 8%; bottom: 7%; color: #e4e4ec; font-size: clamp(14px, 2.1vw, 26px); line-height: 1.5; text-shadow: 0 2px 0 #0e0a16, 0 0 18px #0e0a16; min-height: 3em; letter-spacing: .02em; }
+#cut .words em { color: var(--spell, #39ff6a); font-style: normal; text-shadow: 0 0 12px var(--spell, #39ff6a), 0 2px 0 #0e0a16; }
+#cut .skip { position: absolute; right: 2%; top: 2%; color: #7a64a3; font-size: .8rem; letter-spacing: .15em; text-transform: uppercase; }
+#cut .ttl { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: #e4e4ec; opacity: 0; transition: opacity 1.6s; }
+#cut .ttl.on { opacity: 1; }
+#cut .ttl h2 { font-size: clamp(28px, 6vw, 80px); letter-spacing: .25em; margin: 0; color: var(--spell, #39ff6a); text-shadow: 0 0 30px var(--spell, #39ff6a), 0 4px 0 #0e0a16; }
+#cut .ttl p { color: #9a86c4; letter-spacing: .4em; text-transform: uppercase; font-size: clamp(11px, 1.2vw, 15px); }
 .overlay.pause { overflow: auto; place-content: start center; padding-top: 4vh; }
 .builder { display: grid; gap: 8px; margin: 6px auto 0; text-align: left; }
 .brow { display: grid; grid-template-columns: 48px 170px 170px minmax(200px, 420px); gap: 10px; align-items: center; padding: 8px 10px; background: rgba(42,31,61,.55); border: 2px solid #2a1f3d; }
@@ -94,17 +122,19 @@
   <button type="button" data-v="2"><b>3</b>Combat</button>
 </nav>
 <div class="banner" id="banner" hidden><small id="banner-sub"></small><span id="banner-t"></span></div>
-<div class="bossbar" id="bossbar" hidden><b>Vorthrax, the Gloom Wyrm</b><div><i id="bosshp"></i></div></div>
+<div class="bossbar" id="bossbar" hidden><b id="bossname">Vorthrax, the Gloom Wyrm</b><div><i id="bosshp"></i></div></div>
 <div class="toast" id="toast" hidden></div>
+<div id="cut" hidden><div class="frame"><div class="shade"></div><div class="words" id="cutwords"></div><div class="ttl" id="cutttl"><h2>DARK CASTLE</h2><p>the last wizard of the order</p></div><span class="skip" id="cutskip"></span></div></div>
 <div class="overlay" id="ov">
   <h1>Dark Castle</h1>
   <p class="sub">Level 1 · The Lower Halls</p>
-  <p>You are the last wizard of the order. The road ends at the castle gate. Find the way in, and down through its lower halls. Switch views any time: you stay right where you are, facing the same way.</p>
+  <p>Morvane the Mad Archmage rules the Vale of Ashmere from his enchanted castle. You are the last wizard of the order. The road ends at the castle gate. Find the way in, and down through its lower halls. Switch views any time: you stay right where you are, facing the same way.</p>
   <table>
     <tr><td>Move</td><td>Arrows / WASD</td></tr>
     <tr><td>Staff strike</td><td>Space / J</td></tr>
     <tr><td>Spell buttons</td><td>K · L · ; (or X · C · V) · each holds an element + shape: build them in the pause menu (Esc)</td></tr>
     <tr><td>Rites</td><td>F casts · 4 Heal · 5 Disenchant · 6 Enchant · G next</td></tr>
+    <tr><td>Satchel</td><td>7 8 9 0 use what you carry · level up to choose a new gift</td></tr>
     <tr><td>Drink a potion</td><td>R</td></tr>
     <tr><td>Views</td><td>1 scrying map · 2 explore · 3 combat · Tab switches</td></tr>
     <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right / middle: spell buttons 1 and 2)</td></tr>
@@ -112,6 +142,7 @@
     <tr><td>Pause · music</td><td>Esc · M</td></tr>
   </table>
   <p class="go">Press any key</p>
+  <p class="hint">I: watch the opening again</p>
 </div>
 <div class="hud" id="hud"></div>
 <div class="floor" id="floor"></div>
@@ -125,7 +156,7 @@ import { PAL, sprite, staffItem, music, toggleMute, sfx } from "./shared/art.js"
 import { wizardHD } from "./shared/hd-wizard.js";
 import { COLORS, theme, setTheme, swatch } from "./shared/theme.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
-import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey } from "./shared/game.js";
+import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, PERKS, perkChoices, takePerk, ITEMS, xpToNext, SATCHEL } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
 
@@ -184,7 +215,7 @@ function loadLoadout(p) {
 }
 const saveLoadout = () => { try { localStorage.setItem("dc-loadout", JSON.stringify(s.p.loadout)); } catch {} };
 start();
-window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend }); // for tests
+window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, paused, perkWait, picking }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -257,7 +288,7 @@ addEventListener("mousemove", (e) => { if (locked && view === FP && tT >= 1 && !
 // A staff · X or RT cast spell · RB next spell · B potion · Y next view · LB previous view · left stick move · right stick look (camera in HD-2D)
 // Menu pause / start · View pixelate · d-pad also moves
 const pad = { cur: [], prev: [], axes: [0, 0, 0, 0], gp: null };
-const PB = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+const PB = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9, LS: 10, RS: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 function pollPad() {
   const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected) || null;
   pad.gp = gp;
@@ -271,8 +302,9 @@ addEventListener("gamepadconnected", () => { spellKey = ""; toast("Controller co
 // menu-type buttons go through the same handler as the keyboard
 function padMenus() {
   if (!pad.gp) return;
+  if (cut && padHit(PB.MENU)) { handleKey("PadMenu"); pad.prev = pad.cur; return; }
   if (!started) { if ([PB.A, PB.B, PB.X, PB.Y, PB.MENU].some(padHit)) { handleKey("Enter"); pad.prev = pad.cur; } return; } // the start press doesn't also swing
-  if (padHit(PB.MENU) || (paused && padHit(PB.B))) { handleKey("Escape"); return; }
+  if (!picking && (padHit(PB.MENU) || (paused && padHit(PB.B)))) { handleKey("Escape"); return; }
   if (paused) { // the spell builder: d-pad or left stick to move and change, A to pick a preset
     const [lx, ly] = pad.axes, dir = Math.abs(lx) > 0.6 ? (lx > 0 ? "ArrowRight" : "ArrowLeft") : Math.abs(ly) > 0.6 ? (ly > 0 ? "ArrowDown" : "ArrowUp") : null;
     if (dir && dir !== pad.stickDir) handleKey(dir);
@@ -309,6 +341,7 @@ function readInput(dt) {
     pickSpell: hitCode ? digits[hitCode] : null,
     map: view === TOP,
     drink: kb.hit("KeyR") || padHit(PB.B),
+    useItem: ["Digit7", "Digit8", "Digit9", "Digit0"].findIndex((c) => kb.hit(c)) >= 0 ? ["Digit7", "Digit8", "Digit9", "Digit0"].findIndex((c) => kb.hit(c)) : padHit(PB.RS) ? 0 : padHit(PB.LS) ? 1 : -1,
   };
   // keyboard and stick add up, then get clamped to length 1 by the game
   const ix = Rt - L + lx + dx, iy = Dn - U + ly + dy;
@@ -342,7 +375,7 @@ function tip() {
 const big = (cv, n) => { const c = document.createElement("canvas"); c.width = cv.width * n; c.height = cv.height * n; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, c.width, c.height); c.style.width = c.width + "px"; c.style.height = c.height + "px"; return c; };
 let hudKey = "";
 function drawHud() {
-  const p = s.p, k = [p.hp, p.maxHp, p.mana, p.maxMana, p.potions, p.hasKey, p.staffLv, p.fireLv, p.ward, p.quickT > 0, p.cloakT > 0].join();
+  const p = s.p, k = [p.hp, p.maxHp, p.mana, p.maxMana, p.potions, p.hasKey, p.staffLv, p.fireLv, p.ward, p.quickT > 0, p.cloakT > 0, p.lvl, p.xp, p.bag.join("."), p.familiar ? p.familiar.lvl : 0, theme.id, !!pad.gp].join();
   if (k !== hudKey) {
     hudKey = k;
     const h = $("hud"); h.innerHTML = "";
@@ -359,10 +392,23 @@ function drawHud() {
     if (p.ward > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "ICE ARMOR ×" + p.ward }));
     if (p.quickT > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "QUICK" }));
     if (p.cloakT > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "EMBER" }));
+    // level and experience
+    const xp = document.createElement("div"); xp.className = "xp"; h.appendChild(xp);
+    xp.innerHTML = `<span>Lv ${p.lvl}</span><span class="xpbar"><i style="width:${Math.round(100 * p.xp / xpToNext(p.lvl))}%"></i></span>` + (p.familiar ? `<span class="fam">familiar Lv ${p.familiar.lvl}</span>` : "");
+    // the satchel
+    const bag = document.createElement("div"); bag.className = "bag"; h.appendChild(bag);
+    const keys = pad.gp ? ["R3", "L3", "", ""] : ["7", "8", "9", "0"];
+    for (let i = 0; i < SATCHEL; i++) {
+      const id = p.bag[i], slot = document.createElement("div"); slot.className = "bs" + (id ? "" : " empty");
+      if (id) { slot.appendChild(big(sprite(id), 2.5)); slot.title = ITEMS[id].name + ": " + ITEMS[id].desc; }
+      slot.appendChild(Object.assign(document.createElement("b"), { textContent: keys[i] }));
+      bag.appendChild(slot);
+    }
+    document.documentElement.style.setProperty("--spell", theme.css);
   }
   const b = s.bossRef, showBoss = s.boss === "fight" && b?.alive && view !== TOP;
   $("bossbar").hidden = !showBoss;
-  if (showBoss) $("bosshp").style.width = (100 * b.hp / b.maxHp) + "%";
+  if (showBoss) { $("bosshp").style.width = (100 * b.hp / b.maxHp) + "%"; $("bossname").textContent = b.type === "archmage" ? "Morvane, the Mad Archmage" : "Vorthrax, the Gloom Wyrm"; }
 }
 
 // ---------- spell bar: the three spell buttons, then the rites ----------
@@ -494,7 +540,24 @@ function onEvents() {
       case "room": if (!(s.floor > 1 && s.seenRooms.size === 1)) banner(e.name, s.seenRooms.size === 1 ? "Level 1" : ""); if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800);
         else if (e.dark) setTimeout(() => hint("dark", "It's dark in here. Throw a fireball at a torch to light it, hold the Fireball button to raise a flame, or wear an Ember Cloak.", 4.5), 1800);
         break;
-      case "boss": banner("Vorthrax", "The Gloom Wyrm wakes", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
+      case "boss":
+        if (e.kind === "archmage") {
+          banner("Morvane", "The Mad Archmage", true); shake = 0.4;
+          setTimeout(() => toast("“So the Order sends its last. A child, with a stick from my wood.”", 3.4), 1600);
+          setTimeout(() => toast("“Come then. Let me show you what the books taught me.”", 3), 5200);
+          break;
+        }
+        banner("Vorthrax", "The Gloom Wyrm wakes", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
+      case "blink": Wd.burst(e.x, e.y, 22, ["9", "a", "3", "2"], 1.2, 1.2, 0.07); top.burst(e.x, e.y, 14, ["9", "a", "3"]); break;
+      case "raise": Wd.burst(e.x, e.y, 16, ["9", "7", "b"], 0.2, 1, 0.06); top.burst(e.x, e.y, 10, ["9", "7"]); hint("raise", "He raises the dead to fight for him. Strike them down, or ignore them and go for him.", 4); break;
+      case "mcast": if (e.spell === "ring") hint("mring", "A ring of fire: slip through a gap.", 2.5); if (e.spell === "spiral") hint("mspiral", "A spiral! Circle with it, not against it.", 2.5); break;
+      case "morvanerage": banner("Morvane", "“Enough!”", true); shake = 0.7; rumble(0.8, 0.8, 400); Wd.burst(e.x, e.y, 50, ["9", "a", "8", "3"], 1.2, 2, 0.08); break;
+      case "sealed": toast("A green seal burns across the stairs. Not while Morvane lives.", 2.6); break;
+      case "morvanedown":
+        banner("Morvane Falls", "The green light in the spire goes out", true); shake = 1; rumble(1, 1, 900);
+        Wd.burst(e.x, e.y, 90, ["9", "a", "8", "3", "4"], 1.3, 2.6, 0.09); top.burst(e.x, e.y, 40, ["9", "a", "8"], 2);
+        setTimeout(showVictory, 3800);
+        break;
       case "bossdown": banner("The Wyrm Falls", "The portcullis rises", true); shake = 0.9; rumble(1, 1, 600); setTimeout(() => toast("Something glints where it fell: a key."), 2200); break;
       case "potion": hint("potion", "Potion stored. Press R to drink it (+2 hearts).", 3.5) || toast("Potion stored."); break;
       case "drink": toast("You drink the potion. +2 hearts"); break;
@@ -527,11 +590,89 @@ function onEvents() {
         if (loopTurn) { let target = camYawT + loopTurn; while (target - camYaw > Math.PI) target -= Math.PI * 2; while (target - camYaw < -Math.PI) target += Math.PI * 2; camYawT = target; loopTurn = 0; }
         hint("woodback", "However far you walk, the wood leads you back to the castle.", 4);
         break;
+      case "levelup": banner(`Level ${e.lvl}`, "You feel your power grow", false); Wd.burst(s.p.x, s.p.y, 40, ["S", "U", "W", "8"], (s.p.h || 0) + 0.5, 1.6, 0.07); top.burst(s.p.x, s.p.y, 24, ["S", "U", "W"], 1.5); perkWait = 1.1; break;
+      case "item": if (!hint("item_" + e.id, `${e.name}: ${e.desc}. Use it with ${pad.gp ? "R3 / L3" : "7 8 9 0"}.`, 4)) toast(`${e.name} (satchel)`, 1.6); break;
+      case "bagfull": toast("Your satchel is full (four things). Use something first.", 2.2); break;
+      case "emptybag": toast("That satchel slot is empty.", 1.2); break;
+      case "fullmana": toast("Your mana is already full.", 1.4); break;
+      case "useitem": if (e.id === "ether") toast("Ether: your mana floods back."); if (e.id === "elixir") toast("Elixir: fully restored."); sfx("power"); break;
+      case "flask": Wd.burst(e.x, e.y, 40, ["g", "8", "S"], 0.8, 2.4, 0.07); top.burst(e.x, e.y, 30, ["g", "8"], 2); shake = Math.max(shake, 0.5); rumble(0.6, 0.6, 200); break;
+      case "warp": Wd.burst(e.x, e.y, 30, ["S", "W", "8"], 0.8, 1.2); toast("The waystone pulls you through the dark… the stairs are here."); Wd.snap?.(); { const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look); } break;
+      case "reveal": toast("The Seer's Eye opens. The whole floor unfolds on your map (1)."); break;
+      case "featherpassive": toast("The Phoenix Feather works by itself: if you fall, you rise.", 2.5); break;
+      case "hasfamiliar": toast("You already have a familiar.", 1.6); break;
+      case "hatch": banner("A familiar hatches!", "It follows you, and it fights. It grows as it does."); Wd.burst(s.p.x, s.p.y, 30, ["S", "U", "8", "K"], (s.p.h || 0) + 1.1, 1.2); break;
+      case "famlevel": toast(`Your familiar grows stronger (Lv ${e.lvl}).`, 2); break;
+      case "secondwind": banner("Second Wind", "Not yet. Not here."); post.o.hurt = 1; rumble(1, 1, 400); break;
+      case "phoenix": banner("Phoenix Feather", "You rise from the ashes"); Wd.burst(s.p.x, s.p.y, 60, ["h", "f", "8", "S"], 0.3, 2.2, 0.08); top.burst(s.p.x, s.p.y, 30, ["h", "f", "8"], 2); break;
+      case "leech": Wd.burst(s.p.x, s.p.y, 6, ["S", "W"], (s.p.h || 0) + 0.8, 0.5, 0.05); break;
+      case "echo": hint("echo", "Echo: that spell cost nothing.", 2); break;
       case "dead": showEnd(false); break;
       case "win": if (s.floor === 1) showEnd(true); else descend(); break; // the Lower Halls end with a pause; after that it's straight down
     }
   }
 }
+
+// ---------- the opening: how Morvane took the vale ----------
+// paintings made with Stable Diffusion (tools/sd_cutscene.py), cut down to the game's palette as pixel art
+const SCENES = [
+  { img: "vale", pan: [1.18, -3, 3, 1.04, 2, -1], text: "For three hundred years the Order of the Lantern kept the Vale of Ashmere. Then, one autumn night, the light in the high spire turned <em>green</em>." },
+  { img: "archmage", pan: [1.04, 0, 2, 1.2, 0, 5], music: "boss", text: "<em>Morvane</em>, the wisest of the Order, had read too deep in the books that are not to be read. Now he calls himself the Undying King, and the castle bends to his will." },
+  { img: "curse", pan: [1.06, 3, 0, 1.16, -3, -2], text: "His magic seeps out into the land. The dead will not stay buried. One by one, the villages have gone quiet." },
+  { img: "wanderer", pan: [1.2, 0, -4, 1.05, 0, 0], music: "explore", text: "The Order is gone. All but one: its last and least apprentice, with a stick from the wood and a little fire. <em>You.</em>" },
+  { img: "gate", pan: [1.0, 0, 0, 1.22, 0, 4], text: "The road ends at the castle gate. Somewhere far below, Morvane waits on his throne. Go down to him… and end this." },
+];
+const cutEl = $("cut"), cutWords = $("cutwords");
+const cutImgs = SCENES.map((sc) => { const im = new Image(); im.src = `art/cutscene/${sc.img}.png`; im.alt = ""; cutEl.querySelector(".frame").prepend(im); return im; });
+let cut = null; // { i, chars, t, typed, done, onEnd }
+function playIntro(onEnd) {
+  cut = { i: -1, onEnd }; cutEl.hidden = false; $("ov").hidden = true;
+  $("cutskip").textContent = pad.gp ? "A next · Menu skip" : "any key: next · Esc: skip";
+  document.documentElement.style.setProperty("--spell", theme.css);
+  nextScene();
+}
+function nextScene() {
+  const c = cut; c.i++;
+  cutImgs.forEach((im) => im.classList.remove("on"));
+  if (c.i >= SCENES.length) { // the title, then the game
+    cutWords.innerHTML = ""; $("cutttl").classList.add("on"); c.title = 3.2; return;
+  }
+  const sc = SCENES[c.i], im = cutImgs[c.i], [s0, x0, y0, s1, x1, y1] = sc.pan;
+  im.style.transition = "none"; im.style.transform = `scale(${s0}) translate(${x0}%, ${y0}%)`;
+  void im.offsetWidth; // restart the slow pan
+  im.style.transition = "opacity 1.4s ease, transform 11s linear"; im.classList.add("on");
+  im.style.transform = `scale(${s1}) translate(${x1}%, ${y1}%)`;
+  if (sc.music) music(sc.music);
+  c.text = sc.text; c.plain = sc.text.replace(/<[^>]+>/g, ""); c.typed = 0; c.t = -0.9; c.hold = 0;
+  cutWords.innerHTML = ""; sfx("door");
+}
+// typed letters keep the <em> highlights: reveal the first n visible characters of the html
+function typedHtml(html, n) { let out = "", k = 0; for (const part of html.split(/(<[^>]+>)/)) { if (part.startsWith("<")) { out += part; continue; } const take = part.slice(0, Math.max(0, n - k)); out += take; k += part.length; if (k >= n) break; } return out + (n < Infinity ? "" : ""); }
+function cutTick(dt) {
+  const c = cut; if (!c) return;
+  if (c.title !== undefined) { if ((c.title -= dt) <= 0) endIntro(); return; }
+  c.t += dt;
+  if (c.t > 0 && c.typed < c.plain.length) {
+    const before = Math.floor(c.typed); c.typed = Math.min(c.plain.length, c.t * 38);
+    if (Math.floor(c.typed) !== before) cutWords.innerHTML = typedHtml(c.text, Math.floor(c.typed)) + "<span style='opacity:.5'>▌</span>";
+    if (c.typed >= c.plain.length) cutWords.innerHTML = c.text;
+  } else if (c.typed >= c.plain.length && (c.hold += dt) > 4.5) nextScene(); // read time, then on
+}
+function cutKey(code) {
+  if (code === "Escape" || code === "PadMenu") return endIntro();
+  const c = cut;
+  if (c.title !== undefined) return endIntro();
+  if (c.typed < c.plain.length) { c.typed = c.plain.length; c.t = 99; cutWords.innerHTML = c.text; } // finish the line first
+  else nextScene();
+}
+function endIntro() {
+  const c = cut; cut = null;
+  cutEl.hidden = true; $("cutttl").classList.remove("on");
+  try { localStorage.setItem("dc-intro", "1"); } catch {}
+  music("explore");
+  c?.onEnd?.();
+}
+let introSeen = false; try { introSeen = !!localStorage.getItem("dc-intro"); } catch {}
 
 // ---------- start / pause / end ----------
 const ov = $("ov");
@@ -558,6 +699,52 @@ function showEnd(win) {
   }
   ov.hidden = false; started = false; endT = 0.8;
 }
+// ---------- the ending: Morvane is gone (and the castle still goes down) ----------
+function showVictory() {
+  if (!started) return;
+  document.exitPointerLock?.();
+  const st = s.stats, secs = Math.round((performance.now() - runStart) / 1000);
+  const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+  try { localStorage.setItem("dc-morvane", "1"); } catch {}
+  ov.innerHTML = `<h1>The Vale is Free</h1><p class="sub">Morvane, the Mad Archmage, is no more</p>
+    <p>The green light in the high spire gutters and goes out. Far above, for the first time in a long time, the dead lie still. The last wizard of the Order stands alone in the throne room… but the stairs behind the throne still lead down, into a dark older than Morvane.</p>
+    <table>${statRow("Time", fmt(secs))}${statRow("Level", s.p.lvl)}${statRow("Enemies destroyed", st.kills)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
+    <p class="go">Press any key to go on</p>`;
+  ov.hidden = false; started = false; mode = "victory"; endT = 1.2;
+}
+
+// ---------- level up: pick one of three perks ----------
+let picking = null, perkSel = 0, perkWait = 0;
+function showPerks() {
+  picking = perkChoices(s.p); perkSel = 0;
+  if (!picking.length) { s.p.pendingPerks = 0; picking = null; return; }
+  paused = true; document.exitPointerLock?.();
+  toastEl.hidden = true; $("banner").hidden = true; toastT = bannerT = 0;
+  ov.classList.add("pause"); renderPerks(); ov.hidden = false; sfx("power");
+}
+function renderPerks() {
+  const p = s.p;
+  ov.innerHTML = `<h1>Level ${p.lvl}</h1><p class="sub">Choose a gift</p>
+    <div class="perks">${picking.map((id, i) => `<button type="button" data-perk="${i}" class="${perkSel === i ? "sel" : ""}"><b>${PERKS[id].name}</b>${PERKS[id].desc}${PERKS[id].max > 1 ? `<small>${p.perks[id] || 0} / ${PERKS[id].max}</small>` : ""}</button>`).join("")}</div>
+    <p class="hint">← → choose · Enter takes it${pad.gp ? " · d-pad and A" : ""} · or 1 2 3 · or click</p>`;
+}
+function choosePerk(i) {
+  const id = picking[i]; if (!id) return;
+  takePerk(s, id); picking = null; hudKey = ""; sfx("pickup");
+  paused = false; ov.hidden = true; ov.classList.remove("pause");
+  toast(`${PERKS[id].name}: ${PERKS[id].desc}`, 2.4);
+  if (s.p.pendingPerks > 0) perkWait = 0.4;
+}
+function perkKey(code) {
+  if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowUp") perkSel = (perkSel + picking.length - 1) % picking.length;
+  else if (code === "ArrowRight" || code === "KeyD" || code === "ArrowDown") perkSel = (perkSel + 1) % picking.length;
+  else if (code === "Enter" || code === "Space") return choosePerk(perkSel);
+  else if (/^Digit[123]$/.test(code)) return choosePerk(+code[5] - 1);
+  else return;
+  sfx("empty"); renderPerks();
+}
+ov.addEventListener("click", (e) => { const b = picking && e.target.closest("button[data-perk]"); if (b) choosePerk(+b.dataset.perk); });
+
 // ---------- pause: the spell builder ----------
 // rows: slot 1 element, slot 1 shape, slot 2 element, ... then the presets
 let pauseSel = 0;
@@ -584,7 +771,7 @@ function renderPause() {
     <p class="sub" style="margin-top:14px">Your colour · your robe and every spell you cast</p>
     <div class="colors" id="colors">${COLORS.map((c, k) => `<button type="button" data-color="${c.id}" class="${theme.id === c.id ? "cur" : ""}${pauseSel === NCOLOR0 + k ? " sel" : ""}" title="${c.name}" style="background:linear-gradient(135deg, ${colorPreview(c)})"></button>`).join("")}<span class="cname">${theme.name}</span></div>
     <p class="hint">↑ ↓ choose · ← → change · Enter picks a preset${pad.gp ? " · controller: d-pad / stick, A" : ""} · or click the arrows${locked.length ? ` · still to find: ${locked.join(", ")} (scrolls in the castle)` : ""}</p>
-    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Views", "1 map · Tab switch explore / combat")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
+    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("Views", "1 map · Tab switch explore / combat")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
     <p class="go">Esc / Menu to carry on</p>`;
 }
 // change slot element / shape, cycling through what you've learned
@@ -633,10 +820,12 @@ ov.addEventListener("click", (e) => {
 addEventListener("keydown", (e) => handleKey(e.code));
 function handleKey(code) {
   const e = { code };
+  if (cut) { cutKey(code); return; }
   if (e.code === "KeyM") { const m = toggleMute(); toast(m ? "Sound off" : "Sound on", 1.2); return; }
   if (e.code === "KeyP" && view !== TOP) { pixelFor[view] = pixelFor[view] > 1 ? 1 : 3; post.setPixel(pixelFor[view]); tip(); return; }
   if (e.code === "KeyT" && view === HD) { tiltOn = !tiltOn; tip(); return; }
   if (started) {
+    if (picking) { if (e.code !== "Escape") perkKey(e.code); return; }
     if (e.code === "Escape") { if (paused) { paused = false; ov.hidden = true; ov.classList.remove("pause"); } else showPause(); return; }
     if (paused) { pauseKey(e.code); return; }
     if (e.code === "Digit1") setView(view === TOP ? mapReturn : TOP);
@@ -648,9 +837,11 @@ function handleKey(code) {
     return;
   }
   if (endT > 0) return;
+  if (mode === "title" && (!introSeen || code === "KeyI")) { introSeen = true; music("explore"); playIntro(() => handleKey("Enter")); return; }
   music("explore");
   if (mode === "won") descend();
   else if (mode === "dead") respawn(s);
+  else if (mode === "victory") music("explore");
   else setTimeout(() => toast("Space: staff strike · K / L / ; your three spells · 1 2 3: switch view · Esc: spell builder", 5.5), 2800);
   mode = "play"; started = true; ov.hidden = true;
 }
@@ -664,6 +855,7 @@ function loop(now) {
   pollPad(); padMenus();
   if (!paused) T += dt;
   endT = Math.max(0, endT - dt);
+  cutTick(dt);
   if ((toastT -= dt) <= 0) toastEl.hidden = true;
   if ((bannerT -= dt) <= 0) $("banner").hidden = true;
   if (view === HD && kb.hit("KeyQ")) camYawT -= Math.PI / 8;
@@ -673,6 +865,7 @@ function loop(now) {
   const switching = tT < 1;
   if (switching) tT = Math.min(1, tT + dt / tLen);
   if (started && !switching && !paused) { update(s, dt, readInput(dt)); onEvents(); }
+  if (started && !paused && s.p.pendingPerks > 0 && !s.dead && (perkWait -= dt) <= 0) showPerks(); // a moment after the level-up flourish
   else if (!started) s.time += dt;
   mouseMelee = mouseFire = mouseMid = wheelSpell = false;
   if (s.p.moving && view === FP && !paused) bobT += dt * 9;

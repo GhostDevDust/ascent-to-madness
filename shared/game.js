@@ -57,7 +57,150 @@ const ENEMY = {
   gargoyle: { hp: 3, r: 0.32, speed: 0 },
   spider: { hp: 2, r: 0.3, speed: 2.3 },   // hangs from the ceiling, drops when you come close, skitters and pounces
   slime: { hp: 3, r: 0.34, speed: 2.0 },   // hops at you; splits into two little ones when it dies
+  archmage: { hp: 90, r: 0.42, speed: 0 }, // Morvane: blinks about his throne room, throws green fire, raises the dead
 };
+const BIG = (e) => e.type === "dragon" || e.type === "archmage"; // too big (or too proud) to freeze, lift or knock back
+
+
+// ---------- growing stronger: experience, levels and perks ----------
+// Each level you pick one of three perks. Some stack (up to `max`).
+export const PERKS = {
+  vigor: { name: "Vigor", desc: "+1 heart", max: 5 },
+  well: { name: "Deep Well", desc: "+2 mana", max: 4 },
+  mind: { name: "Quick Mind", desc: "mana refills 25% faster", max: 3 },
+  heavy: { name: "Heavy Staff", desc: "staff strikes +1 damage", max: 3 },
+  reach: { name: "Long Reach", desc: "staff reaches 20% further", max: 2 },
+  spellblade: { name: "Spellblade", desc: "staff hits restore mana (half the time)", max: 1 },
+  might: { name: "Might", desc: "all your damage +20%", max: 3 },
+  swift: { name: "Swift Feet", desc: "move 8% faster", max: 3 },
+  leech: { name: "Leech", desc: "a kill heals a heart (1 in 5)", max: 2 },
+  fortune: { name: "Fortune", desc: "monsters drop items more often", max: 3 },
+  thorns: { name: "Thorns", desc: "whatever hurts you takes damage back", max: 3 },
+  secondwind: { name: "Second Wind", desc: "once per floor, survive a killing blow", max: 1 },
+  herbalist: { name: "Herbalist", desc: "potions heal one more heart", max: 2 },
+  echo: { name: "Echo", desc: "spells cost nothing 1 time in 5", max: 1 },
+  farsight: { name: "Far Sight", desc: "the scrying map drains half as much", max: 1 },
+  bond: { name: "Kindred", desc: "your familiar hits harder and fires faster", max: 3, needs: "familiar" },
+};
+export const xpToNext = (lvl) => Math.round(8 * Math.pow(lvl, 1.4));
+const KILL_XP = { hollow: 3, skeleton: 4, spider: 4, slime: 3, gargoyle: 6, dragon: 60, archmage: 120 };
+export const perk = (p, id) => p.perks?.[id] || 0;
+// three different perks you could still take
+export function perkChoices(p) {
+  const pool = Object.keys(PERKS).filter((k) => perk(p, k) < PERKS[k].max && (!PERKS[k].needs || p[PERKS[k].needs]));
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  return pool.slice(0, 3);
+}
+export function takePerk(s, id) {
+  const p = s.p;
+  p.perks[id] = perk(p, id) + 1;
+  if (id === "vigor") { p.maxHp++; p.hp++; }
+  if (id === "well") { p.maxMana += 2; p.mana += 2; }
+  p.pendingPerks = Math.max(0, (p.pendingPerks || 0) - 1);
+}
+function gainXp(s, n) {
+  const p = s.p;
+  p.xp += Math.round(n);
+  while (p.xp >= xpToNext(p.lvl)) {
+    p.xp -= xpToNext(p.lvl); p.lvl++; p.pendingPerks = (p.pendingPerks || 0) + 1;
+    p.hp = p.maxHp; p.mana = p.maxMana;
+    ev(s, "levelup", { lvl: p.lvl }); sfx("win");
+  }
+}
+
+// ---------- the satchel: things you carry and use (keys 7 8 9 0) ----------
+export const ITEMS = {
+  ether: { name: "Ether", desc: "refills your mana" },
+  elixir: { name: "Elixir", desc: "refills hearts and mana" },
+  flask: { name: "Thunder Flask", desc: "shatters into lightning around you" },
+  waystone: { name: "Waystone", desc: "carries you to this floor's stairs" },
+  eye: { name: "Seer's Eye", desc: "shows the whole floor on your map" },
+  feather: { name: "Phoenix Feather", desc: "if you fall, you rise again where you stand (works by itself)" },
+  egg: { name: "Monster Egg", desc: "something stirs inside: hatch a familiar to fight beside you" },
+};
+export const SATCHEL = 4;
+// what a monster (or an urn) might leave behind; deeper floors drop the better things
+function rollDrop(s, chance) {
+  if (Math.random() > chance * (1 + 0.5 * perk(s.p, "fortune"))) return null;
+  const deep = s.floor || 1, r = Math.random();
+  const table = [["potion", 34], ["ether", 24], ["flask", 12], ["elixir", deep >= 3 ? 7 : 2], ["waystone", 8], ["eye", 6], ["feather", deep >= 3 ? 4 : 1], ["egg", !s.p.familiar && deep >= 2 ? 5 : 0]];
+  let t = r * table.reduce((a, [, w]) => a + w, 0);
+  for (const [k, w] of table) if ((t -= w) <= 0) return k;
+  return "potion";
+}
+function dropItem(s, type, x, y, h = 0) { s.items.push({ type, x, y, h, pop: 0 }); }
+export function useItem(s, i) {
+  const p = s.p, id = p.bag[i];
+  if (!id) { ev(s, "emptybag"); return; }
+  const used = () => { p.bag.splice(i, 1); ev(s, "useitem", { id, name: ITEMS[id].name }); };
+  if (id === "ether") { if (p.mana >= p.maxMana) return ev(s, "fullmana"); p.mana = p.maxMana; used(); sfx("potion"); }
+  else if (id === "elixir") { if (p.hp >= p.maxHp && p.mana >= p.maxMana) return ev(s, "fullhp"); p.hp = p.maxHp; p.mana = p.maxMana; used(); sfx("potion"); }
+  else if (id === "flask") {
+    used(); sfx("boom");
+    const pts = [];
+    for (const e of s.enemies) {
+      if (!e.alive || !hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < 3.5 + c.r)) continue;
+      pts.push([e.x, e.y, (e.h || 0) + 0.6]);
+      if (e.state === "bones") burnBones(s, e); else { damageEnemy(s, e, 3, p.x, p.y, true, 5); if (e.alive) e.stun = 1.2; }
+    }
+    for (const q of pts) ev(s, "bolt", { pts: [[p.x, p.y, p.h + 1], q], hits: 1, quiet: true });
+    ev(s, "flask", { x: p.x, y: p.y });
+  }
+  else if (id === "waystone") {
+    const ex = s.m.exit; if (!ex) return;
+    used(); ev(s, "warp", { x: p.x, y: p.y });
+    // land on open floor next to the stairs
+    for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]]) if (!solidAt(s, ex.x + dx + 0.5, ex.y + dy + 0.5)) { p.x = ex.x + dx + 0.5; p.y = ex.y + dy + 0.5; break; }
+    p.h = topAt(s, p.x, p.y); p.safeX = p.x; p.safeY = p.y; p.inv = 1;
+  }
+  else if (id === "eye") { used(); s.seen.fill(1); for (const sec of Object.values(s.secrets)) sec.noticed = true; ev(s, "reveal"); sfx("power"); }
+  else if (id === "feather") ev(s, "featherpassive");
+  else if (id === "egg") {
+    if (p.familiar) return ev(s, "hasfamiliar");
+    used(); p.familiar = { lvl: 1, xp: 0, kind: "imp" }; s.fam = null; spawnFamiliar(s); ev(s, "hatch"); sfx("power");
+  }
+}
+
+// ---------- the familiar: hatched from an egg, it follows you, spits bolts at what you fight, and grows ----------
+export const FAM_XP = (lvl) => 6 + lvl * 6;
+function spawnFamiliar(s) {
+  const p = s.p;
+  if (!p.familiar) return;
+  s.fam = { isFam: true, x: p.x - 0.6, y: p.y + 0.4, h: p.h + 1.1, t: 0, cd: 1, face: 1 };
+}
+function updateFamiliar(s, dt) {
+  const p = s.p, f = s.fam;
+  if (!p.familiar) return;
+  if (!f) return spawnFamiliar(s);
+  f.t += dt; f.cd -= dt;
+  // hover just behind your shoulder
+  const hx = p.heading ? p.heading[0] : Math.cos(p.face), hy = p.heading ? p.heading[1] : Math.sin(p.face);
+  const tx = p.x - hx * 0.8 + -hy * 0.45, ty = p.y - hy * 0.8 + hx * 0.45;
+  const d0 = Math.hypot(tx - f.x, ty - f.y);
+  if (d0 > 6) { f.x = tx; f.y = ty; } // left behind: it catches up in a blink
+  f.x += (tx - f.x) * Math.min(1, dt * 4); f.y += (ty - f.y) * Math.min(1, dt * 4);
+  f.h += (p.h + 1.15 + Math.sin(f.t * 3) * 0.12 - f.h) * Math.min(1, dt * 5);
+  if (f.cd > 0) return;
+  // the nearest enemy it can see, within reach
+  let best = null, bd = 5.5;
+  for (const e of s.enemies) {
+    if (!e.alive || e.state === "bones" || e.state === "hang") continue;
+    const d = Math.hypot(e.x - f.x, e.y - f.y);
+    if (d < bd && sight(s, f.x, f.y, e.x, e.y, f.h, (e.h || 0) + 0.55)) { best = e; bd = d; }
+  }
+  if (!best) { f.cd = 0.3; return; }
+  const bond = perk(p, "bond"), lvl = p.familiar.lvl;
+  const eh = best.type === "dragon" ? 1.2 : (best.h || 0) + 0.55, sp = 7, dx = best.x - f.x, dy = best.y - f.y, d = Math.hypot(dx, dy) || 1;
+  s.shots.push({ kind: "fam", mine: true, fam: true, x: f.x, y: f.y, h: f.h, vh: (eh - f.h) / (d / sp), vx: dx / d * sp, vy: dy / d * sp, r: 0.16, dmg: 1 + Math.floor(lvl / 2) + bond, life: 1.5, t: 0 });
+  f.cd = Math.max(0.55, 1.5 - lvl * 0.12 - bond * 0.15);
+  f.face = dx > 0 ? 1 : -1;
+  ev(s, "famshot");
+}
+function familiarKill(s) {
+  const fam = s.p.familiar;
+  if (!fam || fam.lvl >= 6) return;
+  if (++fam.xp >= FAM_XP(fam.lvl)) { fam.xp = 0; fam.lvl++; ev(s, "famlevel", { lvl: fam.lvl }); sfx("pickup"); }
+}
 
 const DIRV = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 export function dirOf(a) {
@@ -89,8 +232,8 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
       let c = MAP[y][x];
       const at = { x: x + 0.5, y: y + 0.5 }, out = x < OX;
       if (c === "P") { s.p = carry ? arrive(carry.p, at.x, at.y) : newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; if (out) s.p.face = 0; c = out ? "," : "."; }
-      else if (c === "h" || c === "s" || c === "W" || c === "g" || c === "x" || c === "m") {
-        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle", x: "spider", m: "slime" }[c];
+      else if (c === "h" || c === "s" || c === "W" || c === "g" || c === "x" || c === "m" || c === "M") {
+        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle", x: "spider", m: "slime", M: "archmage" }[c];
         const e = newEnemy(type, at.x, at.y, s.enemies.length, s.tier);
         e.h = e.hh = topAt(s, at.x, at.y);
         if (type === "spider") { e.floorH = e.h; e.h = e.hh = e.h + 2.5; } // up on its thread
@@ -115,7 +258,7 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
     }
     s.m.cells.push(row);
   }
-  s.bossRef = s.enemies.find((e) => e.type === "dragon");
+  s.bossRef = s.enemies.find((e) => BIG(e));
   // hidden cells (H) belong to the cracked wall that hides them
   for (const [k, sec] of Object.entries(s.secrets)) {
     const todo = [[sec.x, sec.y]];
@@ -133,6 +276,7 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
   addDetails(s);
   for (const it of s.items) it.h = topAt(s, it.x, it.y);
   buildWoods(s);
+  spawnFamiliar(s);
   return s;
 }
 
@@ -246,7 +390,8 @@ function tryReturn(s) {
 function newPlayer(x, y) {
   return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, chargeSlot: 0, torchT: 0, ward: 0, wardT: 0, quickT: 0, cloakT: 0, mapT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0,
     spells: ["heal", "disenchant"], spell: "heal", elements: ["fire", "ice"], loadout: DEFAULT_LOADOUT.map((b) => ({ ...b })), lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
-    walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0 };
+    walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0,
+    lvl: 1, xp: 0, perks: {}, pendingPerks: 0, bag: [], familiar: null, windUsed: false };
 }
 // ---------- small details: bats roosting under the ceiling, cobwebs in the corners ----------
 function addDetails(s) {
@@ -299,12 +444,12 @@ function updateBats(s, dt) {
 // down the stairs: same wizard, same gear, fresh on their feet in a new place
 function arrive(p, x, y) {
   return Object.assign(p, { x, y, h: 0, vh: 0, falling: false, safeX: x, safeY: y, safeH: 0, kx: 0, ky: 0, inv: 1.5, melee: 0, cast: 0, fireCd: 0, lev: 0, torch: false, charging: -1,
-    hasKey: false, face: -Math.PI / 2, heading: null, cloakT: 0, quickT: 0 });
+    hasKey: false, face: -Math.PI / 2, heading: null, cloakT: 0, quickT: 0, windUsed: false });
 }
 // tier: how much tougher the dead are on this floor (more health, a little faster, and from tier 3 they hit for two hearts)
 function newEnemy(type, x, y, i, tier = 0) {
-  const hp = type === "dragon" ? ENEMY[type].hp : Math.round(ENEMY[type].hp * (1 + 0.4 * tier));
-  const e = { type, x, y, hx: x, hy: y, hp, maxHp: hp, spd: 1 + 0.07 * tier, dmg: tier >= 3 ? 2 : 1, tier, r: ENEMY[type].r, alive: true, state: type === "dragon" ? "idle" : type === "spider" ? "hang" : "walk",
+  const hp = BIG({ type }) ? ENEMY[type].hp : Math.round(ENEMY[type].hp * (1 + 0.4 * tier));
+  const e = { type, x, y, hx: x, hy: y, hp, maxHp: hp, spd: 1 + 0.07 * tier, dmg: tier >= 3 ? 2 : 1, tier, r: ENEMY[type].r, alive: true, state: BIG({ type }) ? "idle" : type === "spider" ? "hang" : "walk",
     st: 0, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1, aggro: false, cd: 0, face: 1 };
   if (type === "dragon") resetDragon(e);
   return e;
@@ -338,6 +483,61 @@ export function hitCircles(e) {
   out.push({ x: e.head.x, y: e.head.y, r: 0.45, mul: 1.5, head: true });
   return out;
 }
+// ---------- Morvane, the Mad Archmage: blinks around his throne room, throws rings and fans of green fire, raises the dead ----------
+function updateArchmage(s, e, dt, d, dx, dy) {
+  const p = s.p, angry = e.hp <= e.maxHp / 2, room = s.rooms?.find((r) => r.boss === "throne");
+  e.vis ??= 1; e.casts ??= 0;
+  e.h = 0; e.kx = e.ky = 0;
+  if (e.state === "idle") return;
+  if (e.state === "speak") { if (e.cd <= 0) { e.state = "walk"; e.cd = 0.8; } return; } // a word before the fight
+  if (angry && !e.enraged) { e.enraged = true; e.state = "blink"; e.st = 0.6; ev(s, "morvanerage", { x: e.x, y: e.y }); sfx("roar"); return; }
+  const shoot = (ang, sp = 4.2) => s.shots.push({ kind: "spit", x: e.x + Math.cos(ang) * 0.5, y: e.y + Math.sin(ang) * 0.5, h: 0.75, vh: -0.03, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, r: 0.2, life: 4, t: 0, dmg: 1 });
+  if (e.state === "blink") { // fading out, then reappearing somewhere else in the room
+    e.st -= dt; e.vis = Math.max(0, e.st / 0.6);
+    if (e.st <= 0 && room) {
+      for (let t = 0; t < 40; t++) {
+        const x = room.x0 + 1.5 + Math.random() * (room.x1 - room.x0 - 2), y = room.y0 + 1.5 + Math.random() * (room.y1 - room.y0 - 2);
+        if (!solidAt(s, x, y) && Math.hypot(x - p.x, y - p.y) > 3.2) { e.x = x; e.y = y; break; }
+      }
+      e.state = "appear"; e.st = 0.5; ev(s, "blink", { x: e.x, y: e.y }); sfx("power");
+    }
+    return;
+  }
+  if (e.state === "appear") { e.st -= dt; e.vis = 1 - Math.max(0, e.st / 0.5); if (e.st <= 0) { e.vis = 1; e.state = "walk"; e.cd = 0.6; } return; }
+  if (e.state === "wind") { // raising the staff: what comes next depends on the spell
+    e.st -= dt;
+    if (e.st > 0) return;
+    const aim = Math.atan2(dy, dx);
+    if (e.spell === "ring") { const n = angry ? 18 : 12, off = Math.random() * Math.PI; for (let i = 0; i < n; i++) shoot(off + i / n * Math.PI * 2, angry ? 3.8 : 3.4); }
+    else if (e.spell === "fan") { const n = angry ? 7 : 5; for (let i = 0; i < n; i++) shoot(aim + (i - (n - 1) / 2) * 0.2, 5.2); }
+    else if (e.spell === "spiral") { e.spiral = angry ? 2.2 : 1.6; e.spiralA = aim; }
+    else if (e.spell === "raise") {
+      const n = s.enemies.filter((m) => m.raised && m.alive).length;
+      for (let k = 0; k < Math.min(2, 4 - n); k++) {
+        const a = Math.random() * Math.PI * 2, x = e.x + Math.cos(a) * 1.6, y = e.y + Math.sin(a) * 1.6;
+        if (solidAt(s, x, y)) continue;
+        const m = newEnemy(Math.random() < 0.5 ? "skeleton" : "hollow", x, y, s.enemies.length, s.tier);
+        Object.assign(m, { raised: true, aggro: true, hh: 0 }); s.enemies.push(m);
+        ev(s, "raise", { x, y });
+      }
+    }
+    sfx("cast"); ev(s, "mcast", { x: e.x, y: e.y, spell: e.spell });
+    e.state = "walk"; e.casts++;
+    e.cd = (angry ? 1.0 : 1.5) + Math.random() * 0.5;
+    return;
+  }
+  // a spiral keeps spinning out while he walks
+  if (e.spiral > 0) { e.spiral -= dt; e.spT = (e.spT || 0) - dt; if (e.spT <= 0) { e.spT = 0.09; e.spiralA += 0.5; shoot(e.spiralA, 3.6); shoot(e.spiralA + Math.PI, 3.6); } }
+  // too close: he flicks away
+  if (d < 1.6 && e.cd < 1.2 && !(e.spiral > 0)) { e.state = "blink"; e.st = 0.35; return; }
+  if (e.cd > 0) return;
+  if (e.casts >= (angry ? 2 : 3)) { e.casts = 0; e.state = "blink"; e.st = 0.6; return; }
+  const minions = s.enemies.filter((m) => m.raised && m.alive).length;
+  const pool = ["ring", "fan", "fan", angry ? "spiral" : "ring"]; if (minions < 2) pool.push("raise");
+  e.spell = pool[Math.floor(Math.random() * pool.length)];
+  e.state = "wind"; e.st = e.spell === "raise" ? 0.9 : 0.6;
+}
+
 function updateDragon(s, e, dt, d, dx, dy) {
   const p = s.p, angry = e.hp <= e.maxHp / 2;
   e.st -= dt;
@@ -482,11 +682,12 @@ const ev = (s, type, extra) => s.events.push({ type, ...extra });
 
 // ---------- damage ----------
 function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
+  dmg *= 1 + 0.2 * perk(s.p, "might");
   if (!e.alive || e.state === "bones" || e.state === "rise") return;
   e.hp -= dmg; e.hurt = 0.22; e.aggro = true;
   if (part?.head) ev(s, "headhit", { x: part.x, y: part.y });
   const dx = e.x - fromX, dy = e.y - fromY, d = Math.hypot(dx, dy) || 1;
-  const k = e.type === "dragon" ? 0 : knock;
+  const k = BIG(e) ? 0 : knock;
   e.kx = (dx / d) * k; e.ky = (dy / d) * k;
   if (e.hp > 0) { ev(s, "hit", { x: part ? part.x : e.x, y: part ? part.y : e.y, fire: byFire }); sfx("hit"); return; }
   if (e.type === "skeleton" && !byFire) {
@@ -498,6 +699,12 @@ function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
 }
 function kill(s, e, byFire) {
   e.alive = false; e.state = "dead"; s.stats.kills++;
+  // experience, maybe a dropped item, maybe a stolen heart
+  gainXp(s, (KILL_XP[e.type] || 3) * (e.small ? 0.4 : 1) * (1 + 0.5 * (e.tier || 0)));
+  if (s.lastHitByFam) { familiarKill(s); s.lastHitByFam = false; }
+  const drop = BIG(e) ? null : rollDrop(s, e.type === "gargoyle" ? 0.3 : 0.14);
+  if (drop) dropItem(s, drop, e.x, e.y, e.type === "gargoyle" ? 0 : e.h || 0);
+  if (perk(s.p, "leech") && Math.random() < 0.2 * perk(s.p, "leech") && s.p.hp < s.p.maxHp) { s.p.hp++; ev(s, "leech"); }
   if (e.type === "slime" && !e.small) { // it bursts into two little slimes
     for (const sx of [-1, 1]) {
       const kid = newEnemy("slime", e.x + sx * 0.3, e.y + sx * 0.15, s.enemies.length, e.tier || 0);
@@ -509,6 +716,13 @@ function kill(s, e, byFire) {
     ev(s, "split", { x: e.x, y: e.y });
   }
   ev(s, "kill", { x: e.x, y: e.y, kind: e.type, fire: byFire }); sfx(e.type === "skeleton" ? "bones" : "kill");
+  if (e.type === "archmage") {
+    s.boss = "done";
+    for (const m of s.enemies) if (m.raised && m.alive) { m.alive = false; m.state = "dead"; ev(s, "kill", { x: m.x, y: m.y, kind: m.type }); }
+    s.items.push({ type: "heart", x: e.x - 0.6, y: e.y, pop: 0 }, { type: "elixir", x: e.x + 0.6, y: e.y, pop: 0 });
+    s.stats.morvane = true;
+    ev(s, "morvanedown", { x: e.x, y: e.y }); sfx("gate"); music("explore");
+  }
   if (e.type === "dragon") {
     s.boss = "done";
     s.items.push({ type: "key", x: e.x, y: e.y, pop: 0 });
@@ -519,6 +733,13 @@ function kill(s, e, byFire) {
 function hurtPlayer(s, fromX, fromY, dmg = 1) {
   const p = s.p;
   if (p.inv > 0 || s.dead) return;
+  // Thorns: whatever hurt you (if it's close) gets hurt back
+  if (perk(p, "thorns")) for (const e of s.enemies) if (e.alive && e.state !== "bones" && Math.hypot(e.x - fromX, e.y - fromY) < 0.6 && Math.hypot(e.x - p.x, e.y - p.y) < 2) { damageEnemy(s, e, perk(p, "thorns"), p.x, p.y, false, 4); break; }
+  if (p.hp - dmg <= 0) {
+    if (perk(p, "secondwind") && !p.windUsed) { p.windUsed = true; p.hp = 1; p.inv = 2; ev(s, "secondwind"); sfx("power"); return; }
+    const fi = p.bag.indexOf("feather");
+    if (fi >= 0) { p.bag.splice(fi, 1); p.hp = p.maxHp; p.inv = 2.5; ev(s, "phoenix"); sfx("win"); return; }
+  }
   if (p.ward > 0) { // the ice armor takes it, and freezes whoever struck
     p.ward--; p.inv = 0.6; ev(s, "wardblock", { left: p.ward }); sfx("hit");
     for (const e of s.enemies) if (e.alive && hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < 1.6 + c.r)) freezeEnemy(s, e, 1.5);
@@ -534,6 +755,7 @@ function breakProp(s, pr) {
   if (pr.kind !== "urn" || pr.broken) return;
   pr.broken = true; ev(s, "urn", { x: pr.x + 0.5, y: pr.y + 0.5 }); sfx("urn");
   if (pr.potion) s.items.push({ type: "potion", x: pr.x + 0.5, y: pr.y + 0.5, pop: 0 });
+  else { const d = rollDrop(s, 0.18); if (d) s.items.push({ type: d, x: pr.x + 0.5, y: pr.y + 0.5, pop: 0 }); }
 }
 function openSecret(s, sec) {
   if (!sec || sec.open) return;
@@ -555,7 +777,7 @@ export function update(s, dt, input) {
   const mapping = !!input.map, wdt = mapping ? dt * MAP_SLOW : dt;
   if (mapping) {
     p.manaT = 0;
-    if ((p.mapT += dt) >= MAP_DRAIN) { p.mapT = 0; p.mana = Math.max(0, p.mana - 1); if (p.mana === 0) ev(s, "mapfade"); }
+    if ((p.mapT += dt) >= MAP_DRAIN * (perk(p, "farsight") ? 2 : 1)) { p.mapT = 0; p.mana = Math.max(0, p.mana - 1); if (p.mana === 0) ev(s, "mapfade"); }
   }
   p.quickT = Math.max(0, p.quickT - dt);
   if (p.wardT > 0 && (p.wardT -= dt) <= 0) { p.ward = 0; ev(s, "wardend"); }
@@ -573,7 +795,7 @@ export function update(s, dt, input) {
   else if (p.moving && p.melee <= 0) p.face = Math.atan2(my, mx);
   p.dir = dirOf(p.face);
   if (p.moving) p.walk += dt * 7;
-  const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1) * (p.quickT > 0 ? 1.4 : 1);
+  const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1) * (p.quickT > 0 ? 1.4 : 1) * (1 + 0.08 * perk(p, "swift"));
   const px0 = p.x, py0 = p.y;
   move(s, p, mx * SPEED * slow * dt + p.kx * dt, my * SPEED * slow * dt + p.ky * dt, R, p.lev > 0, true);
   if (p.moving) p.heading = [mx / (Math.hypot(mx, my) || 1), my / (Math.hypot(mx, my) || 1)];
@@ -602,7 +824,7 @@ export function update(s, dt, input) {
   p.inv = Math.max(0, p.inv - dt);
   p.cast = Math.max(0, p.cast - dt);
   p.fireCd = Math.max(0, p.fireCd - dt);
-  if (p.mana < p.maxMana && (p.manaT += dt) >= MANA_REGEN) { p.mana++; p.manaT = 0; }
+  if (p.mana < p.maxMana && (p.manaT += dt) >= MANA_REGEN / (1 + 0.25 * perk(p, "mind"))) { p.mana++; p.manaT = 0; }
 
   const meleeAim = input.aim || DIRV[p.dir];
   const fireAim = input.aim || { x: Math.cos(p.face), y: Math.sin(p.face) };
@@ -621,7 +843,7 @@ export function update(s, dt, input) {
   }
   if (p.melee > 0) {
     p.melee -= dt;
-    const st = STAFF[p.staffLv];
+    const st0 = STAFF[p.staffLv], st = { ...st0, dmg: st0.dmg + perk(p, "heavy"), reach: st0.reach * (1 + 0.2 * perk(p, "reach")) };
     for (const e of s.enemies) {
       if (!e.alive || e.hit === p.meleeId) continue;
       if (e.type !== "dragon" && Math.abs((e.h || 0) - p.h) > 0.8) continue; // can't reach things on another level
@@ -634,6 +856,7 @@ export function update(s, dt, input) {
           if (frozen) { e.frozen = 0; ev(s, "shatter", { x: c.x, y: c.y }); }
           damageEnemy(s, e, (st.dmg + (shock ? 1 : 0)) * (frozen ? 2 : 1) * c.mul, p.x, p.y, false, st.knock, c);
           if (shock && e.alive) { e.stun = 1.0; ev(s, "shock", { x: c.x, y: c.y }); }
+          if (perk(p, "spellblade") && Math.random() < 0.5 && p.mana < p.maxMana) { p.mana++; ev(s, "spellblade"); }
           break;
         }
       }
@@ -683,10 +906,12 @@ export function update(s, dt, input) {
 
   // potion
   if (input.drink) {
-    if (p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + POTION_HEAL); s.stats.potions++; ev(s, "drink"); sfx("potion"); }
+    if (p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + POTION_HEAL + perk(p, "herbalist")); s.stats.potions++; ev(s, "drink"); sfx("potion"); }
     else ev(s, p.potions > 0 ? "fullhp" : "nopotion");
   }
 
+  if (input.useItem !== undefined && input.useItem >= 0 && !mapping) useItem(s, input.useItem);
+  updateFamiliar(s, wdt);
   updateConjured(s, wdt);
   updateIce(s, wdt);
   updateBats(s, wdt);
@@ -717,7 +942,9 @@ function castBuild(s, i, input, aim) {
   if (!b || !p.elements.includes(b.el)) { p.fireCd = 0.25; ev(s, "emptyslot", { slot: i }); sfx("empty"); return; }
   const key = buildKey(b), B = BUILDS[key];
   if (p.mana < B.cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); return; }
-  p.mana -= B.cost; p.fireCd = FIRE_CD; p.cast = CAST; p.aim = aim;
+  const free = perk(p, "echo") && Math.random() < 0.2;
+  if (!free) p.mana -= B.cost; else ev(s, "echo");
+  p.fireCd = FIRE_CD; p.cast = CAST; p.aim = aim;
   ev(s, "build", { key, name: B.name, slot: i, el: b.el });
   // in first person, shots follow where you look, up or down
   const pitch = input.pitch || 0, cp = Math.cos(pitch), eye = p.h + (input.pitch !== undefined ? 0.95 : 0.6);
@@ -793,14 +1020,14 @@ function raiseWalkways(s) {
 // frozen: can't move or attack (the dragon is too big to freeze; it just staggers)
 function freezeEnemy(s, e, t) {
   if (!e.alive || e.state === "bones" || e.state === "rise") return;
-  if (e.type === "dragon") { e.stun = Math.max(e.stun || 0, 0.8); return; }
+  if (BIG(e)) { e.stun = Math.max(e.stun || 0, e.type === "archmage" ? 0.4 : 0.8); return; }
   if (!(e.frozen > 0)) ev(s, "freeze", { x: e.x, y: e.y });
   e.frozen = Math.max(e.frozen || 0, t);
 }
 // lifted: floats up helpless, then drops (and takes a knock); a gargoyle plucked off its perch shatters on the floor
 function liftEnemy(s, e, t) {
   if (!e.alive || e.state === "bones" || e.state === "rise") return;
-  if (e.type === "dragon") { e.stun = Math.max(e.stun || 0, 1.0); ev(s, "toobig"); return; }
+  if (BIG(e)) { e.stun = Math.max(e.stun || 0, e.type === "archmage" ? 0.5 : 1.0); ev(s, "toobig"); return; }
   if (!(e.lift > 0)) ev(s, "lift", { x: e.x, y: e.y, kind: e.type });
   e.lift = e.type === "gargoyle" ? 1.2 : Math.max(e.lift || 0, t); e.frozen = 0;
 }
@@ -972,8 +1199,20 @@ function burnBones(s, e) {
 }
 
 function updateShots(s, dt) {
+  for (const sh of s.shots) if (sh.kind === "fam") {
+    sh.t += dt; sh.life -= dt;
+    sh.x += sh.vx * dt; sh.y += sh.vy * dt; sh.h += (sh.vh || 0) * dt;
+    if (shotSolid(s, sh.x, sh.y, sh.h)) { sh.life = 0; ev(s, "famhit", { x: sh.x, y: sh.y }); continue; }
+    for (const e of s.enemies) {
+      if (!e.alive || e.state === "bones") continue;
+      if (e.type !== "dragon" && Math.abs((e.h || 0) + 0.55 - sh.h) > 0.9) continue;
+      const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < c.r + sh.r);
+      if (c) { s.lastHitByFam = true; damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, true, 3, c); if (e.alive) s.lastHitByFam = false; sh.life = 0; ev(s, "famhit", { x: sh.x, y: sh.y }); break; }
+    }
+  }
   const p = s.p;
   for (const sh of s.shots) {
+    if (sh.kind === "fam") continue;
     sh.t += dt; sh.life -= dt;
     const steps = 3;
     if (sh.h === undefined) sh.h = 0.6;
@@ -1046,7 +1285,7 @@ function updateEnemies(s, dt) {
     // stunned by lightning: frozen in place (the dragon drops whatever it was doing and its head sags)
     if (e.stun > 0) {
       if (e.type === "dragon") { if (e.state !== "idle") { e.state = "recover"; e.st = Math.max(e.st, e.stun); e.mouth = 0; } e.stun = 0; }
-      else { e.stun -= dt; if (e.state === "wind" || e.state === "strike") e.state = "walk"; continue; }
+      else { if (e.type === "archmage") e.stun = Math.min(e.stun, 0.6); e.stun -= dt; if (e.state === "wind" || e.state === "strike") e.state = "walk"; continue; }
     }
     const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 0.001;
     if (Math.abs(dx) > 0.05) e.face = dx > 0 ? 1 : -1;
@@ -1118,6 +1357,8 @@ function updateEnemies(s, dt) {
       if (d < e.r + R + 0.05 && level) hurtPlayer(s, e.x, e.y, e.dmg);
     } else if (e.type === "dragon") {
       [vx, vy] = updateDragon(s, e, dt, d, dx, dy);
+    } else if (e.type === "archmage") {
+      updateArchmage(s, e, dt, d, dx, dy);
     } else if (e.type === "gargoyle") {
       // perched high: spits green fire down at you whenever it can see you
       e.st -= dt;
@@ -1133,11 +1374,11 @@ function updateEnemies(s, dt) {
     }
 
     move(s, e, vx * dt + e.kx * dt, vy * dt + e.ky * dt, e.r);
-    if (e.type !== "dragon" && e.type !== "gargoyle" && !(e.type === "spider" && (e.state === "hang" || e.state === "drop"))) e.h = groundAt(s, e.x, e.y, e.h || 0) ?? e.h;
+    if (!BIG(e) && e.type !== "gargoyle" && !(e.type === "spider" && (e.state === "hang" || e.state === "drop"))) e.h = groundAt(s, e.x, e.y, e.h || 0) ?? e.h;
     e.kx *= Math.pow(0.0005, dt); e.ky *= Math.pow(0.0005, dt);
   }
   // keep enemies from stacking on each other
-  const live = s.enemies.filter((e) => e.alive && e.state !== "bones" && e.type !== "dragon");
+  const live = s.enemies.filter((e) => e.alive && e.state !== "bones" && !BIG(e));
   for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
     const a = live[i], b = live[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
     if (d > 0 && d < min) {
@@ -1165,11 +1406,12 @@ function updateWorld(s, dt) {
   }
   s.room = room || s.room;
   // the boss fight starts when you step past the pillars, and the portcullis drops behind you
-  if (room?.boss && s.boss === "idle" && p.x > room.x0 + 1.2 && s.bossRef?.alive) {
-    s.boss = "fight"; s.bossRef.state = "walk"; s.bossRef.aggro = true; s.bossRef.cd = 1.8;
+  const inBoss = room?.boss === "throne" ? p.x > room.x0 + 1.5 && p.x < room.x1 - 0.5 && p.y > room.y0 + 1.5 && p.y < room.y1 - 0.5 : p.x > room?.x0 + 1.2;
+  if (room?.boss && s.boss === "idle" && inBoss && s.bossRef?.alive) {
+    s.boss = "fight"; s.bossRef.state = s.bossRef.type === "archmage" ? "speak" : "walk"; s.bossRef.aggro = true; s.bossRef.cd = s.bossRef.type === "archmage" ? 3.2 : 1.8;
     for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = false;
     for (const t of s.m.torches) if (t.x >= room.x0 - 1 && t.x <= room.x1 + 1 && t.y >= room.y0 - 1 && t.y <= room.y1 + 1) lightTorch(s, t.x, t.y); // the chapel flares up
-    ev(s, "boss"); sfx("gate"); sfx("roar"); music("boss");
+    ev(s, "boss", { kind: s.bossRef.type }); sfx("gate"); if (s.bossRef.type === "dragon") sfx("roar"); music("boss");
   }
   for (const d of Object.values(s.doors)) d.t += ((d.open ? 1 : 0) - d.t) * Math.min(1, dt * 5);
 
@@ -1181,6 +1423,9 @@ function updateWorld(s, dt) {
     if (it.type === "potion") {
       if (p.potions < MAX_POTIONS) { p.potions++; it.taken = true; ev(s, "potion"); sfx("pickup"); }
       else if (p.hp < p.maxHp) { p.hp = Math.min(p.maxHp, p.hp + POTION_HEAL); it.taken = true; ev(s, "drink"); sfx("potion"); }
+    } else if (ITEMS[it.type]) {
+      if (p.bag.length < SATCHEL) { p.bag.push(it.type); it.taken = true; ev(s, "item", { id: it.type, name: ITEMS[it.type].name, desc: ITEMS[it.type].desc }); sfx("pickup"); }
+      else if (s.time > (s.fullBagT || 0)) { s.fullBagT = s.time + 3; ev(s, "bagfull"); }
     } else if (it.type === "key") { p.hasKey = true; it.taken = true; ev(s, "key"); sfx("key"); }
     else if (it.type === "tome") { p.fireLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "tome"); sfx("power"); }
     else if (it.type === "heart") { p.maxHp++; p.hp = p.maxHp; it.taken = true; s.stats.upgrades++; ev(s, "heartup"); sfx("power"); }
@@ -1215,7 +1460,9 @@ function updateWorld(s, dt) {
     if (d.kind === "D" && !d.open && !p.hasKey && Math.hypot(p.x - d.x - 0.5, p.y - d.y - 0.5) < 1.0 && s.time > (s.lockedT || 0)) { s.lockedT = s.time + 4; ev(s, "locked"); }
   }
   const ex = s.m.exit;
-  if (Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.5) { s.won = true; ev(s, "win"); sfx("win"); music("explore"); }
+  const sealed = s.bossRef?.type === "archmage" && s.bossRef.alive;
+  if (sealed && Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.6 && s.time > (s.sealT || 0)) { s.sealT = s.time + 4; ev(s, "sealed"); }
+  if (!sealed && Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.5) { s.won = true; ev(s, "win"); sfx("win"); music("explore"); }
 }
 
 // Back on your feet at the last room you entered. Living enemies go home; a boss fight starts over.
@@ -1228,9 +1475,11 @@ export function respawn(s) {
   for (const e of s.enemies) {
     if (!e.alive) continue;
     e.x = e.hx; e.y = e.hy; e.h = e.hh || 0; e.hp = e.maxHp; e.aggro = false; e.kx = e.ky = 0; e.frozen = e.lift = e.liftH = 0;
-    e.state = e.type === "dragon" ? "idle" : e.type === "spider" ? "hang" : "walk";
+    e.state = BIG(e) ? "idle" : e.type === "spider" ? "hang" : "walk";
     if (e.type === "dragon") resetDragon(e);
+    if (e.type === "archmage") { e.vis = 1; e.cd = 2; e.casts = 0; }
   }
+  s.enemies = s.enemies.filter((e) => !e.raised);
   if (s.boss === "fight") { s.boss = "idle"; for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true; music("explore"); }
   s.dead = false;
 }

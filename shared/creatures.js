@@ -189,6 +189,63 @@ export function cobweb() {
   });
 }
 
+// ---------- Morvane, the Mad Archmage: tall, hunched, a crown of black thorns, a grey beard to his belt, burning green eyes ----------
+// pose: "idle" (staff planted), "cast" (staff raised, orb blazing). frame 0-3 sways the robe hem.
+export function archmageSprite(frame = 0, pose = "idle") {
+  const f = frame % 4;
+  return memo(`archmage:${f}:${pose}`, () => {
+    const px = new Px(48, 64), ph = f * Math.PI / 2, cast = pose === "cast";
+    const G = RAMP.grey;
+    // robe: a long bell of deep purple with fur-trimmed shoulders
+    for (let y = 22; y <= 61; y++) {
+      const k = (y - 22) / 39, hw = 7 + k * 9 + Math.sin(k * 5 + ph) * (k * 0.8), cx = 24 + Math.sin(ph + k * 2) * k * 0.8;
+      for (let x = Math.floor(cx - hw); x <= Math.ceil(cx + hw); x++) {
+        const nx = (x + 0.5 - cx) / hw; if (Math.abs(nx) > 1) continue;
+        if (y > 58 && hash(x, y + f, 4) < 0.35) continue; // ragged hem
+        const t = Px.light(nx, 0.1, Math.sqrt(1 - nx * nx));
+        let col = pick("purple", 1, 5.5, t, x, y);
+        if (Math.sin((x - cx) * 1.1 + k * 3) > 0.86) col = P[1]; // deep folds
+        if (Math.abs(x - cx) < 1.2 && y > 30) col = P[0]; // the robe's parting
+        px.set(x, y, col, Math.sqrt(1 - nx * nx));
+      }
+    }
+    // a green-stitched sash and the sigil on his chest
+    for (let x = 17; x <= 31; x++) px.set(x, 36, x % 3 ? GR[2] : GR[4], 2.2);
+    for (const [x, y] of [[24, 29], [23, 30], [25, 30], [24, 31], [24, 28]]) px.set(x, y, GR[5], 2.5);
+    // fur mantle over the shoulders
+    px.ellipse(24, 22, 11, 5, "grey", 1.5, 5, 1.5, (x, y, t) => (hash(x, y, 7) < 0.3 ? G[Math.round(1 + t * 3)] : null));
+    // head: a deep hood, a gaunt pale face
+    px.ellipse(24, 13, 7.5, 8.5, "purple", 1, 5, 1);
+    px.ellipse(24, 15, 4.6, 5.4, "skin", 1, 4.5, 2.5);
+    // eyes: burning green, and the shadow of a frown above them
+    for (const x of [22, 26]) { px.set(x, 14, GR[7], 4); px.set(x - 1, 14, GR[5], 4); px.set(x, 13, OUTLINE, 4); px.set(x - 1, 13, OUTLINE, 4); }
+    if (cast) for (const x of [21, 27]) px.set(x, 14, GR[6], 4);
+    // the beard, long and grey, down past the sash
+    for (let y = 17; y <= 40; y++) {
+      const k = (y - 17) / 23, hw = 4.2 * (1 - k * 0.75) + 0.6;
+      for (let x = Math.floor(24 - hw); x <= Math.ceil(24 + hw); x++) {
+        const nx = (x + 0.5 - 24) / hw; if (Math.abs(nx) > 1) continue;
+        px.set(x, y, pick("bone", 2.5, 5.5, Px.light(nx, 0.2, Math.sqrt(1 - nx * nx)) - (x + y) % 3 * 0.08, x, y), 3);
+      }
+    }
+    // crown of black thorns
+    for (const [x, h] of [[18, 4], [20, 6], [22, 5], [24, 8], [26, 5], [28, 6], [30, 4]]) px.line(x, 7, x + (x - 24) * 0.12, 7 - h, 1, (xx, yy, k) => (k > 0.8 ? GR[4] : P[0]), 3);
+    px.line(17, 7, 31, 7, 2, (x) => (x % 4 ? P[0] : GR[3]), 3);
+    // arms and the staff: gnarled black wood topped by a caged green orb
+    const sx = 36, top = cast ? 2 : 10, hand = cast ? 14 : 30;
+    px.line(sx, top + 6, sx + (cast ? -1 : 1), 63, 2.2, (x, y, k) => pick(RAMP.wood, 0, 3, 0.4 + 0.3 * Math.sin(y * 0.7), x, y), 2);
+    px.line(31, 24, sx - 1, hand, 3.2, (x, y, k) => pick("purple", 2, 5, 0.6 - k * 0.3, x, y), 2.6);
+    px.ellipse(sx, hand, 2, 2, "skin", 1, 4, 3);
+    px.ellipse(sx, top + 3, cast ? 4.4 : 3.4, cast ? 4.4 : 3.4, "green", cast ? 3 : 2, 7, 3.2);
+    for (const a of [0, 1, 2, 3]) { const an = a * Math.PI / 2 + 0.6; px.line(sx, top + 3, sx + Math.cos(an) * 4.6, top + 3 + Math.sin(an) * 4.6, 1, P[0], 3.4); }
+    // the other hand, clawed and reaching (raised when he casts)
+    px.line(17, 24, cast ? 10 : 13, cast ? 16 : 34, 3, (x, y, k) => pick("purple", 2, 5, 0.6 - k * 0.3, x, y), 2.6);
+    for (const d of [-1, 0, 1]) px.line(cast ? 10 : 13, cast ? 16 : 34, (cast ? 8 : 12) + d, cast ? 12 : 37, 1, RAMP.skin[3], 2.8);
+    px.outline(); px.creases(OUTLINE, 1.4);
+    return px.canvas();
+  });
+}
+
 // a softened half-size copy for the 160x144 top-down view
 export function small(cv, size = 18) {
   return memo(cv, () => {
