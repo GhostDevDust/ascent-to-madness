@@ -1,3 +1,5 @@
 node_modules/
 art/cutscene/raw/
 .qa/
+art/villain/raw/
+exports/

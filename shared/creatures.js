@@ -191,9 +191,10 @@ export function cobweb() {
 
 // ---------- Morvane, the Mad Archmage: tall, hunched, a crown of black thorns, a grey beard to his belt, burning green eyes ----------
 // pose: "idle" (staff planted), "cast" (staff raised, orb blazing). frame 0-3 sways the robe hem.
-export function archmageSprite(frame = 0, pose = "idle") {
-  const f = frame % 4;
-  return memo(`archmage:${f}:${pose}`, () => {
+// opts.staff = false leaves the staff out (the cutscene draws and swings its own)
+export function archmageSprite(frame = 0, pose = "idle", opts = {}) {
+  const f = frame % 4, withStaff = opts.staff !== false;
+  return memo(`archmage:${f}:${pose}:${withStaff}`, () => {
     const px = new Px(48, 64), ph = f * Math.PI / 2, cast = pose === "cast";
     const G = RAMP.grey;
     // robe: a long bell of deep purple with fur-trimmed shoulders
@@ -233,11 +234,11 @@ export function archmageSprite(frame = 0, pose = "idle") {
     px.line(17, 7, 31, 7, 2, (x) => (x % 4 ? P[0] : GR[3]), 3);
     // arms and the staff: gnarled black wood topped by a caged green orb
     const sx = 36, top = cast ? 2 : 10, hand = cast ? 14 : 30;
-    px.line(sx, top + 6, sx + (cast ? -1 : 1), 63, 2.2, (x, y, k) => pick(RAMP.wood, 0, 3, 0.4 + 0.3 * Math.sin(y * 0.7), x, y), 2);
+    if (withStaff) px.line(sx, top + 6, sx + (cast ? -1 : 1), 63, 2.2, (x, y, k) => pick(RAMP.wood, 0, 3, 0.4 + 0.3 * Math.sin(y * 0.7), x, y), 2);
     px.line(31, 24, sx - 1, hand, 3.2, (x, y, k) => pick("purple", 2, 5, 0.6 - k * 0.3, x, y), 2.6);
     px.ellipse(sx, hand, 2, 2, "skin", 1, 4, 3);
-    px.ellipse(sx, top + 3, cast ? 4.4 : 3.4, cast ? 4.4 : 3.4, "green", cast ? 3 : 2, 7, 3.2);
-    for (const a of [0, 1, 2, 3]) { const an = a * Math.PI / 2 + 0.6; px.line(sx, top + 3, sx + Math.cos(an) * 4.6, top + 3 + Math.sin(an) * 4.6, 1, P[0], 3.4); }
+    if (withStaff) px.ellipse(sx, top + 3, cast ? 4.4 : 3.4, cast ? 4.4 : 3.4, "green", cast ? 3 : 2, 7, 3.2);
+    if (withStaff) for (const a of [0, 1, 2, 3]) { const an = a * Math.PI / 2 + 0.6; px.line(sx, top + 3, sx + Math.cos(an) * 4.6, top + 3 + Math.sin(an) * 4.6, 1, P[0], 3.4); }
     // the other hand, clawed and reaching (raised when he casts)
     px.line(17, 24, cast ? 10 : 13, cast ? 16 : 34, 3, (x, y, k) => pick("purple", 2, 5, 0.6 - k * 0.3, x, y), 2.6);
     for (const d of [-1, 0, 1]) px.line(cast ? 10 : 13, cast ? 16 : 34, (cast ? 8 : 12) + d, cast ? 12 : 37, 1, RAMP.skin[3], 2.8);

@@ -54,6 +54,15 @@ function beard(px, pts, oy) {
   }, 4);
 }
 
+// black hair falling from under the hat brim to the shoulders: a lock either side of the face (side = -1 / 1), or one behind (side 0)
+const HR = RAMP.hair;
+function hairLock(px, pts, oy, z = 3.2) {
+  px.poly(pts.map(([x, y]) => [x, y + oy]), (x, y) => {
+    const strand = hash(x, 5, 13) < 0.28 ? 0.25 : 0; // bright strands catch the light
+    return pick("hair", 1, 6.5, clamp01(0.35 + strand - (y - 18) * 0.02 + (hash(x, y, 3) - 0.5) * 0.08), x, y);
+  }, z);
+}
+
 function boots(px, xs, y, oy) { for (const [x, dy] of xs) px.ellipse(x, y + dy + oy, 3.2, 1.7, "grey", 0, 3, 0.5); }
 
 // ---- the three facings, without the staff ----
@@ -78,11 +87,13 @@ function drawDown(px, f) {
   for (const s of [-1, 1]) {
     const ex = s < 0 ? 29 : 34; // eyes: dark with a bright green iris
     px.set(ex, 21 + oy, OUTLINE, 4); px.set(ex + 1, 21 + oy, GR[5], 4.1);
-    for (let i = 0; i < 3; i++) px.set(ex - (s < 0 ? 1 : 0) + i, 20 + oy, G[8], 4.2); // bushy brows
+    for (let i = 0; i < 3; i++) px.set(ex - (s < 0 ? 1 : 0) + i, 20 + oy, HR[1], 4.2); // dark brows
   }
   px.set(32, 22 + oy, SK[3], 4); px.set(32, 23 + oy, SK[1], 4); px.set(31, 23 + oy, SK[2], 4);
-  beard(px, [[27, 23], [37, 23], [37.5, 29], [35, 35], [32, 39.5], [29, 35], [26.5, 29]], oy);
-  for (let x = 29; x <= 35; x++) px.set(x, 24 + oy, G[5], 4.5); // moustache line
+  px.set(31, 25 + oy, SK[1], 4); px.set(32, 25 + oy, SK[1], 4); px.set(33, 25 + oy, SK[2], 4); // mouth
+  hairLock(px, [[25.5, 17], [29, 17], [28.2, 21], [27.6, 27], [28.4, 31], [25, 30], [24.6, 24]], oy, 3.6);
+  hairLock(px, [[35, 17], [38.5, 17], [39.4, 24], [39, 30], [35.6, 31], [36.4, 27], [35.8, 21]], oy, 3.6);
+  for (let x = 28; x <= 36; x++) if ((x + 1) % 3) px.set(x, 19 + oy, HR[2 + (x % 2)], 3.7); // fringe under the brim
   // hat
   px.ellipse(32, 17 + oy, 13.5, 2.8, "robe", 1, 5, 2.2);
   hat(px, 32, 16, 14, 8.5, 6, oy, true);
@@ -98,8 +109,8 @@ function drawUp(px, f) {
   for (let x = 23; x <= 41; x++) for (const y of [36, 37]) if (px.get(x, y + oy)) px.set(x, y + oy, pick("spell", 1, 3, 0.5, x, y), 2.5);
   // hood folded on the back, then long grey hair over it
   px.ellipse(32, 29 + oy, 9, 5, "robe", 1, 6, 2.6);
-  px.ellipse(32, 21 + oy, 5.6, 5, "grey", 3, 7, 3);
-  px.poly([[27, 23 + oy], [37, 23 + oy], [35.5, 33 + oy], [32, 35 + oy], [28.5, 33 + oy]], (x, y) => pick("grey", 3, 7, clamp01(0.6 - (y - 24) * 0.03 + (hash(x, 1, 5) < 0.3 ? -0.2 : 0)), x, y), 3.4);
+  px.ellipse(32, 21 + oy, 5.6, 5, "hair", 1, 6, 3);
+  hairLock(px, [[26.5, 22], [37.5, 22], [36.5, 30], [32, 32.5], [27.5, 30]], oy, 3.4);
   px.ellipse(32, 17 + oy, 13.5, 2.8, "robe", 1, 5, 2.2);
   hat(px, 32, 16, 14, 8.5, -6, oy, false);
 }
@@ -115,13 +126,14 @@ function drawSide(px, f) {
   px.ellipse(41, 40.5 + oy, 2.2, 2, "skin", 1, 5, 3.8);
   px.ellipse(30, 28 + oy, 8, 4.4, "robe", 2, 7, 2.6, (x, y, t, nx, ny) => (ny > 0.55 ? P[7] : null));
   // hair behind, face in profile, nose, beard pointing forward
-  px.poly([[26, 19 + oy], [31, 19 + oy], [31, 30 + oy], [27, 32 + oy], [25.5, 26 + oy]], (x, y) => pick("grey", 3, 7, clamp01(0.55 + (hash(x, 1, 9) < 0.3 ? -0.2 : 0) - (y - 19) * 0.015), x, y), 2.8); // long hair behind
+  hairLock(px, [[25.5, 18], [32, 18], [31.5, 26], [30.5, 31], [26.5, 31.5], [25, 25]], oy, 2.8); // black hair behind
   px.ellipse(33.5, 21.5 + oy, 4, 4.8, "skin", 1.5, 5, 3);
   for (let y = 18; y <= 19; y++) for (let x = 30; x <= 37; x++) px.set(x, y + oy, y === 18 ? SK[1] : SK[2], 3.4);
   px.set(38, 21 + oy, SK[4], 3.6); px.set(38, 22 + oy, SK[3], 3.6); px.set(37, 23 + oy, SK[2], 3.6); // nose
   px.set(35, 21 + oy, OUTLINE, 4); px.set(36, 21 + oy, GR[5], 4.1);
-  for (let x = 34; x <= 37; x++) px.set(x, 20 + oy, G[8], 4.2);
-  beard(px, [[32, 24], [37.5, 24], [38.5, 29], [36.5, 34], [34.5, 37.5], [32.5, 31]], oy);
+  for (let x = 34; x <= 37; x++) px.set(x, 20 + oy, HR[1], 4.2);
+  px.set(36, 25 + oy, SK[1], 3.6); // mouth
+  hairLock(px, [[31, 18], [34, 18], [33, 21], [32.4, 27], [30.8, 28]], oy, 3.5); // a lock in front of the ear
   px.ellipse(31, 17 + oy, 11.5, 2.6, "robe", 1, 5, 2.2);
   hat(px, 31, 16, 14, 7.5, -7, oy, false);
 }
