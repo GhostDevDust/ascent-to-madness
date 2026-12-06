@@ -278,8 +278,8 @@ export function createTopView(cv) {
       if (p.inv > 0 && Math.floor(p.inv * 20) % 2) return;
       const X = Math.round(p.x * T), Y = Math.round(p.y * T - p.h * HP);
       shadow(X, Math.round(p.y * T - (p.falling ? 0 : p.h) * HP));
-      if (p.torch) { const f = Math.floor(s.time * 12) % 3; px("a", X + 5, Y - 21 - (f === 1 ? 1 : 0), 3, 3); px("9", X + 6, Y - 22 - f % 2, 2, 3); px("8", X + 6, Y - 19, 1, 1); }
-      if (p.cloakT > 0) for (let i = 0; i < 4; i++) { const a = s.time * 4 + i * Math.PI / 2, fx = X + Math.cos(a) * 9, fy = Y - 6 + Math.sin(a) * 5, f = Math.floor(s.time * 12 + i) % 2; px("a", fx - 1, fy - 1 - f, 3, 3); px("9", fx, fy - 2 - f, 1, 3); }
+      if (p.torch) { const f = Math.floor(s.time * 12) % 3; px("U", X + 5, Y - 21 - (f === 1 ? 1 : 0), 3, 3); px("S", X + 6, Y - 22 - f % 2, 2, 3); px("8", X + 6, Y - 19, 1, 1); }
+      if (p.cloakT > 0) for (let i = 0; i < 4; i++) { const a = s.time * 4 + i * Math.PI / 2, fx = X + Math.cos(a) * 9, fy = Y - 6 + Math.sin(a) * 5, f = Math.floor(s.time * 12 + i) % 2; px("U", fx - 1, fy - 1 - f, 3, 3); px("S", fx, fy - 2 - f, 1, 3); }
       const lift = p.lev > 0 ? Math.round(5 + Math.sin(s.time * 3)) : 0;
       if (lift && Math.random() < 0.5) parts.push({ x: X + (Math.random() - 0.5) * 8, y: Y + 4, vx: 0, vy: 10, life: 0.3, c: Math.random() < 0.5 ? "9" : "4" });
       g.drawImage(wizardFrame(p), X - 16, Y - 20 - lift);
@@ -297,8 +297,8 @@ export function createTopView(cv) {
         g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
       } else if (sh.kind === "fire") {
         const k = sh.lv > 1 ? 12 : 8;
-        g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
-        if (Math.random() < 0.6) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 20, vy: -sh.vy * 2 + (Math.random() - 0.5) * 20, life: 0.25, c: Math.random() < 0.5 ? "a" : "9" });
+        g.drawImage(sprite("pfire", Math.floor(sh.t * 14)), X - k / 2, Y - k / 2, k, k);
+        if (Math.random() < 0.6) parts.push({ x: sh.x * T, y: sh.y * T - 6, vx: -sh.vx * 2 + (Math.random() - 0.5) * 20, vy: -sh.vy * 2 + (Math.random() - 0.5) * 20, life: 0.25, c: Math.random() < 0.5 ? "U" : "S" });
       } else if (sh.kind === "spit") g.drawImage(sprite("fire", Math.floor(sh.t * 14)), X - 3, Y - 3, 6, 6);
       else if (sh.kind === "ice" || sh.kind === "lift") {
         g.drawImage(sprite(sh.kind === "ice" ? "ice" : "liftorb", Math.floor(sh.t * 14)), X - 4, Y - 4);
@@ -315,7 +315,7 @@ export function createTopView(cv) {
       for (let k = 1; k <= n; k++) {
         const x = (ax + (bx - ax) * k / n) * T + (k < n ? (Math.random() - 0.5) * 6 : 0), y = (ay + (by - ay) * k / n) * T - 6 + (k < n ? (Math.random() - 0.5) * 6 : 0);
         const m = Math.max(Math.abs(x - lx), Math.abs(y - ly));
-        for (let j = 0; j <= m; j++) { px("8", lx + (x - lx) * j / m, ly + (y - ly) * j / m); px("9", lx + (x - lx) * j / m + 1, ly + (y - ly) * j / m); }
+        for (let j = 0; j <= m; j++) { px("W", lx + (x - lx) * j / m, ly + (y - ly) * j / m); px("S", lx + (x - lx) * j / m + 1, ly + (y - ly) * j / m); }
         lx = x; ly = y;
       }
     }
@@ -323,7 +323,7 @@ export function createTopView(cv) {
     parts = parts.filter((q) => (q.life -= dt) > 0);
     for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.9; q.vy *= 0.9; px(q.c, q.x, q.y, q.life > 0.3 ? 2 : 1, q.life > 0.3 ? 2 : 1); }
     // wisps
-    for (const w of s.wisps) { const X = Math.round(w.x * T), Y = Math.round(w.y * T - w.h * HP), f = Math.floor(s.time * 10) % 3; px("a", X - 2, Y - 2 - (f === 1), 4, 4); px("9", X - 1, Y - 3 - f % 2, 2, 4); px("8", X - 1, Y, 1, 1); }
+    for (const w of s.wisps) { const X = Math.round(w.x * T), Y = Math.round(w.y * T - w.h * HP), f = Math.floor(s.time * 10) % 3; px("U", X - 2, Y - 2 - (f === 1), 4, 4); px("S", X - 1, Y - 3 - f % 2, 2, 4); px("8", X - 1, Y, 1, 1); }
     // the ward: a dotted shimmer around you
     if (p.ward > 0) for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + s.time * 2; px(i % 2 ? "4" : "8", p.x * T + Math.cos(a) * 9, p.y * T - p.h * HP - 6 + Math.sin(a) * 9); }
     // the scrying map: unexplored places are blank parchment-dark, enemies show through walls, noticed cracked walls carry a rune

@@ -7,6 +7,7 @@ export const RAMP = {
   green: ["#04200f", "#0d5e2a", "#168a3a", "#1fae45", "#2ed65a", "#39ff6a", "#8dffaa", "#d8ffe2"],
   skin: ["#2a2133", "#4f4260", "#7a6b88", "#a597b0", "#c9bdd0", "#e6dcea"],
   wood: ["#1e130b", "#2f1e11", "#45301b", "#5e4226", "#7a5832", "#9a7244", "#bb915e"],
+  robe: [], spell: [], // your colour: filled in by theme.js
   bone: ["#2b2a26", "#4e4c45", "#7b786c", "#a8a495", "#cfcbbb", "#ecead9"],
 };
 export const OUTLINE = "#0e0a16";

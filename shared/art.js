@@ -333,24 +333,28 @@ export const SPRITES = {
   warden: [WARDEN, shift(WARDEN, 11, 15, 1)], warden_atk: [WARDEN_ATK],
   key: [KEY], heart: [HEART], heart_empty: [HEART_EMPTY], potion: [POTION], tome: [TOME],
   chest: [CHEST], chest_open: [CHEST_OPEN], urn: [URN], urn_broken: [URN_BROKEN],
-  fire: FIRE, bone: BONE, mana: [MANA], mana_empty: [MANA_EMPTY], scroll: [SCROLL],
+  fire: FIRE, pfire: FIRE, bone: BONE, mana: [MANA], mana_empty: [MANA_EMPTY], scroll: [SCROLL],
   icon_fire: [ICON.fire], icon_lightning: [ICON.lightning], icon_heal: [ICON.heal], icon_levitate: [ICON.levitate], icon_disenchant: [ICON.disenchant], icon_enchant: [ICON.enchant],
   icon_ice: [ICON.ice], ice: ICE_SHOT, liftorb: LIFT_ORB,
 };
 for (const [d, rows] of Object.entries(DIGITS)) SPRITES["d" + d] = [rows];
 
 const cache = new Map();
+// sprites drawn in your colour: the wizard's robe (2 3 4) and magic (9 a b), your fireballs, and the spell icons
+const ROBE_MAP = { "2": "J", "3": "K", "4": "N", "9": "S", a: "U", b: "V" }, SPELL_MAP = { "9": "S", a: "U", b: "V" };
+const themeMap = (name) => (name.startsWith("wizard") ? ROBE_MAP : name === "pfire" || name.startsWith("icon_") ? SPELL_MAP : null);
 export function sprite(name, frame = 0, flip = false) {
   const set = SPRITES[name];
   const rows = set[frame % set.length];
-  const id = `${name}:${frame % set.length}:${flip}`;
+  const tm = themeMap(name);
+  const id = `${name}:${frame % set.length}:${flip}${tm ? ":" + PAL.S + PAL.K : ""}`;
   if (cache.has(id)) return cache.get(id);
   const c = document.createElement("canvas");
   c.width = rows[0].length; c.height = rows.length;
   const g = c.getContext("2d");
   rows.forEach((r, y) => [...r].forEach((ch, x) => {
     if (ch === "." || ch === " ") return;
-    g.fillStyle = PAL[ch];
+    g.fillStyle = PAL[(tm && tm[ch]) || ch];
     g.fillRect(flip ? c.width - 1 - x : x, y, 1, 1);
   }));
   cache.set(id, c);
@@ -384,13 +388,13 @@ export function wizardFrame(p) {
   // the knot of roots at the top; the runed staff (and a cast) shows a green stone inside it
   const gem = (x, y, bright) => {
     for (const [dx, dy, c] of [[0, 0, "d"], [1, 0, "e"], [0, 1, "c"], [1, 1, "d"], [-1, 0, "c"], [2, 1, "c"], [0, -1, "d"], [1, 2, "c"], [-1, 1, "d"], [2, -1, "c"]]) P(c, x + dx, y + dy);
-    if (lv > 1 || bright) { P(bright ? "8" : "9", x, y); P("9", x + 1, y + 1); }
+    if (lv > 1 || bright) { P(bright ? "8" : "S", x, y); P("S", x + 1, y + 1); }
   };
   // a staff drawn along an angle from a pivot, gem at the far end
   const rod = (cx, cy, ang, len, bright) => {
     const a = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
     const dx = Math.round(Math.cos(a)), dy = Math.round(Math.sin(a));
-    for (let i = -3; i < len; i++) { P(i % 5 === 2 ? "c" : "d", cx + dx * i, cy + dy * i); if (i % 4 === 0 && lv > 1) P("9", cx + dx * i, cy + dy * i); }
+    for (let i = -3; i < len; i++) { P(i % 5 === 2 ? "c" : "d", cx + dx * i, cy + dy * i); if (i % 4 === 0 && lv > 1) P("S", cx + dx * i, cy + dy * i); }
     gem(cx + dx * len - (dx < 0 ? 1 : 0), cy + dy * len - (dy < 0 ? 1 : 0), bright);
   };
   const aimA = Math.atan2(p.aim.y, p.aim.x);
@@ -402,7 +406,7 @@ export function wizardFrame(p) {
     staff = () => rod(16, 19, aimA, 11, true);
   } else {
     const x = p.dir === "up" ? 9 : p.dir === "left" ? 10 : p.dir === "right" ? 21 : 22;
-    staff = () => { for (let y = 13; y < 28; y++) P(y % 5 === 2 ? "c" : "d", x, y); if (lv > 1) { P("9", x, 18); P("9", x, 23); } gem(x - 0, 11, false); };
+    staff = () => { for (let y = 13; y < 28; y++) P(y % 5 === 2 ? "c" : "d", x, y); if (lv > 1) { P("S", x, 18); P("S", x, 23); } gem(x - 0, 11, false); };
   }
   const name = p.dir === "up" ? "wizard_up" : p.dir === "down" ? "wizard_down" : "wizard_side";
   const behind = p.dir === "up" && !(p.melee > 0 || p.cast > 0);

@@ -72,6 +72,12 @@
 .overlay summary { cursor: pointer; color: #7a64a3; letter-spacing: .15em; text-transform: uppercase; }
 .floor { position: fixed; left: 16px; top: 14px; z-index: 3; pointer-events: none; color: #7a64a3; letter-spacing: .25em; text-transform: uppercase; font-size: .8rem; text-shadow: 2px 2px 0 #0e0a16; }
 .floor b { color: #d8d8e0; font-size: 1rem; }
+.colors { display: flex; gap: 8px; justify-content: center; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.colors button { width: 34px; height: 34px; border: 2px solid #2a1f3d; cursor: pointer; padding: 0; }
+.colors button.sel { outline: 2px solid #d8d8e0; outline-offset: 2px; }
+.colors button.cur { border-color: #d8d8e0; }
+.colors canvas { width: 96px; height: 96px; image-rendering: pixelated; margin-right: 10px; }
+.colors .cname { min-width: 90px; text-align: left; color: #d8d8e0; font-weight: bold; letter-spacing: .1em; text-transform: uppercase; font-size: .85rem; }
 .overlay table { margin: 10px auto 0; border-collapse: collapse; color: #9a9aa8; }
 .overlay td { padding: 2px 12px; text-align: left; }
 .overlay td + td { color: #d8d8e0; text-align: right; }
@@ -117,6 +123,7 @@
 import * as THREE from "three";
 import { PAL, sprite, staffItem, music, toggleMute, sfx } from "./shared/art.js";
 import { wizardHD } from "./shared/hd-wizard.js";
+import { COLORS, theme, setTheme, swatch } from "./shared/theme.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
 import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
@@ -394,11 +401,11 @@ function drawHand(t) {
     for (let i = 0; i < 14; i++) { const a = t * 9 + i * 1.7, r = 3 + (i % 4) * 2; hg.fillStyle = PAL[i % 3 ? "9" : "8"]; hg.fillRect(Math.round(30 + Math.sin(a) * r * 0.6), Math.round(14 - (i * 1.3 + (t * 30 + i * 5) % 9)), 2, 2); }
   }
   const g = p.torch ? 1 : p.cast > 0 ? 0.9 : p.staffLv > 1 ? 0.35 + 0.15 * Math.sin(t * 3) : 0;
-  hand.style.filter = g > 0 ? `drop-shadow(0 0 ${6 + g * 18}px rgba(57,255,106,${0.2 + g * 0.4}))` : "drop-shadow(0 0 4px rgba(0,0,0,.6))";
+  hand.style.filter = g > 0 ? `drop-shadow(0 0 ${6 + g * 18}px ${theme.css}${Math.round((0.2 + g * 0.4) * 255).toString(16).padStart(2, "0")})` : "drop-shadow(0 0 4px rgba(0,0,0,.6))";
 }
 
 // ---------- effects ----------
-function boomFx(x, y, big) { Wd.burst(x, y, big ? 30 : 12, ["9", "a", "8", "b"], 0.6, big ? 1.4 : 0.8, big ? 0.1 : 0.07); top.burst(x, y, big ? 24 : 10, ["9", "a", "8"], big ? 1.5 : 1); if (big) { shake = Math.max(shake, 0.35); top.kick(0.6); } }
+function boomFx(x, y, big) { Wd.burst(x, y, big ? 30 : 12, ["S", "U", "8", "V"], 0.6, big ? 1.4 : 0.8, big ? 0.1 : 0.07); top.burst(x, y, big ? 24 : 10, ["S", "U", "8"], big ? 1.5 : 1); if (big) { shake = Math.max(shake, 0.35); top.kick(0.6); } }
 function onEvents() {
   for (const e of s.events) {
     switch (e.type) {
@@ -419,7 +426,7 @@ function onEvents() {
         if (!e.hits && !e.quiet) hint("bolt-miss", "Chain Lightning finds the nearest enemy in front of you.", 3);
         break;
       }
-      case "heal": Wd.burst(s.p.x, s.p.y, 22, ["9", "8", "a"], 0.3, 0.8, 0.07); top.burst(s.p.x, s.p.y, 16, ["9", "8"]); toast("Heal: +1 heart", 1.6); break;
+      case "heal": Wd.burst(s.p.x, s.p.y, 22, ["S", "8", "U"], 0.3, 0.8, 0.07); top.burst(s.p.x, s.p.y, 16, ["S", "8"]); toast("Heal: +1 heart", 1.6); break;
       case "raise": hint("raise", "The scattered stones float up and lock together. Cross before they fall!", 3.5) || toast("The stones rise.", 1.5); break;
       case "raisewarn": toast("The floating stones are trembling…", 1.5); break;
       case "raiseend": toast("The stones drop away.", 1.5); break;
@@ -555,6 +562,7 @@ function showEnd(win) {
 // rows: slot 1 element, slot 1 shape, slot 2 element, ... then the presets
 let pauseSel = 0;
 const NPICK = 6;
+const NCOLOR0 = NPICK + PRESETS.length; // the colour swatches come after the presets
 function showPause() {
   paused = true; document.exitPointerLock?.();
   ov.classList.add("pause"); renderPause(); ov.hidden = false;
@@ -573,11 +581,20 @@ function renderPause() {
   const locked = ELEMENT_ORDER.filter((el) => !p.elements.includes(el)).map((el) => ELEMENTS[el].name);
   ov.innerHTML = `<h1>Paused</h1><p class="sub">Spell builder · an element and a shape on each button</p>
     <div class="builder">${rows}</div><div class="presets">${presets}</div>
+    <p class="sub" style="margin-top:14px">Your colour · your robe and every spell you cast</p>
+    <div class="colors" id="colors">${COLORS.map((c, k) => `<button type="button" data-color="${c.id}" class="${theme.id === c.id ? "cur" : ""}${pauseSel === NCOLOR0 + k ? " sel" : ""}" title="${c.name}" style="background:linear-gradient(135deg, ${colorPreview(c)})"></button>`).join("")}<span class="cname">${theme.name}</span></div>
     <p class="hint">↑ ↓ choose · ← → change · Enter picks a preset${pad.gp ? " · controller: d-pad / stick, A" : ""} · or click the arrows${locked.length ? ` · still to find: ${locked.join(", ")} (scrolls in the castle)` : ""}</p>
     <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Views", "1 map · Tab switch explore / combat")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
     <p class="go">Esc / Menu to carry on</p>`;
 }
 // change slot element / shape, cycling through what you've learned
+// the colour row sits after the presets in the pause menu's selection order
+function colorPreview(c) { const [a, b] = swatch(c.id); return `${a} 0%, ${a} 55%, ${b} 56%, ${b} 100%`; }
+function applyColor(id) {
+  setTheme(id); Wd.retheme(); spellKey = ""; hudKey = ""; sfx("pickup"); renderPause();
+  const cv = document.createElement("canvas"); cv.width = cv.height = 64; cv.getContext("2d").drawImage(wizardHD({ ...s.p, dir: "down", moving: false, melee: 0, cast: 0.2, aim: { x: 0, y: 1 } }), 0, 0);
+  document.getElementById("colors")?.prepend(cv);
+}
 function changePick(id, d) {
   const p = s.p, b = p.loadout[id >> 1];
   if (id % 2 === 0) { const els = ELEMENT_ORDER.filter((el) => p.elements.includes(el)); b.el = els[(els.indexOf(b.el) + d + els.length) % els.length]; }
@@ -591,14 +608,16 @@ function applyPreset(j) {
   saveLoadout(); spellKey = ""; sfx("pickup"); renderPause();
 }
 function pauseKey(code) {
-  const last = NPICK + PRESETS.length - 1;
-  if (code === "ArrowUp" || code === "KeyW") pauseSel = pauseSel >= NPICK ? NPICK - 1 : Math.max(0, pauseSel - 1);
-  else if (code === "ArrowDown" || code === "KeyS") pauseSel = Math.min(last, pauseSel < NPICK ? pauseSel + 1 : pauseSel);
+  const last = NPICK + PRESETS.length - 1, inColors = pauseSel >= NCOLOR0;
+  if (code === "ArrowUp" || code === "KeyW") pauseSel = inColors ? NPICK : pauseSel >= NPICK ? NPICK - 1 : Math.max(0, pauseSel - 1);
+  else if (code === "ArrowDown" || code === "KeyS") pauseSel = inColors ? pauseSel : pauseSel >= NPICK ? NCOLOR0 + Math.max(0, COLORS.findIndex((c) => c.id === theme.id)) : pauseSel + 1;
   else if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
     const d = code === "ArrowLeft" || code === "KeyA" ? -1 : 1;
     if (pauseSel < NPICK) return changePick(pauseSel, d);
+    if (inColors) { pauseSel = NCOLOR0 + (pauseSel - NCOLOR0 + d + COLORS.length) % COLORS.length; return applyColor(COLORS[pauseSel - NCOLOR0].id); } // colours apply as you move
     pauseSel = Math.max(NPICK, Math.min(last, pauseSel + d));
-  } else if ((code === "Enter" || code === "Space") && pauseSel >= NPICK) return applyPreset(pauseSel - NPICK);
+  } else if ((code === "Enter" || code === "Space") && inColors) return applyColor(COLORS[pauseSel - NCOLOR0].id);
+  else if ((code === "Enter" || code === "Space") && pauseSel >= NPICK) return applyPreset(pauseSel - NPICK);
   else return;
   sfx("empty"); renderPause();
 }
@@ -608,6 +627,8 @@ ov.addEventListener("click", (e) => {
   if (b) { pauseSel = +b.dataset.id; changePick(+b.dataset.id, +b.dataset.d); return; }
   const pr = e.target.closest("button[data-preset]");
   if (pr && !pr.disabled) { pauseSel = NPICK + +pr.dataset.preset; applyPreset(+pr.dataset.preset); }
+  const col = e.target.closest("button[data-color]");
+  if (col) { pauseSel = NCOLOR0 + COLORS.findIndex((c) => c.id === col.dataset.color); applyColor(col.dataset.color); }
 });
 addEventListener("keydown", (e) => handleKey(e.code));
 function handleKey(code) {

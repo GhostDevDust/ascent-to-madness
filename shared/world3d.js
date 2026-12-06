@@ -6,6 +6,7 @@ import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTil
 import { buildOutdoors } from "./outdoors.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite } from "./creatures.js";
 import { stoneWall, contactShadow } from "./stone.js";
+import { theme } from "./theme.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
 const nearest = (tex) => { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapNearestFilter; tex.colorSpace = THREE.SRGBColorSpace; return tex; };
@@ -256,7 +257,10 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   let outK = m.ox > 0 ? 1 : 0, lostK = 0; // how far outside you are (0 indoors, 1 out under the sky); how deep in the lost wood (smoothed)
   const selfLight = new THREE.PointLight(0xc8ffd8, 1, 3.2, 1.3); scene.add(selfLight);
   // Ember Cloak: flames circling you
-  const cloakFlames = [0, 1, 2, 3].map(() => { const f = new THREE.Sprite(flameMats[0]); f.scale.set(0.34, 0.34, 1); f.visible = false; scene.add(f); return f; });
+  // your own flames (staff flame, ember cloak, wisps) burn in your colour
+  const myFlameCanvas = (f) => { const c = document.createElement("canvas"); c.width = c.height = 8; const g = c.getContext("2d"); const P = (ch, x, y, w = 1, h = 1) => { g.fillStyle = PAL[ch]; g.fillRect(x, y, w, h); }; P("U", 2, 3 - (f === 1), 4, 5); P("S", 3, 2 - f % 2, 2, 5); P("8", 3, 5, 2, 2); P("U", 1 + f, 1, 1, 1); return c; };
+  const myFlameMats = [0, 1, 2].map((f) => new THREE.SpriteMaterial({ map: nearest(new THREE.CanvasTexture(myFlameCanvas(f))), fog: false }));
+  const cloakFlames = [0, 1, 2, 3].map(() => { const f = new THREE.Sprite(myFlameMats[0]); f.scale.set(0.34, 0.34, 1); f.visible = false; scene.add(f); return f; });
   // wisps (floating flames from the Fire + Levitate weave) and the ward bubble
   const wispLights = [0, 1].map(() => { const L = new THREE.PointLight(0x39ff6a, 0, 6, 1.3); scene.add(L); return L; });
   const wispSprites = [];
@@ -445,6 +449,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
 
   // glowing fireball sprites
   const fireSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("fire", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const myFireMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: nearest(new THREE.CanvasTexture(sprite("pfire", f))), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
   const fireSprites = new Map();
   const iceSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("ice", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
   const liftSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("liftorb", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -557,13 +562,13 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
 
     tickBridges(dt, camYaw);
     // wisps hover and bob, lighting the room
-    while (wispSprites.length < s.wisps.length) { const sp = new THREE.Sprite(flameMats[0]); sp.scale.set(0.5, 0.5, 1); scene.add(sp); wispSprites.push(sp); }
+    while (wispSprites.length < s.wisps.length) { const sp = new THREE.Sprite(myFlameMats[0]); sp.scale.set(0.5, 0.5, 1); scene.add(sp); wispSprites.push(sp); }
     wispSprites.forEach((sp, i) => {
       const w = s.wisps[i];
       sp.visible = !!w;
       if (!w) return;
       const bob = Math.sin(w.t * 2.3 + i) * 0.12, fade = Math.min(1, w.life / 2);
-      sp.material = flameMats[Math.floor(t * 10 + i) % 3]; sp.position.set(w.x, w.h + bob, w.y); sp.scale.setScalar(0.5 * (0.7 + 0.3 * fade));
+      sp.material = myFlameMats[Math.floor(t * 10 + i) % 3]; sp.position.set(w.x, w.h + bob, w.y); sp.scale.setScalar(0.5 * (0.7 + 0.3 * fade));
       if (Math.random() < 0.3) burst(w.x, w.y, 1, ["9", "a"], w.h + bob, 0.2, 0.04);
     });
     wispLights.forEach((L, i) => { const w = s.wisps[s.wisps.length - 1 - i]; L.intensity = w ? 6 * Math.min(1, w.life / 2) : 0; if (w) L.position.set(w.x, w.h, w.y); });
@@ -577,15 +582,16 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const blaze = p.torch || p.cloakT > 0;
     selfLight.intensity = (blaze ? 9.5 + Math.sin(t * 17) * 1.0 : 1.3) * (fp && !blaze ? 0.6 : 1);
     selfLight.distance = blaze ? 9 : 3.4;
-    cloakFlames.forEach((f, i) => {
+    selfLight.color.setHex(blaze ? theme.hex : 0xc8ffd8);
+    cloakFlames.forEach((f, i) => { f.material = myFlameMats[(Math.floor(t * 10) + i) % 3];
       f.visible = p.cloakT > 0 && !fp;
       if (!f.visible) return;
       const a = t * 4 + i * Math.PI / 2; f.material = flameMats[Math.floor(t * 12 + i) % 3];
       f.position.set(p.x + Math.cos(a) * 0.45, p.h + 0.5 + Math.sin(t * 6 + i) * 0.15, p.y + Math.sin(a) * 0.45);
     });
-    if (p.cloakT > 0 && Math.random() < (fp ? 0.15 : 0.5)) burst(p.x + (Math.random() - 0.5) * 0.6, p.y + (Math.random() - 0.5) * 0.6, 1, ["9", "a"], p.h + 0.3, 0.4, 0.05);
+    if (p.cloakT > 0 && Math.random() < (fp ? 0.15 : 0.5)) burst(p.x + (Math.random() - 0.5) * 0.6, p.y + (Math.random() - 0.5) * 0.6, 1, ["S", "U"], p.h + 0.3, 0.4, 0.05);
     staffFlame.visible = p.torch && !fp;
-    if (staffFlame.visible) { staffFlame.material = flameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(p.x + Math.cos(camYaw) * 0.45, p.h + 1.55, p.y - Math.sin(camYaw) * 0.45); }
+    if (staffFlame.visible) { staffFlame.material = myFlameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(p.x + Math.cos(camYaw) * 0.45, p.h + 1.55, p.y - Math.sin(camYaw) * 0.45); }
 
     // the wizard (hidden in first person)
     const me = bbFor(p, 1.65);
@@ -684,15 +690,15 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       if (sh.kind === "fire" || sh.kind === "flame" || sh.kind === "spit" || sh.kind === "ice" || sh.kind === "lift") {
         let spr = fireSprites.get(sh);
         if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
-        const mats = sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : fireSpriteMats;
+        const mats = sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : sh.kind === "fire" ? myFireMats : fireSpriteMats;
         spr.material = mats[Math.floor(sh.t * 14) % 2];
         const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.kind === "ice" ? 0.34 : sh.kind === "lift" ? 0.44 + Math.sin(sh.t * 12) * 0.04 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
         const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : sh.h;
         spr.position.set(sh.x, fy, sh.y);
         const near = Math.hypot(sh.x - cx, sh.y - cz);
         spr.visible = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
-        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(SHOT_COLOR[sh.kind] ?? 0x39ff6a); }
-        if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["a", "9"], fy, 0.25, 0.05);
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(SHOT_COLOR[sh.kind] ?? (sh.kind === "fire" ? theme.hex : 0x39ff6a)); }
+        if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["U", "S"], fy, 0.25, 0.05);
         if ((sh.kind === "ice" || sh.kind === "lift") && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, sh.kind === "ice" ? ["8", "7"] : ["4", "8"], fy, 0.2, 0.045);
       } else {
         const b = bbFor(sh, 0.5, false);
@@ -788,7 +794,15 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       parts.push({ p, v: new THREE.Vector3(Math.cos(a) * 0.3, 5 + Math.random() * 3, Math.sin(a) * 0.3), life: 0.6 });
     }
   }
-  return { scene, tick, blend, burst, bolt, fireRing, frostRing, updraftFx, dispelWave, wallH, bridges, outK: () => outK, lostK: () => lostK, snap: () => outdoors?.snap(),
+  function retheme() {
+    for (const k of ["S", "U", "V", "W", "J", "K", "N"]) if (puffMats[k]) puffMats[k].color.set(PAL[k]);
+    myFireMats.forEach((m, f) => { m.map = nearest(new THREE.CanvasTexture(sprite("pfire", f))); m.needsUpdate = true; });
+    myFlameMats.forEach((m, f) => { m.map = nearest(new THREE.CanvasTexture(myFlameCanvas(f))); m.needsUpdate = true; });
+    boltMat.color.set(theme.spell[7]); boltGlowMat.color.set(theme.spell[5]);
+    wispLights.forEach((L) => L.color.setHex(theme.hex));
+  }
+  retheme();
+  return { scene, tick, blend, burst, bolt, retheme, fireRing, frostRing, updraftFx, dispelWave, wallH, bridges, outK: () => outK, lostK: () => lostK, snap: () => outdoors?.snap(),
     // free the GPU side of this world (going down to a new floor)
     dispose() { scene.traverse((o) => { o.geometry?.dispose?.(); for (const mt of [].concat(o.material || [])) mt.dispose?.(); }); } };
 }

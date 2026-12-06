@@ -2,7 +2,7 @@
 // and a gnarled staff that swings with a green smear and flares when casting.
 import { Px, RAMP, OUTLINE, hash } from "./painter.js";
 
-const P = RAMP.purple, G = RAMP.grey, GR = RAMP.green, SK = RAMP.skin;
+const P = RAMP.robe, G = RAMP.grey, GR = RAMP.spell, SK = RAMP.skin;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const pick = Px.pick;
 
@@ -17,8 +17,8 @@ function hat(px, bx, by, h, w, lean, oy, rune) {
       const nx = (x + 0.5 - axis) / hw;
       if (Math.abs(nx) > 1) continue;
       const t = Px.light(nx, -0.35, Math.sqrt(1 - nx * nx));
-      let col = pick("purple", 2, 6.5, t, x, y);
-      if (y >= by - 3 && y <= by - 2) col = pick("green", 1.5, 5, t, x, y); // band
+      let col = pick("robe", 2, 6.5, t, x, y);
+      if (y >= by - 3 && y <= by - 2) col = pick("spell", 1.5, 5, t, x, y); // band
       if (hash(x, y, 7) < 0.05) col = P[2];
       px.set(x, y + oy, col, 2 + Math.sqrt(1 - nx * nx));
     }
@@ -35,10 +35,10 @@ function robe(px, cx, y0, y1, wTop, wHem, sway, oy, opts = {}) {
       if (Math.abs(nx) > 1) continue;
       let t = Px.light(nx * 0.9, 0.15, Math.sqrt(1 - nx * nx * 0.8));
       t += 0.16 * Math.sin((x - c) * 0.85 + k * 1.5) * k; // folds deepen toward the hem
-      let col = pick("purple", 1, 6, clamp01(t), x, y);
-      if (opts.trim && Math.abs(x + 0.5 - c) < 1.6 && y > y0 + 10) col = pick("purple", 5, 8, clamp01(t), x, y);
+      let col = pick("robe", 1, 6, clamp01(t), x, y);
+      if (opts.trim && Math.abs(x + 0.5 - c) < 1.6 && y > y0 + 10) col = pick("robe", 5, 8, clamp01(t), x, y);
       if (opts.trim && Math.abs(x + 0.5 - c) < 0.6 && y > y0 + 10 && (y % 5) === 0) col = GR[5];
-      if (y >= y1 - 2) col = pick("purple", 5, 8, clamp01(t), x, y);
+      if (y >= y1 - 2) col = pick("robe", 5, 8, clamp01(t), x, y);
       if (y === y1 - 3) col = P[2];
       px.set(x, y + oy, col, 1 + Math.sqrt(1 - nx * nx));
     }
@@ -63,15 +63,15 @@ function drawDown(px, f) {
   robe(px, 32, 27, 58, 8, 12.5, sway, oy, { trim: true });
   // sleeves and hands
   for (const s of [-1, 1]) {
-    px.poly([[32 + s * 7, 27 + oy], [32 + s * 11, 30 + oy], [32 + s * 13.5, 43 + oy], [32 + s * 8, 43 + oy], [32 + s * 7, 33 + oy]], (x, y) => pick("purple", 1.5, 6, clamp01(Px.light(s * 0.6, 0.1, 0.7) + (y - 30) * -0.01), x, y), 3);
+    px.poly([[32 + s * 7, 27 + oy], [32 + s * 11, 30 + oy], [32 + s * 13.5, 43 + oy], [32 + s * 8, 43 + oy], [32 + s * 7, 33 + oy]], (x, y) => pick("robe", 1.5, 6, clamp01(Px.light(s * 0.6, 0.1, 0.7) + (y - 30) * -0.01), x, y), 3);
     px.line(32 + s * 13.2, 42.5 + oy, 32 + s * 8.2, 42.5 + oy, 2, (x, y) => P[7], 3.2);
     px.ellipse(32 + s * 11, 45 + oy, 2.2, 2, "skin", 1, 5, 3.4);
   }
   // belt and buckle
-  for (let x = 23; x <= 41; x++) for (const y of [36, 37]) if (px.get(x, y + oy)) px.set(x, y + oy, pick("green", 1, 4, y === 36 ? 0.8 : 0.3, x, y), 2.5);
+  for (let x = 23; x <= 41; x++) for (const y of [36, 37]) if (px.get(x, y + oy)) px.set(x, y + oy, pick("spell", 1, 4, y === 36 ? 0.8 : 0.3, x, y), 2.5);
   px.ellipse(32, 36.5 + oy, 2, 1.8, "grey", 4, 8, 3);
   // mantle
-  px.ellipse(32, 28 + oy, 11.5, 4.6, "purple", 2, 7, 2.6, (x, y, t, nx, ny) => (ny > 0.55 ? P[7] : null));
+  px.ellipse(32, 28 + oy, 11.5, 4.6, "robe", 2, 7, 2.6, (x, y, t, nx, ny) => (ny > 0.55 ? P[7] : null));
   // face, brows, eyes
   px.ellipse(32, 21.5 + oy, 5.4, 5, "skin", 1.5, 5, 3);
   for (let x = 27; x <= 37; x++) { px.set(x, 18 + oy, SK[1], 3.5); px.set(x, 19 + oy, SK[2], 3.5); } // shadow under the brim
@@ -84,7 +84,7 @@ function drawDown(px, f) {
   beard(px, [[27, 23], [37, 23], [37.5, 29], [35, 35], [32, 39.5], [29, 35], [26.5, 29]], oy);
   for (let x = 29; x <= 35; x++) px.set(x, 24 + oy, G[5], 4.5); // moustache line
   // hat
-  px.ellipse(32, 17 + oy, 13.5, 2.8, "purple", 1, 5, 2.2);
+  px.ellipse(32, 17 + oy, 13.5, 2.8, "robe", 1, 5, 2.2);
   hat(px, 32, 16, 14, 8.5, 6, oy, true);
 }
 
@@ -93,14 +93,14 @@ function drawUp(px, f) {
   boots(px, [[28, f === 1 ? 1 : 0], [36, f === 3 ? 1 : 0]], 59, oy);
   robe(px, 32, 27, 58, 8, 12.5, sway, oy);
   for (const s of [-1, 1]) {
-    px.poly([[32 + s * 7, 27 + oy], [32 + s * 11, 30 + oy], [32 + s * 13, 42 + oy], [32 + s * 8.5, 42 + oy], [32 + s * 7, 33 + oy]], (x, y) => pick("purple", 1, 5, clamp01(Px.light(s * 0.6, 0.2, 0.6)), x, y), 3);
+    px.poly([[32 + s * 7, 27 + oy], [32 + s * 11, 30 + oy], [32 + s * 13, 42 + oy], [32 + s * 8.5, 42 + oy], [32 + s * 7, 33 + oy]], (x, y) => pick("robe", 1, 5, clamp01(Px.light(s * 0.6, 0.2, 0.6)), x, y), 3);
   }
-  for (let x = 23; x <= 41; x++) for (const y of [36, 37]) if (px.get(x, y + oy)) px.set(x, y + oy, pick("green", 1, 3, 0.5, x, y), 2.5);
+  for (let x = 23; x <= 41; x++) for (const y of [36, 37]) if (px.get(x, y + oy)) px.set(x, y + oy, pick("spell", 1, 3, 0.5, x, y), 2.5);
   // hood folded on the back, then long grey hair over it
-  px.ellipse(32, 29 + oy, 9, 5, "purple", 1, 6, 2.6);
+  px.ellipse(32, 29 + oy, 9, 5, "robe", 1, 6, 2.6);
   px.ellipse(32, 21 + oy, 5.6, 5, "grey", 3, 7, 3);
   px.poly([[27, 23 + oy], [37, 23 + oy], [35.5, 33 + oy], [32, 35 + oy], [28.5, 33 + oy]], (x, y) => pick("grey", 3, 7, clamp01(0.6 - (y - 24) * 0.03 + (hash(x, 1, 5) < 0.3 ? -0.2 : 0)), x, y), 3.4);
-  px.ellipse(32, 17 + oy, 13.5, 2.8, "purple", 1, 5, 2.2);
+  px.ellipse(32, 17 + oy, 13.5, 2.8, "robe", 1, 5, 2.2);
   hat(px, 32, 16, 14, 8.5, -6, oy, false);
 }
 
@@ -108,12 +108,12 @@ function drawSide(px, f) {
   const oy = [0, -1, 0, -1][f], step = [0, 3, 0, -3][f];
   boots(px, [[33 + step, 0], [28 - step, 0]], 59, oy);
   robe(px, 31, 27, 58, 6.5, 10.5, [0, 1.5, 0, -1.5][f], oy);
-  for (let x = 23; x <= 39; x++) for (const y of [36, 37]) if (px.get(x, y + oy)) px.set(x, y + oy, pick("green", 1, 4, y === 36 ? 0.8 : 0.3, x, y), 2.5);
+  for (let x = 23; x <= 39; x++) for (const y of [36, 37]) if (px.get(x, y + oy)) px.set(x, y + oy, pick("spell", 1, 4, y === 36 ? 0.8 : 0.3, x, y), 2.5);
   // the arm reaching forward
-  px.poly([[29, 28 + oy], [35, 29 + oy], [41, 38 + oy], [37, 41 + oy], [30, 34 + oy]], (x, y) => pick("purple", 2, 6.5, clamp01(0.75 - (x - 30) * 0.02), x, y), 3.5);
+  px.poly([[29, 28 + oy], [35, 29 + oy], [41, 38 + oy], [37, 41 + oy], [30, 34 + oy]], (x, y) => pick("robe", 2, 6.5, clamp01(0.75 - (x - 30) * 0.02), x, y), 3.5);
   px.line(40.5, 38 + oy, 37.5, 41 + oy, 2, P[7], 3.6);
   px.ellipse(41, 40.5 + oy, 2.2, 2, "skin", 1, 5, 3.8);
-  px.ellipse(30, 28 + oy, 8, 4.4, "purple", 2, 7, 2.6, (x, y, t, nx, ny) => (ny > 0.55 ? P[7] : null));
+  px.ellipse(30, 28 + oy, 8, 4.4, "robe", 2, 7, 2.6, (x, y, t, nx, ny) => (ny > 0.55 ? P[7] : null));
   // hair behind, face in profile, nose, beard pointing forward
   px.poly([[26, 19 + oy], [31, 19 + oy], [31, 30 + oy], [27, 32 + oy], [25.5, 26 + oy]], (x, y) => pick("grey", 3, 7, clamp01(0.55 + (hash(x, 1, 9) < 0.3 ? -0.2 : 0) - (y - 19) * 0.015), x, y), 2.8); // long hair behind
   px.ellipse(33.5, 21.5 + oy, 4, 4.8, "skin", 1.5, 5, 3);
@@ -122,7 +122,7 @@ function drawSide(px, f) {
   px.set(35, 21 + oy, OUTLINE, 4); px.set(36, 21 + oy, GR[5], 4.1);
   for (let x = 34; x <= 37; x++) px.set(x, 20 + oy, G[8], 4.2);
   beard(px, [[32, 24], [37.5, 24], [38.5, 29], [36.5, 34], [34.5, 37.5], [32.5, 31]], oy);
-  px.ellipse(31, 17 + oy, 11.5, 2.6, "purple", 1, 5, 2.2);
+  px.ellipse(31, 17 + oy, 11.5, 2.6, "robe", 1, 5, 2.2);
   hat(px, 31, 16, 14, 7.5, -7, oy, false);
 }
 
@@ -138,8 +138,8 @@ export function rootBall(px, gx, gy, r, lv, bright, z, seed = 1) {
     px.line(gx + Math.cos(a) * r * 0.6, gy + Math.sin(a) * r * 0.6, gx + Math.cos(a + 0.5) * len, gy + Math.sin(a + 0.5) * len, 1, (x, y) => RAMP.wood[2 + (i % 3)], z + 0.4);
   }
   if (lv > 1 || bright) { // a stone glowing inside the roots
-    px.ellipse(gx, gy, r * 0.42, r * 0.42, "green", bright ? 4 : 3, 7, z + 0.6);
-    px.set(gx - 1, gy - 1, RAMP.green[7], z + 1);
+    px.ellipse(gx, gy, r * 0.42, r * 0.42, "spell", bright ? 4 : 3, 7, z + 0.6);
+    px.set(gx - 1, gy - 1, RAMP.spell[7], z + 1);
   }
 }
 function staff(px, hx, hy, ang, len, lv, bright, z) {
@@ -148,7 +148,7 @@ function staff(px, hx, hy, ang, len, lv, bright, z) {
   // a slightly crooked shaft: bends a pixel or two along its length
   px.line(bx, by, tx, ty, 2, (x, y, k) => {
     const knot = hash(Math.round(k * 24), 0, 3) < 0.22;
-    if (lv > 1 && Math.round(k * 30) % 6 === 0) return RAMP.green[5];
+    if (lv > 1 && Math.round(k * 30) % 6 === 0) return RAMP.spell[5];
     return knot ? RAMP.wood[1] : Px.pick("wood", 2, 5, 0.75 - k * 0.25 + (hash(Math.round(x), Math.round(y), 4) - 0.5) * 0.2, Math.round(x), Math.round(y));
   }, z);
   for (const k of [0.3, 0.62]) { const sx = bx + (tx - bx) * k, sy = by + (ty - by) * k; px.set(sx + nx * 1.5, sy + ny * 1.5, RAMP.wood[3], z + 0.1); px.set(sx + nx * 2.5, sy + ny * 2.5 - 1, RAMP.wood[2], z + 0.1); } // little twig stubs
@@ -159,7 +159,7 @@ function staff(px, hx, hy, ang, len, lv, bright, z) {
 
 const bodyCache = new Map();
 function body(dir, f, flip) {
-  const key = `${dir}:${f}:${flip}`;
+  const key = `${dir}:${f}:${flip}:${RAMP.robe[4]}${RAMP.spell[5]}`; // redrawn when your colour changes
   if (bodyCache.has(key)) return bodyCache.get(key);
   const px = new Px(64, 64);
   if (dir === "down") drawDown(px, f); else if (dir === "up") drawUp(px, f); else drawSide(px, f);
@@ -177,7 +177,7 @@ export function wizardHD(p, MELEE = 0.3, CAST = 0.22) {
   const dir = side ? "side" : p.dir;
   const lv = p.staffLv || 1;
   const swinging = p.melee > 0, casting = p.cast > 0;
-  const key = `${dir}:${f}:${flip}:${lv}:${swinging ? p.melee.toFixed(2) : 0}:${casting ? p.cast.toFixed(2) : 0}:${p.aim.x.toFixed(1)},${p.aim.y.toFixed(1)}`;
+  const key = `${RAMP.robe[4]}${RAMP.spell[5]}:${dir}:${f}:${flip}:${lv}:${swinging ? p.melee.toFixed(2) : 0}:${casting ? p.cast.toFixed(2) : 0}:${p.aim.x.toFixed(1)},${p.aim.y.toFixed(1)}`;
   if (!out) { out = document.createElement("canvas"); out.width = out.height = 64; }
   if (key === lastKey) return out;
   lastKey = key;
@@ -207,7 +207,7 @@ export function wizardHD(p, MELEE = 0.3, CAST = 0.22) {
   g.drawImage(px.canvas(flip), 0, 0);
   // motion smear and spell glow drawn softly on top
   if (smear) {
-    g.save(); g.fillStyle = RAMP.green[5];
+    g.save(); g.fillStyle = RAMP.spell[5];
     const span = smear.a - smear.a0;
     for (let a = Math.max(smear.a0, smear.a - 1.6); a < smear.a; a += 0.03) {
       g.globalAlpha = 0.55 * (1 - (smear.a - a) / Math.min(1.6, span || 1));
@@ -222,7 +222,7 @@ export function wizardHD(p, MELEE = 0.3, CAST = 0.22) {
     const k = p.cast / CAST, d = 20 + 4;
     let gx = 34 + Math.cos(aimA) * d, gy = 37 + oy + Math.sin(aimA) * d;
     if (flip) gx = 63 - gx;
-    g.save(); g.globalAlpha = 0.5 * k; g.fillStyle = RAMP.green[6];
+    g.save(); g.globalAlpha = 0.5 * k; g.fillStyle = RAMP.spell[6];
     for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + k * 3; g.fillRect(Math.round(gx + Math.cos(a) * (6 - k * 3)), Math.round(gy + Math.sin(a) * (6 - k * 3)), 1, 1); }
     g.restore();
   }
