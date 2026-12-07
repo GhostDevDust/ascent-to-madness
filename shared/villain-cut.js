@@ -9,6 +9,7 @@
 import { Px, RAMP, OUTLINE, hash } from "./painter.js";
 import { rnd, srnd, clamp, ease, easeOut, lerp, smoothNoise, memo, canvas, silhouette, draw, bolt, glow, ring, speedLines, sweep, fog, grass, dust, text, cover, impactize } from "./cine.js";
 import { archmageSprite, skeletonSprite } from "./creatures.js";
+import { PAINTED, ORB, loadMorvaneArt } from "./morvane-art.js";
 import { wizardHD } from "./hd-wizard.js";
 
 export const DURATION = 28.5;
@@ -116,6 +117,8 @@ function staff(g, hx, hy, ang, s, bright) { // gnarled black wood with a caged v
 }
 // Morvane, floating: a violet aura around his outline, flames licking up, staff at `ang`. Returns where the orb is.
 export function morvane(g, x, y, s, t, o = {}) {
+  const key = o.swing ? "swing" : o.pose === "kneel" ? "kneel" : o.pose === "idle" ? "idle" : "cast";
+  if (PAINTED[key] || PAINTED.cast) return paintedMorvane(g, x, y, s, t, o, PAINTED[key] ? key : "cast");
   const pose = o.pose || "cast", cv = violet(archmageSprite(Math.floor(t * 9), pose, { staff: false }));
   const aura = o.aura ?? 1;
   if (aura > 0) {
@@ -133,6 +136,27 @@ export function morvane(g, x, y, s, t, o = {}) {
   const orb = staff(g, hx, hy, o.ang ?? -Math.PI / 2, s, o.bright ?? 0.5);
   if (o.eyes) for (const ex of [22, 26]) { const X = x + (ex - 24) * s, Y = y - 50 * s; glow(g, X, Y, 2.2 * s * o.eyes, VI[6], 0.8 * o.eyes); g.fillStyle = "#fff"; g.globalAlpha = clamp(o.eyes); g.fillRect(X - s * 0.5, Y - s * 0.5, s, s); g.globalAlpha = 1; }
   return { orb, hand: [hx, hy] };
+}
+// the painted Morvane (morvane-art.js): the same footprint as the sprite (64 * s tall), smoothed down from the
+// painting, with a flickering violet rim, flames, a little float and sway, and the orb found for lightning to land on
+function paintedMorvane(g, x, y, s, t, o, key) {
+  const im = PAINTED[key], aura = o.aura ?? 1, H = 64 * s * (key === "kneel" ? 0.9 : 1.25), k = H / im.height, Wd = im.width * k;
+  const sway = Math.sin(t * 1.7) * 0.02;
+  if (aura > 0) {
+    for (let i = 0; i < 26; i++) { const life = (t * 1.6 + rnd(i, 20)) % 1; glow(g, x + srnd(i, 21) * Wd * 0.4 + Math.sin(t * 7 + i) * 2 * s, y - life * H, (1 - life) * 11 * s, VI[4], aura * 0.5 * (1 - life)); }
+    const sil = silhouette(im, VI[5]);
+    g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = (0.22 + 0.1 * Math.sin(t * 31)) * aura; g.imageSmoothingEnabled = true;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [-1, -1], [1, -1]]) g.drawImage(sil, x - Wd / 2 + dx * Math.max(1, s * 0.7), y - H + dy * Math.max(1, s * 0.9), Wd, H);
+    g.restore();
+  }
+  g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.translate(x, y); g.rotate(sway); if (o.flip) g.scale(-1, 1);
+  g.drawImage(im, -Wd / 2, -H, Wd, H);
+  g.restore();
+  const [fx, fy] = ORB[key] || [0.5, 0.1], orb = [x + (fx - 0.5) * Wd * (o.flip ? -1 : 1), y - (1 - fy) * H];
+  glow(g, orb[0], orb[1], (8 + (o.bright ?? 0.5) * 16) * s, VI[5], 0.35 + (o.bright ?? 0.5) * 0.5);
+  if (o.eyes) glow(g, x, y - H * 0.86, 5 * s, VI[6], 0.25 * o.eyes);
+  return { orb, hand: orb };
 }
 function eyesGlow(g, x, y, r, a, streak = 0) {
   glow(g, x, y, r * 3, VI[4], a * 0.6); glow(g, x, y, r * 1.4, VI[6], a); g.fillStyle = "#fff"; g.globalAlpha = clamp(a); g.fillRect(Math.round(x - r * 0.3), Math.round(y - r * 0.3), Math.max(1, Math.round(r * 0.6)), Math.max(1, Math.round(r * 0.6))); g.globalAlpha = 1;
@@ -285,7 +309,7 @@ const SHOTS = [
     const V = H > W, s = V ? 5 : 4, x = W * 0.42, y = H * (V ? 0.95 : 1.25);
     const sw = clamp((lt - 0.38) / 0.18), ang = lerp(-Math.PI / 2 - 0.2, 0.15, ease(sw));
     if (sw > 0 && sw < 1.6) sweep(g, x + 12 * s, y - 50 * s, 30 * s, -Math.PI / 2 - 0.2, ang, 14 * s / 3, 0.8);
-    morvane(g, x, y, s, t, { pose: "cast", ang, bright: 0.7, eyes: lt > 0.1 ? 1 : 0 });
+    morvane(g, x, y, s, t, { pose: "cast", ang, bright: 0.7, eyes: lt > 0.1 ? 1 : 0, swing: sw > 0.2 });
     if (lt > 0.1) speedLines(g, W, H, x, y - 50 * s, t, 40, clamp(0.5 - (lt - 0.1)));
   }],
   // 6c. lightning: it leaps from the orb through three of them; they're flung away and burn to violet ash
@@ -314,7 +338,7 @@ const SHOTS = [
     const jumpK = clamp(l2 / 0.4), kx = lerp(-W * 0.1, x - 22 * s, jumpK), ky = lerp(y, y - 55 * s, Math.sin(jumpK * Math.PI * 0.5));
     const sw = clamp((l2 - 0.25) / 0.16), ang = lerp(0.2, -Math.PI - 0.4, ease(sw));
     if (sw > 0) sweep(g, x + 12 * s, y - 50 * s, 32 * s, 0.2, ang, 6 * s, 0.9);
-    const m = morvane(g, x, y + Math.sin(tt * 2.4) * 2, s, tt, { pose: "cast", ang, bright: 1, eyes: 1 });
+    const m = morvane(g, x, y + Math.sin(tt * 2.4) * 2, s, tt, { pose: "cast", ang, bright: 1, eyes: 1, swing: sw > 0.3, flip: sw > 0.3 });
     if (t < 16.8) draw(g, fighterSprite(2, 2), kx, ky, s * 0.8, false);
     else {
       const e = t - 17.05;
@@ -359,6 +383,7 @@ const SHOTS = [
     if (lt < 1.1) { // eyes, very close
       const s = V ? 9 : 8, x = W / 2, y = H / 2 + (50 - 7) * s + 14 * s;
       glow(g, W / 2, H / 2, H, VI[2], 0.7);
+      if (PAINTED.face) { g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; cover(g, PAINTED.face, W, H, 0.5, 0.32, 1.05 + lt * 0.08); g.restore(); g.fillStyle = `rgba(42,10,74,${0.15 + 0.1 * Math.sin(lt * 20)})`; g.fillRect(0, 0, W, H); return; }
       draw(g, violet(archmageSprite(0, "cast", { staff: false })), x, y + lt * 6, s);
       for (const ex of [22, 26]) eyesGlow(g, x + (ex - 24) * s, y + lt * 6 - 50 * s, s * 0.45, 1, 0.6 + 0.3 * Math.sin(lt * 20));
       return;
@@ -435,6 +460,7 @@ export function createVillainCut(W, H, assets) {
 export async function loadVillainAssets(base = "", vertical = false) {
   const load = (n) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `${base}art/villain/${n}${vertical ? "-v" : ""}.png`; });
   const [graveyard, hill, sky, ridge] = await Promise.all(["graveyard", "hill", "sky", "ridge"].map(load));
+  await loadMorvaneArt(base);
   let hillAt = [0.52, 0.4];
   try { hillAt = (await (await fetch(`${base}art/villain/focus.json`)).json())[vertical ? "v" : "h"] || hillAt; } catch {}
   return { graveyard, hill, sky, ridge, hillAt };

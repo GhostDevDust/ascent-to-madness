@@ -7,6 +7,7 @@ import { RAMP } from "./painter.js";
 import { rnd, srnd, clamp, ease, lerp, glow, ring, text, cover, makeFilm, loadArt, synth, VI, canvas, draw, silhouette } from "./cine.js";
 import { hero, elowen, graves, tint, mine, kneel } from "./hero-cut.js";
 import { morvane, fighterSprite, violet } from "./villain-cut.js";
+import { PAINTED, loadMorvaneArt } from "./morvane-art.js";
 import { skeletonSprite } from "./creatures.js";
 
 const pick = (seed, i, arr) => arr[Math.floor(rnd(seed, i) * arr.length)];
@@ -44,7 +45,7 @@ const CH = {
       (g, W, H, t, lt, k, A) => { const rev = doubt(t, 3); cover(g, rev ? A.home : A.graveyard, W, H, 0.5, 0.5, 1.1); tint(g, W, H, 0.4); const ox = rev ? W * 0.3 : W * 0.75, oy = H * 0.4, e = (lt % 2.4) / 2.4; ring(g, ox, oy, e * W * 1.3, e * W * 0.4, 3, rev ? mine()[6] : VI[6], 1 - e); glow(g, ox, oy, 30, rev ? mine()[5] : VI[5], 0.6); }],
     [6.6, () => "I climb his tower to end him. That is my reason. I have carried it all the way up, like a stone held under the tongue.", (g, W, H, t, lt, k, A) => { cover(g, A.road, W, H, 0.5, 0.5, 1.15 - k * 0.08); draw(g, hero({ dir: "up", walk: t * 9 }), W / 2, H * (H > W ? 0.7 : 1), H > W ? 3 : 2.4); }],
     [5.4, (seed) => pick(seed, 3, ["“Turn back, gardener. What climbs behind you is wearing your face.”", "“I know why you have come. Do you?”", "“Ask the willow who woke them. It was there.”"]),
-      (g, W, H, t, lt) => { g.fillStyle = "#07040c"; g.fillRect(0, 0, W, H); glow(g, W / 2, H / 2, H, VI[2], 0.6); const s = H > W ? 8 : 7; draw(g, violet(archmageFace()), W / 2, H * 0.42 + 44 * s, s); }, ["#d8b8ff", "#a95bff"]],
+      (g, W, H, t, lt) => { g.fillStyle = "#07040c"; g.fillRect(0, 0, W, H); if (PAINTED.face) { g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; cover(g, PAINTED.face, W, H, 0.5, 0.3, 1.1 + lt * 0.03); g.restore(); return; } glow(g, W / 2, H / 2, H, VI[2], 0.6); const s = H > W ? 8 : 7; draw(g, violet(archmageFace()), W / 2, H * 0.42 + 44 * s, s); }, ["#d8b8ff", "#a95bff"]],
     [4.6, () => "I remember everything. I am almost certain of it.", (g, W, H, t, lt) => { g.fillStyle = "#06040a"; g.fillRect(0, 0, W, H); if (lt > 2.6) text(g, "THE TOWER REMEMBERS", W / 2, H * 0.3, 11, { spacing: 3, col: [VI[6], VI[4]], alpha: clamp((lt - 2.6) * 2) }); }],
   ],
   2: [
@@ -57,7 +58,7 @@ const CH = {
     }],
     [7.0, (seed) => pick(seed, 4, ["The dead in the graveyard had eyes the colour of my own magic. I have always remembered them as violet. I remember them both ways now, one over the other, like two letters written on the same page.", "When the skeletons rose, they turned to face the wood, not the castle. They were waiting for someone. I knew where to stand."]),
       (g, W, H, t, lt, k, A) => { cover(g, A.graveyard, W, H, 0.45, 0.55, 1.2); tint(g, W, H, 0.6); const both = doubt(t, 6), V = H > W; for (let i = 0; i < 5; i++) { const x = W * (0.15 + i * 0.18), y = H * (V ? 0.62 : 0.86); const sk = both ? skeletonSprite(i % 4, "walk") : violet(skeletonSprite(i % 4, "walk")); draw(g, sk, x, y, V ? 2 : 1.5); glow(g, x, y - 24 * (V ? 2 : 1.5), 4, both ? mine()[6] : VI[6], 1); } }],
-    [6.4, () => "Morvane went to the willow before I did. He laid a flower on each grave. I have told you he was mad. I remember him weeping.", (g, W, H, t, lt, k, A) => { cover(g, A.graves, W, H, 0.5, 0.55, 1.2); sepia(g, W, H, 0.4); const V = H > W, s = V ? 3.4 : 2.4, gy = H * (V ? 0.62 : 0.9); graves(g, W / 2, gy, s, t, 0, [0, 0]); morvane(g, W * 0.72, gy + 4, V ? 2.4 : 1.8, t, { pose: "idle", ang: -Math.PI / 2 + 0.3, bright: 0.1, aura: 0 }); }],
+    [6.4, () => "Morvane went to the willow before I did. He laid a flower on each grave. I have told you he was mad. I remember him weeping.", (g, W, H, t, lt, k, A) => { cover(g, A.graves, W, H, 0.5, 0.55, 1.2); sepia(g, W, H, 0.4); const V = H > W, s = V ? 3.4 : 2.4, gy = H * (V ? 0.62 : 0.9); graves(g, W / 2, gy, s, t, 0, [0, 0]); morvane(g, W * 0.72, gy + 4, V ? 2.4 : 1.8, t, { pose: "kneel", ang: -Math.PI / 2 + 0.3, bright: 0.1, aura: 0, flip: true }); }],
     [6.8, (seed) => pick(seed, 5, ["When I set Elowen free she said one word. I have not written it down until now. She said: “You.”", "When I set Elowen free she smiled at me, the way she did when I came home late. I have never been able to decide whether she was forgiving me, or welcoming me back."]),
       (g, W, H, t, lt) => { g.fillStyle = "#08060c"; g.fillRect(0, 0, W, H); glow(g, W / 2, H * 0.4, H * 0.5, "#fff3d6", 0.25); const s = H > W ? 6 : 5; draw(g, elowen("walk", 0, true), W / 2, H * 0.42 + 43 * s, s); }],
     [7.2, () => "I go on climbing. Either I am going up to kill the man who woke the dead, or he is waiting at the top for the man who did. The stairs are the same, either way.", (g, W, H, t, lt, k, A) => { cover(g, A.road, W, H, 0.5, 0.45, 1.25 - k * 0.1); tint(g, W, H, 0.3); const s = H > W ? 3 : 2.4; draw(g, doubt(t, 2) ? silhouette(hero({ dir: "up", walk: t * 9 }), "#0a0610") : hero({ dir: "up", walk: t * 9 }), W / 2, H * (H > W ? 0.7 : 1), s); }],
@@ -85,6 +86,7 @@ export function createMemoryCut(W, H, A, ch = 1, seed = 7) {
 }
 export async function loadMemoryAssets(base = "", vertical = false) {
   const [h, v] = await Promise.all([loadArt(`${base}art/hero/`, ["home", "graves", "road"], vertical), loadArt(`${base}art/villain/`, ["graveyard", "hill"], vertical)]);
+  await loadMorvaneArt(base);
   return { ...h, ...v };
 }
 // the sound: the music-box tune from the wood, slowed and out of tune, over a low drone and a heartbeat

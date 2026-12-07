@@ -5,6 +5,8 @@ import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
 import { buildOutdoors } from "./outdoors.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, archmageSprite } from "./creatures.js";
+import { paintedSquare, loadMorvaneArt } from "./morvane-art.js";
+loadMorvaneArt();
 import { stoneWall, contactShadow } from "./stone.js";
 import { theme } from "./theme.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
@@ -644,7 +646,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         const k = e.state === "hop" ? e.hopK || 0 : 0, squash = e.state === "hop" ? Math.sin(k * Math.PI) * 0.9 : -0.5 + Math.sin(e.t * 5) * 0.25;
         cv = slimeSprite(squash, !!e.small); lift = (e.state === "hop" ? Math.sin(k * Math.PI) * 0.4 : 0) - 0.06;
       } else if (e.type === "archmage") {
-        cv = archmageSprite(Math.floor(e.t * 4), e.state === "wind" || e.state === "speak" || e.spiral > 0 ? "cast" : "idle");
+        { const casting = e.state === "wind" || e.state === "speak" || e.spiral > 0; cv = paintedSquare(casting ? "cast" : "idle", 160) || archmageSprite(Math.floor(e.t * 4), casting ? "cast" : "idle"); } // the painted Morvane once it has loaded
         lift = 0.12 + Math.sin(e.t * 2) * 0.08; // he floats, just off the floor
         if ((e.vis ?? 1) < 1 && Math.random() > (e.vis ?? 1)) { b.hide(true); continue; } // flickering as he blinks away
         b.flash(e.state === "wind" && Math.floor(e.t * 8) % 2 === 0, 0x0b2a12);
@@ -863,7 +865,7 @@ void main(){
   if (uHue != 0.) c = hueShift(c, uHue);
   float L = dot(c, vec3(.3, .59, .11)), Lq = clamp(pow(L, .55) * 1.35, 0., .999); // the castle is dark: lift it before cutting it to a few shades
   float dith = (fract((gl_FragCoord.x + gl_FragCoord.y * 2.) * .25) - .375) * .12;
-  if (uStyle > .5 && uStyle < 1.5) { float q = floor(clamp(Lq + dith, 0., .999) * 4.); c = q < 1. ? vec3(.06, .22, .06) : q < 2. ? vec3(.19, .38, .19) : q < 3. ? vec3(.55, .67, .06) : vec3(.61, .74, .06); }
+  if (uStyle > .5 && uStyle < 1.5) { vec2 fc = mod(floor(gl_FragCoord.xy / 3.), 2.); float bay = (fc.x * 2. + fc.y * 3.) - floor((fc.x * 2. + fc.y * 3.) / 4.) * 4.; float q = floor(clamp(pow(L, .5) * 1.6 - .3 + (bay / 4. - .375) * .3, 0., .999) * 4.); /* the handheld: stretched, with an ordered dither */ c = q < 1. ? vec3(.06, .22, .06) : q < 2. ? vec3(.19, .38, .19) : q < 3. ? vec3(.55, .67, .06) : vec3(.61, .74, .06); }
   else if (uStyle > 1.5 && uStyle < 2.5) { float q = floor(clamp(Lq + dith, 0., .999) * 4.); c = q < 1. ? vec3(0.) : q < 2. ? vec3(.33, 1., 1.) * (.4 + .3 * step(.5, fract((gl_FragCoord.x + gl_FragCoord.y) * .5))) : q < 3. ? vec3(1., .33, 1.) : vec3(1.); }
   else if (uStyle > 2.5 && uStyle < 3.5) { c = pow(max(c, 0.), vec3(.8)); float L2 = dot(c, vec3(.3, .59, .11)); c = mix(vec3(L2), c, .5); c = (c - .3) * 1.15 + .32; c *= vec3(1.06, 1., .9); }
   else if (uStyle > 4.5) { c = mix(c, vec3(L) * vec3(.9, .95, 1.08) + .1, .55); }

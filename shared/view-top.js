@@ -1,6 +1,8 @@
 // Top-down handheld view: a 160x144 screen, 16-pixel tiles, camera following the wizard, a status bar along the bottom.
 import { dragonBodyTop, dragonHeadTop, neckTop } from "./dragon-art.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, cobweb, small, archmageSprite } from "./creatures.js";
+import { paintedSquare, loadMorvaneArt } from "./morvane-art.js";
+loadMorvaneArt();
 import { surfaces } from "./game.js";
 const HP = 5; // pixels of lift per tile of height
 import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile, outdoorTile, graveTop, treeTop } from "./art.js";
@@ -259,7 +261,7 @@ export function createTopView(cv) {
         } else if (e.type === "archmage") {
           if ((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || ((e.vis ?? 1) < 1 && Math.random() > e.vis)) return;
           shadow(X, Y, 10);
-          creature(archmageSprite(Math.floor(e.t * 4), e.state === "wind" || e.state === "speak" || e.spiral > 0 ? "cast" : "idle"), X, Y + 3 - Math.round(Math.sin(e.t * 2) * 1.5), 28, e.face < 0);
+          creature(paintedSquare(e.state === "wind" || e.state === "speak" || e.spiral > 0 ? "cast" : "idle", 128) || archmageSprite(Math.floor(e.t * 4), e.state === "wind" || e.state === "speak" || e.spiral > 0 ? "cast" : "idle"), X, Y + 3 - Math.round(Math.sin(e.t * 2) * 1.5), 28, e.face < 0);
         } else if (e.type === "gargoyle") {
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           g.drawImage(sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0, e.face < 0), X - 8, Y - 12);
