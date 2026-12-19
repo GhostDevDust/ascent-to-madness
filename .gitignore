@@ -5,3 +5,5 @@ art/villain/raw/
 exports/
 art/hero/raw/
 art/morvane/raw/
+__pycache__/
+*.pyc

@@ -8,6 +8,10 @@
 <style>
 #top { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .3s; z-index: 1; pointer-events: none; box-shadow: 0 0 0 100vmax #0e0a16; }
 #top.on { opacity: 1; }
+#side { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; background: #1b0609; z-index: 1; }
+#side[hidden] { display: none; }
+#sidev { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; background: #07050c; z-index: 1; opacity: 0; transition: opacity .3s; pointer-events: none; }
+#sidev.on { opacity: 1; }
 #hand { position: fixed; right: 12vw; bottom: -4vh; height: min(78vh, 85vw); width: auto; transform-origin: 50% 95%; pointer-events: none; z-index: 2; transition: opacity .2s; }
 #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; background: #39ff6a; opacity: .5; z-index: 2; pointer-events: none; box-shadow: 0 0 6px #39ff6a; }
 .views { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: rgba(14,10,22,.75); border: 2px solid #2a1f3d; z-index: 4; }
@@ -128,11 +132,14 @@
 <body>
 <canvas id="top" width="160" height="144"></canvas>
 <canvas id="hand" width="60" height="160"></canvas>
+<canvas id="side" hidden></canvas>
+<canvas id="sidev"></canvas>
 <div id="cross"></div>
 <nav class="views" id="views" aria-label="Views">
   <button type="button" data-v="0"><b>1</b>Map</button>
   <button type="button" data-v="1"><b>2</b>Explore</button>
   <button type="button" data-v="2"><b>3</b>Combat</button>
+  <button type="button" data-v="3"><b>B</b>Side</button>
 </nav>
 <div class="banner" id="banner" hidden><small id="banner-sub"></small><span id="banner-t"></span></div>
 <div class="bossbar" id="bossbar" hidden><b id="bossname">Vorthrax, the Gloom Wyrm</b><div><i id="bosshp"></i></div></div>
@@ -174,13 +181,15 @@ import { createVillainCut, loadVillainAssets, scheduleVillainAudio, DURATION as 
 import { createHeroCut, loadHeroAssets, scheduleHeroAudio, DURATION as HERO_LEN } from "./shared/hero-cut.js";
 import { createMemoryCut, loadMemoryAssets, scheduleMemoryAudio, memoryLength } from "./shared/memory-cut.js";
 import { makeFloor } from "./shared/madfloors.js";
+import { createSide } from "./shared/sidescroll.js";
+import { createSideView } from "./shared/sideview.js";
 import { EFFECTS, STYLES, STYLE_NAMES, garble, wrongWord, rant, line, driftName } from "./shared/madness.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
 import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, PERKS, perkChoices, takePerk, ITEMS, xpToNext, SATCHEL } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
 
-const TOP = 0, HD = 1, FP = 2;
+const TOP = 0, HD = 1, FP = 2, SIDE = 3; // SIDE: the castle side-on (sideview.js), a camera on the same game
 const AOE_FX = 2.5; // the radius of the area spells, for their effects
 const EYE = 1.1, SWOOP = 0.65, FADE = 0.32;
 const $ = (id) => document.getElementById(id);
@@ -195,6 +204,7 @@ const post = new Post(renderer, { tilt: 1, focus: 0.47, band: 0.07, bloom: 1.1, 
 const pixelFor = { [HD]: 1, [FP]: 2 };
 let tiltOn = true;
 const topCv = $("top"), top = createTopView(topCv);
+const sideVCv = $("sidev"), sideView = createSideView(sideVCv);
 const kb = keyboard();
 
 // ---------- game + 3D world ----------
@@ -216,16 +226,38 @@ let deepest = 1; try { deepest = +localStorage.getItem("dc-deepest") || 1; } cat
 function descend(level = null) {
   const prevTier = s.tier, n = level ? level.floor : s.floor + 1;
   const next = newGame(level || makeFloor(n, s.p), { p: s.p, stats: s.stats });
-  Wd.dispose(); s = next;
+  Wd.dispose(); s = next; leaveSide();
   Wd = buildWorld(s, { wallH: 3.6, torchLight: 5.5 });
   Wd.scene.add(lantern); Wd.blend(fpBlend);
   top.reset(); spellKey = ""; hudKey = ""; loopTurn = 0;
   const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look);
   if (n > deepest) { deepest = n; try { localStorage.setItem("dc-deepest", n); } catch {} }
   floorLabel();
-  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.tier > prevTier ? "The dead grow stronger" : s.plan.winter ? "Winter" : s.rooms[0].name), 300);
+  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.plan.side ? "The tower turns on its side" : s.tier > prevTier ? "The dead grow stronger" : s.plan.winter ? "Winter" : s.rooms[0].name), 300);
   sfx("door");
+  if (s.plan.side) enterSide();
   arriveMad();
+}
+// ---------- the painted floor: the tower on its side (sidescroll.js) plays instead of the three views ----------
+let side = null;
+const sideCv = $("side");
+function enterSide() {
+  side = createSide(sideCv, s, { toast, hint, narrate, onExit: () => descend() });
+  sideCv.hidden = false; $("views").style.visibility = "hidden"; tipEl.textContent = "";
+  document.exitPointerLock?.();
+}
+function leaveSide() { if (!side) return; side.dispose(); side = null; sideCv.hidden = true; $("views").style.visibility = ""; tip(); }
+function sideInput() {
+  const [lx, ly] = pad.axes;
+  const mx = (kb.held("ArrowRight", "KeyD") ? 1 : 0) - (kb.held("ArrowLeft", "KeyA") ? 1 : 0) + lx + (padHeld(PB.RIGHT) ? 1 : 0) - (padHeld(PB.LEFT) ? 1 : 0);
+  const slotKeys = [["KeyK", "KeyX"], ["KeyL", "KeyC"], ["Semicolon", "KeyV"]], slotPad = [PB.RT, PB.RB, PB.Y];
+  return {
+    mx: Math.max(-1, Math.min(1, mx)), down: kb.held("ArrowDown", "KeyS") || ly > 0.5 || padHeld(PB.DOWN),
+    jump: kb.hit("Space", "ArrowUp", "KeyW") || padHit(PB.A), jumpHeld: kb.held("Space", "ArrowUp", "KeyW") || padHeld(PB.A),
+    melee: kb.hit("KeyJ", "KeyZ") || padHit(PB.X),
+    slot: slotKeys.findIndex((ks, i) => kb.hit(...ks) || padHit(slotPad[i])),
+    rite: kb.hit("KeyF", "KeyH") || padHit(PB.LT), drink: kb.hit("KeyR") || padHit(PB.B),
+  };
 }
 function floorLabel() { $("floor").innerHTML = s.floor === 1 ? "" : `${garble("Floor", Math.max(0, madK() - 0.5), 3)} <b>${s.floor}</b>${deepest > s.floor ? ` · ${garble("highest", Math.max(0, madK() - 0.5), 4)} ${deepest}` : ""}`; }
 // spell builds are remembered between runs (only elements you've learned this run are used)
@@ -237,7 +269,7 @@ function loadLoadout(p) {
 }
 const saveLoadout = () => { try { localStorage.setItem("dc-loadout", JSON.stringify(s.p.loadout)); } catch {} };
 start();
-window.dc = () => ({ s, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, paused, perkWait, picking, startDemo, DEMO_LIST, showPause, setView, post }); // for tests
+window.dc = () => ({ s, side, SIDE, sideView, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, paused, perkWait, picking, startDemo, DEMO_LIST, showPause, setView, post }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -280,16 +312,18 @@ function setView(v) {
   if (v === TOP && view !== TOP) mapReturn = view;
   if (v === view || tT < 1 || !started) return;
   from = view; view = v; tT = 0;
-  tLen = (from === TOP || view === TOP) ? FADE : SWOOP;
+  tLen = (from === TOP || view === TOP || from === SIDE || view === SIDE) ? FADE : SWOOP;
+  if (view === SIDE) sideView.reset();
   if (view !== FP) document.exitPointerLock?.();
-  if (from === TOP && view !== TOP) { fpBlend = view === FP ? 1 : 0; Wd.blend(fpBlend); post.setPixel(pixelFor[view]); }
+  if ((from === TOP || from === SIDE) && view !== TOP && view !== SIDE) { fpBlend = view === FP ? 1 : 0; Wd.blend(fpBlend); post.setPixel(pixelFor[view]); }
   syncViewUi();
-  const why = { [TOP]: "The scrying map: only places you've explored, enemies show through walls, and the world slows while you look. It draws on your mana.", [HD]: "Explore: the castle in torchlight. Best for looking around and solving puzzles.", [FP]: "Combat: up close and personal. Look up and down to aim; runes show on cracked walls." }[view];
+  const why = { [TOP]: "The scrying map: only places you've explored, enemies show through walls, and the world slows while you look. It draws on your mana.", [HD]: "Explore: the castle in torchlight. Best for looking around and solving puzzles.", [FP]: "Combat: up close and personal. Look up and down to aim; runes show on cracked walls.", [SIDE]: "Side: the castle side-on. ← → walk, ↑ ↓ step into and out of the room; spells fly the way you face." }[view];
   if (!seenViews.has(view)) { seenViews.add(view); toast(why, 2.6); }
 }
 function syncViewUi() {
   document.querySelectorAll("#views button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === view));
   topCv.classList.toggle("on", view === TOP);
+  sideVCv.classList.toggle("on", view === SIDE);
   $("mapbadge").hidden = view !== TOP;
   $("hud").style.visibility = view === TOP ? "hidden" : "visible";
   spellKey = "";
@@ -355,10 +389,10 @@ function readInput(dt) {
   const L = kb.held("ArrowLeft", "KeyA") ? 1 : 0, Rt = kb.held("ArrowRight", "KeyD") ? 1 : 0;
   const U = kb.held("ArrowUp", "KeyW") ? 1 : 0, Dn = kb.held("ArrowDown", "KeyS") ? 1 : 0;
   const base = {
-    melee: kb.hit("Space", "KeyJ", "KeyZ") || mouseMelee || padHit(PB.A),
+    melee: kb.hit(...(view === SIDE ? ["KeyJ", "KeyZ"] : ["Space", "KeyJ", "KeyZ"])) || mouseMelee || padHit(PB.A),
     slot: slotHit.findIndex(Boolean), slotDown,
     rite: kb.hit("KeyF", "KeyH") || padHit(PB.LT),
-    view, camYaw: view === HD ? camYaw : 0,
+    view: view === SIDE ? HD : view, camYaw: view === HD ? camYaw : 0,
     nextSpell: kb.hit("KeyG") || wheelSpell || padHit(PB.VIEW),
     pickSpell: hitCode ? digits[hitCode] : null,
     map: view === TOP,
@@ -369,6 +403,11 @@ function readInput(dt) {
   const flipY = s.inverted && view !== FP ? -1 : 1; // upside down: up on the screen is still up
   const ix = Rt - L + lx + dx, iy = (Dn - U + ly + dy) * flipY;
   if (view === TOP) return { ...base, mx: ix, my: iy };
+  if (view === SIDE) { // along the row and into the room; you face (and cast) left or right; Space hops
+    if (kb.hit("Space")) sideView.hop();
+    if (Math.abs(ix) > 0.2) sideFace = Math.sign(ix);
+    return { ...base, mx: ix, my: iy * 0.75, aim: { x: sideFace, y: 0 } };
+  }
   if (view === HD) {
     camYawT += rx * 2.2 * dt; // right stick swings the camera
     const c = Math.cos(camYaw), sn = Math.sin(camYaw);
@@ -391,7 +430,9 @@ function banner(title, sub = "", boss = false) { $("banner-t").textContent = tit
 const once = new Set();
 const hint = (id, msg, secs) => { if (once.has(id)) return false; once.add(id); toast(msg, secs); return true; };
 const tipEl = $("tip");
+let sideFace = 1;
 function tip() {
+  if (view === SIDE) { tipEl.textContent = "B: back to explore · ↑ ↓ into and out of the room · Space hop · J staff"; return; }
   tipEl.textContent = view === TOP ? "" : view === HD ? `tilt-shift ${tiltOn ? "on" : "off"} (T) · pixelate ${pixelFor[HD] > 1 ? "on" : "off"} (P) · Q/E camera` : `pixelate ${pixelFor[FP] > 1 ? "on" : "off"} (P)`;
 }
 
@@ -784,7 +825,7 @@ function narrate(text) { if (!text) return; const el = $("narr"); el.textContent
 function arriveMad() {
   const md = s.mad; styleT = 0; styleIdx = 0; slipT = 25 + Math.random() * 15; roomVisits.clear();
   if (!md) return;
-  if (md.on.narrate || md.demo) setTimeout(() => narrate(line(s.plan.winter ? "winter" : s.plan.loopStair ? "stairs" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 2600);
+  if (md.on.narrate || md.demo) setTimeout(() => narrate(line(s.plan.side ? "side" : s.plan.winter ? "winter" : s.plan.loopStair ? "stairs" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 2600);
   if (md.demo) setTimeout(() => toast(`Demo: ${EFFECTS[md.demo]?.desc || md.demo}`, 5), 900);
   // the tower's memories: an alternative telling at the foot of the tower, and a second when you're far up it
   const ch = s.floor === 2 ? 1 : s.floor === 7 ? 2 : 0;
@@ -965,6 +1006,8 @@ function handleKey(code) {
   if (villain) { if (code === "Escape" || code === "PadMenu") villain.end(); return; }
   if (cut) { cutKey(code); return; }
   if (e.code === "KeyM") { const m = toggleMute(); toast(m ? "Sound off" : "Sound on", 1.2); return; }
+  if (started && !side && !paused && !picking && code === "KeyB") { setView(view === SIDE ? HD : SIDE); return; }
+  if (side && started && ["KeyB", "KeyP", "KeyT", "Digit1", "Digit2", "Digit3", "Tab", "PrevView"].includes(code)) { hint("sideviews", "The tower has only one side here.", 2); return; }
   if (e.code === "KeyP" && view !== TOP) { pixelFor[view] = pixelFor[view] > 1 ? 1 : 3; post.setPixel(pixelFor[view]); tip(); return; }
   if (e.code === "KeyT" && view === HD) { tiltOn = !tiltOn; tip(); return; }
   if (started) {
@@ -985,7 +1028,7 @@ function handleKey(code) {
   if (mode === "title" && (!introSeen || code === "KeyI")) { introSeen = true; playVillain(() => { try { localStorage.setItem("dc-intro", "1"); } catch {} music("explore"); handleKey("Enter"); }); return; }
   music("explore");
   if (mode === "won") descend();
-  else if (mode === "dead") respawn(s);
+  else if (mode === "dead") { if (side) side.respawn(); else respawn(s); }
   else if (mode === "victory") music("explore");
   else setTimeout(() => toast("Space: staff strike · K / L / ; your three spells · 1 2 3: switch view · Esc: spell builder", 5.5), 2800);
   mode = "play"; started = true; ov.hidden = true;
@@ -1009,25 +1052,31 @@ function loop(now) {
 
   const switching = tT < 1;
   if (switching) tT = Math.min(1, tT + dt / tLen);
-  if (started && !switching && !paused) { update(s, dt, readInput(dt)); onEvents(); }
+  if (side) { if (started && !paused) { s.events = []; side.update(dt, sideInput()); onEvents(); } }
+  else if (started && !switching && !paused) { update(s, dt, readInput(dt)); onEvents(); }
   if (started && !paused && s.p.pendingPerks > 0 && !s.dead && (perkWait -= dt) <= 0) showPerks(); // a moment after the level-up flourish
   else if (!started) s.time += dt;
   mouseMelee = mouseFire = mouseMid = wheelSpell = false;
   if (s.p.moving && view === FP && !paused) bobT += dt * 9;
   post.o.hurt = Math.max(0, post.o.hurt - dt * 2.5);
   shake = Math.max(0, shake - dt * 1.5);
+  if (side) { // the painted floor draws itself; the 3D views sleep
+    madTick(dt); hand.style.opacity = 0; $("cross").style.opacity = 0; $("wardglow").style.opacity = 0;
+    side.draw(dt); drawHud(); drawSpells();
+    kb.endFrame(); pad.prev = pad.cur; requestAnimationFrame(loop); return;
+  }
 
   // camera: HD-2D, first person, or swooping between them
   const k = ease(tT);
   let f;
-  if (switching && from !== TOP && view !== TOP) {
+  if (switching && from !== TOP && view !== TOP && from !== SIDE && view !== SIDE) {
     const a = from === FP ? fpPose() : hdPose(), b = view === FP ? fpPose() : hdPose();
     camPos.lerpVectors(a.pos, b.pos, k); camLook.lerpVectors(a.look, b.look, k);
     camera.fov = a.fov + (b.fov - a.fov) * k;
     f = view === FP ? k : 1 - k;
     if (k > 0.5) post.setPixel(pixelFor[view]);
   } else {
-    const v3d = view === TOP ? (from === FP && switching ? FP : HD) : view;
+    const v3d = view === TOP || view === SIDE ? (from === FP && switching ? FP : HD) : view;
     const pose = v3d === FP ? fpPose() : hdPose();
     if (v3d === FP) { camPos.copy(pose.pos); camLook.copy(pose.look); }
     else { camPos.lerp(pose.pos, switching ? 1 : Math.min(1, dt * 3.5)); camLook.lerp(pose.look, switching ? 1 : Math.min(1, dt * 5)); }
@@ -1079,7 +1128,8 @@ function loop(now) {
   }
   Wd.tick(T, dt, camera, wizTex, camYaw);
   drawHud(); drawSpells();
-  if (!(view === TOP && !switching)) post.render(Wd.scene, camera, T);
+  if (!((view === TOP || view === SIDE) && !switching)) post.render(Wd.scene, camera, T);
+  if (view === SIDE || (switching && from === SIDE)) sideView.draw(s, dt, T);
   if (view === TOP || (switching && from === TOP)) top.draw(s, dt, true);
   $("wardglow").style.opacity = s.p.ward > 0 && view === FP ? (s.p.ward > 1 ? 1 : 0.55) : 0;
   kb.endFrame();

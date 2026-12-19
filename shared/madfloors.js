@@ -33,7 +33,8 @@ function carve(g, ax, ay, bx, by) {
 export function makeFloor(n, player, demo = null, seed = (Math.random() * 1e9) | 0) {
   const mad = rollMadness(n, seed, demo);
   let level;
-  if (mad.on.winter) level = winterFloor(n);
+  if (mad.on.side) level = sideFloor(n, seed);
+  else if (mad.on.winter) level = winterFloor(n);
   else if (mad.on.mobius) level = mobiusFloor(n, seed);
   else {
     level = generateFloor(n, player, seed);
@@ -124,6 +125,15 @@ export function addShed(level, seed) {
   ];
   level.plan = { ...level.plan, portals: [...(level.plan?.portals || []), ...portals], shed: { x: sx, y: sy } };
   return level;
+}
+
+// ---------- the painted floor ----------
+// The tower turns on its side: the floor is a side-scrolling stage (sidescroll.js), and game.html plays that instead of
+// the three views. The little room here is only so the rest of the game has a floor to stand on (and a way out of it).
+export function sideFloor(n, seed) {
+  const MAP = ["#######", "#.....#", "#..P..#", "#.....#", "#..X..#", "#######"];
+  const ROOMS = [{ name: "The Painted Floor", x0: 1, y0: 1, x1: 5, y1: 4, spawn: [3.5, 2.5] }];
+  return { MAP, ROOMS, STRUCTURES: [], LIT_ROOMS: ROOMS.map((rm) => rm.name), CHEST_CONTENTS: {}, ITEMS: [], OX: 0, WOOD: null, floor: n, tier: tierOf(n), seed, plan: { side: true } };
 }
 
 // ---------- the one-sided corridor ----------

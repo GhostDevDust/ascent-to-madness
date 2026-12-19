@@ -98,7 +98,7 @@ export function takePerk(s, id) {
   if (id === "well") { p.maxMana += 2; p.mana += 2; }
   p.pendingPerks = Math.max(0, (p.pendingPerks || 0) - 1);
 }
-function gainXp(s, n) {
+export function gainXp(s, n) {
   const p = s.p;
   p.xp += Math.round(n);
   while (p.xp >= xpToNext(p.lvl)) {

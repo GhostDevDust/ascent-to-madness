@@ -5,6 +5,8 @@ import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
 import { buildOutdoors } from "./outdoors.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, archmageSprite } from "./creatures.js";
+import { loadEnemyArt, enemyCanvas, skeletonKey, wraithKey } from "./enemy-art.js";
+loadEnemyArt();
 import { paintedSquare, loadMorvaneArt } from "./morvane-art.js";
 loadMorvaneArt();
 import { stoneWall, contactShadow } from "./stone.js";
@@ -624,17 +626,17 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         if (ring.visible) { const k = Math.min(1, Math.max(0, 1 - e.st / 0.6)); ring.scale.setScalar(0.75 * (0.5 + 0.5 * k)); ring.position.set(e.aimX, 0.03, e.aimY); ring.material.opacity = 0.4 + 0.5 * k; }
         continue;
       }
-      const size = { hollow: 1.45, skeleton: 1.5, spider: 1.3, slime: e.small ? 0.75 : 1.2, archmage: 2.7 }[e.type] || 1.25;
+      const size = { hollow: 2.0, skeleton: 1.8, spider: 1.3, slime: e.small ? 0.75 : 1.2, archmage: 2.7 }[e.type] || 1.25;
       const b = bbFor(e, size);
       const thread = e.type === "spider" ? threadFor(e) : null;
       if (!e.alive) { b.hide(true); if (rings.has(e)) rings.get(e).visible = false; if (thread) thread.visible = false; continue; }
       b.hide(false);
       const flip = !fp && e.face < 0, moving = e.state === "walk" || e.state === "leap";
       let cv, lift = 0;
-      if (e.type === "hollow") { cv = hollowSprite(Math.floor(e.t * 5)); lift = 0.12 + Math.sin(e.t * 3) * 0.08; }
+      if (e.type === "hollow") { cv = enemyCanvas("wraith", wraithKey(e), e.t) || hollowSprite(Math.floor(e.t * 5)); lift = 0.12 + Math.sin(e.t * 3) * 0.08; }
       else if (e.type === "skeleton") {
         const heap = e.state === "bones" || (e.state === "rise" && Math.floor(e.st * 14) % 2);
-        cv = heap ? skeletonSprite(0, "bones") : skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk");
+        cv = enemyCanvas("skeleton", skeletonKey(e, e.state === "walk" ? e.t * 1.3 : 0)) || (heap ? skeletonSprite(0, "bones") : skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk"));
         lift = heap ? -0.12 : -0.04;
       } else if (e.type === "spider") {
         cv = spiderSprite(Math.floor(e.t * (moving ? 12 : 3)), e.state === "wind" ? "wind" : e.state === "leap" ? "leap" : "walk");

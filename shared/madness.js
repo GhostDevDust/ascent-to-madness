@@ -22,6 +22,7 @@ export const EFFECTS = {
   bigger:  { from: 3, p: (m) => 0.25 + m * 0.3, desc: "a shed that is much bigger on the inside" },
   stairs:  { from: 3, p: (m) => 0.12 + m * 0.25, desc: "the stairs up never end (look at the map: it doesn't lie)" },
   winter:  { from: 3, p: (m) => 0.1 + m * 0.15, desc: "the stairs lead outside, into a winter that already happened" },
+  side:    { from: 4, p: (m) => 0.1 + m * 0.22, desc: "the tower turns on its side: a painted floor, side-scrolling, like an old ink print" },
   mobius:  { from: 4, p: (m) => 0.08 + m * 0.2, desc: "a corridor with one side: go round once and you're upside down" },
   garble:  { from: 4, p: (m) => m, desc: "the pause menu forgets its words, then starts to talk" },
   narrate: { from: 2, p: (m) => 0.6 + m * 0.4, desc: "someone remembers this floor for you, not quite right" },
@@ -29,7 +30,7 @@ export const EFFECTS = {
   names:   { from: 3, p: (m) => m, desc: "rooms are never called the same thing twice" },
   maplies: { from: 5, p: (m) => m * 0.6, desc: "the scrying map shows rooms that aren't there" },
 };
-export const PLAN_EFFECTS = ["stairs", "winter", "mobius"]; // at most one of these per floor (they're whole floor plans)
+export const PLAN_EFFECTS = ["stairs", "winter", "mobius", "side"]; // at most one of these per floor (they're whole floor plans)
 
 // what happens on this floor. demo: force one effect (and a madness level) for the demo menu
 export function rollMadness(floor, seed, demo = null) {
@@ -120,6 +121,7 @@ const LINES = {
     "Close your eyes, the tower said, in my voice. The map does not lie.",
   ],
   winter: ["It was winter. It had been autumn on the stairs a moment before. I remember the snow as warm.", "I had been here before: the road, the gate, the graves. It was the first night. It was years later."],
+  side: ["The tower lay down on its side, and I walked along it like a man walking along a painting.", "Two suns. I remember there being two suns, and that neither of them was the moon.", "Everything was red, and I was not, and the dead were the colour of the sea."],
   mobius: ["The corridor had one side. I walked the length of it twice before I understood that I was walking on the inside of the outside."],
   doubles: ["I was not alone on this floor. I was there several times.", "One of me looked back. I did not."],
   bigger: ["The shed was no bigger than a wardrobe. I walked inside it for a long time."],

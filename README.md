@@ -107,6 +107,12 @@ You start with Heal and Disenchant. The Scroll of Enchant waits in the hidden pa
 - **3 · Combat** (first person): fighting, aiming up and down, reading runes.
 - **Tab** switches explore / combat; **1** opens and closes the map.
 
+## Side view (B)
+
+A fourth view of the castle, side-on like an old brawler (`shared/sideview.js`). It's only a camera: the game's own rules keep running, so enemies, spells, torches, doors and darkness all work as in the other views, and switching back (2 / Tab / B) puts you exactly where you were. ← → walk along the row you're in, ↑ ↓ step into and out of the depth of the room (that's how you go through a doorway in the back wall), and spells fly the way you face. Space hops (only how you're drawn: the castle's rules are flat) and the staff is J / Z here. You play Dust the wizard here (see the painted floor).
+
+The picture is built from the map around you, column by column: the first wall north of you is the back wall (an archway where it opens onto a passage, the locked door, the portcullis, a torch sconce with its green flame when lit, now and then a window), pillars, bookshelves, urns, chests, items and creatures stand at their depth on the floor, and walls in your own row are the room's ends. Unlit rooms stay dark around your little light. The pieces (stone wall, archway, oak door, pillar, window, sconce) are painted by the local Stable Diffusion: `python tools/sd_castle_side.py [name ...] [--seed N]` draws a plain shape for each, has SD repaint it (img2img + canny ControlNet) and cuts it out with the shape's own mask, writing `art/castle-side/<name>.png`. `SIDEV=1 node tools/shot-side.mjs` takes screenshots of it in a few rooms (`SIDEV_ROOMS=1,3` picks them) and checks that walking and stepping into a room move you.
+
 ## Tricks with the views
 
 - **Darkness:** most rooms start dark. Hit a wall torch with a fireball to light it, **hold a Fireball button** to raise a flame on your staff (a torch that lights the way and any torch it touches; it slowly uses mana), or wear an **Ember Cloak**. A tap still throws a fireball.
@@ -145,11 +151,38 @@ Past the Lower Halls the stairs go **up**, into Morvane's tower, and the tower g
 | The stair without end | the stairs up are a long climb in their own shaft, and after the third landing they quietly put you back a flight (the camera moves with you, so nothing jumps). They never end... except in the scrying map (1), which doesn't lie: walk them with the map open and you reach the top. After 13 loops they give up |
 | Winter | the stairs come out on the road in front of the castle: the first night, years later, in snow. The stairs on are just inside the gate |
 | The one-sided corridor | a Möbius ring: cross the rune-line seam and you're on the other side, on the ceiling. The portcullis to the stairs only exists from there |
+| The painted floor | the tower turns on its side: a side-scrolling stage along a ruined battlement, drawn like an old ink print (see below) |
 | The pause menu | its words go wrong ("Paused" becomes "Stopped?"), then garble, then a rant leaks in like House of Leaves: footnotes, crossings-out, the word *tower* always in violet, text running sideways |
 | Narration | a voice remembering this climb, after Gene Wolfe's Book of the New Sun: he swears he forgets nothing, and he's not telling you everything |
 | The memories | two short films (`shared/memory-cut.js`): at the foot of the tower, another telling of why you came; high up, a telling in which the dead had your colour in their eyes, the villagers were running from the wood, and Morvane wept at the willow. Lines that matter have variants, so no two climbs remember it the same way |
 
+### The painted floor
+
+From floor 4 up, a floor can turn on its side (`shared/sidescroll.js`): instead of the three views you get a side-scrolling stage, Castlevania-style, along a ruined battlement high on the tower. It's drawn like an old ink print (after the cover art it was modelled on): a red-orange world with two suns (sometimes they blink), yellow cloud banks, a ruined castle far off, every stone inked and hatched, the dead in mint teal, and grain over everything. You keep your colour, hearts, mana, level, perks, potions and spell builds.
+
+| | |
+|---|---|
+| Walk · jump | ← → (A D) · Space / ↑ / W (hold for a higher jump; controller: stick or d-pad, A) |
+| Drop through a ledge | ↓ + jump |
+| Staff | J / Z (controller X). It reaches like a whip, knocks thrown bones out of the air and smashes candles (hearts, mana, sometimes a potion) |
+| Spells | K L ; (controller RT RB Y): each button's build works here too. Bolts fly straight (fire burns bones, ice freezes, lightning jumps to a second enemy, lift floats them); Area hits everything round you; Self is Ember Cloak, Ice Armor, Quickening, or **Levitate, which lets you hover** (hold jump to rise) |
+| Heal · potion | F · R |
+
+Skeletons throw bones, and fall apart into twitching heaps that get back up unless you burn them (fire or lightning). Bats swoop, hollows drift through the walls. Falling off the edge costs a heart and puts you back where you last stood. Two braziers on the way take your flame and become where you rise if you fall. The door in the great wall at the east end goes on up the tower. Views 1-3 don't apply here.
+
+**Afterimages.** When you jump (or hover, or run Quickened) a trail of coloured outlines of you follows behind, cycling round the colour wheel from your spell colour and fading over about 0.4 s (`createTrail()` in `shared/dust-sprite.js`; the castle's side view uses it too).
+
+**Dust and the painted art.** The hero on this floor is Dust from Kritikal Hit: his digitized video body (`art/dust/body.png` + `body.json`, copied from the live game's `faces/dustin/`), made a wizard by `python tools/dust_wizard.py` (every frame keeps his real moves; a big, heavy, baggy robe (broad shoulders under a rounded mantle, wide bell sleeves, an A-line body flaring to the floor in deep uneven folds that sweep back when he walks or jumps, a rope belt), boots, a tall crooked wide-brimmed hat and a root-ball staff in his front fist, written in marker colours that `shared/dust-sprite.js` paints in your colour and repaints when you change it; it writes `art/dust/wizard.png` + `wizard.json` and a `wizard-preview.png`), drawn with an ink outline (idle, walk, jump, crouch, a heavy punch for the strike, the fireball push for spells, hit, fall). The wizard is the fallback while the sheet loads. The backdrop (ruined castle, two suns, clouds) and the stone in the blocks are painted by the local Stable Diffusion: `node tools/export-pano.mjs` saves the code-drawn backdrop, `python tools/sd_painted.py pano [seed] [denoise]` repaints it in four blended tiles (img2img + canny ControlNet), `python tools/sd_painted.py stone [seed]` paints the stone from a flat brick grid, and `python tools/sd_painted.py pick <file>` makes a candidate the one the game loads (`art/painted/backdrop.jpg`, `stone.jpg`). Without those files the floor falls back to the drawn layers.
+
+**Other looks (look-dev).** `python tools/sd_painted.py pano 4242 <look>` paints the same backdrop as `watercolor` (dusk washes), `ember` (watercolor in the floor's reds) or `gothic` (a dark moonlit oil painting); each recolours the source first and has its own prompt. http://localhost:8091/paint-demo.html shows them under a live shader with Dust walking the battlement: the wash swirls slowly (a curl-noise drift, strongest in the sky, light on buildings), pigment bleeds along the swirl, wet edges darken, paper grain, drifting fog. 1-4 switch looks, sliders tune it; `node tools/shot-paint.mjs` screenshots each look. Not wired into the game yet.
+
+The stage is made in chunks that are always crossable (a jump clears about 3.7 tiles up and 4 across); `BOT=1 node tools/shot-side.mjs` runs a bot that holds right and jumps at walls and edges across 12 random stages and reports whether it reached the door. `node tools/shot-side.mjs` takes screenshots (needs the server running), `KEYS=1` drives it with real key presses, death and rising included.
+
 **Demos:** on the title screen press **N** for a list; each puts you on a floor with one disturbance on (plus "the top of the tower", everything at once, and the two memory films). Films: http://localhost:8091/film.html?film=memory1 (or memory2, `&seed=` picks the variants).
+
+## The painted enemies
+
+Skeletons and hollows are painted by the local Stable Diffusion (`python tools/sd_enemies.py [skeleton|wraith] [--seed N]`) and used in every view (`shared/enemy-art.js`; the old drawings are the fallback). The skeleton is a real sprite sheet: a little rig in the script draws a properly proportioned skeleton in each pose (8 walk frames, a wind-up and a throw, the bone heap), SD repaints every frame with the same seed and prompt (img2img + canny ControlNet), and the drawing's own outline cuts it out. The hollows became wraiths: tall hooded things in shredded robes with nothing under the hood and long bony hands, drifting and reaching; the game ripples the rags, bobs them, trails dark smoke behind them and gives them a faint cold rim so they show in dark rooms. Warm colours SD sneaks in are pulled out (`tame()`), keeping the castle's palette. On the painted floor they're tinted the floor's sea-green.
 
 ## Level 1: The Lower Halls
 
@@ -175,6 +208,7 @@ The Graveyard Road (start, outside: a moonlit road through a dead wood and a fen
 - `shared/painter.js`, `shared/hd-wizard.js`, `shared/dragon-art.js`, `shared/creatures.js`: the detailed shaded sprites (HD-2D wizard, the dragon, hollows, skeletons, spiders, slimes, bats). Preview them all at http://localhost:8091/tools/sheet.html
 - `shared/art.js`: palette, every sprite and tile (drawn in code from character grids), sound effects and music.
 - `shared/view-top.js`: the 160×144 top-down renderer.
+- `shared/sidescroll.js`: the painted floor: stage generator, its own platformer rules and the ink-print drawing (backdrops painted once per stage, figures drawn live).
 - `shared/world3d.js`: the three.js castle used by HD-2D and first person, plus the post-processing (tilt-shift, bloom, vignette).
 - `shared/outdoors.js`: the grounds outside in 3D: night sky, moon and clouds, the castle's west face (battlements, glowing windows, gate towers, keep, spire), instanced dead trees, graveyard, fence, lamp posts, mist, bats, distant lightning. In HD-2D, trees and gate towers between the camera and you sink out of the way, and the upper castle hides once you're inside.
 - `vendor/`: three.js 0.187.
