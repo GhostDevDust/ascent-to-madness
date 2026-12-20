@@ -18,4 +18,4 @@ createServer(async (req, res) => {
     res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream", "cache-control": "no-store" });
     res.end(body);
   } catch { res.writeHead(404); res.end("not found"); }
-}).listen(PORT, "127.0.0.1", () => console.log(`Dark Castle demos: http://localhost:${PORT}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`Ascent to Madness: http://localhost:${PORT}`));

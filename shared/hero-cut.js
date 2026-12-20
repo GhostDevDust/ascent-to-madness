@@ -344,8 +344,8 @@ const SHOTS = [
     const tl = t - 33.4;
     if (tl > 0) {
       const sc = 1 + Math.max(0, 0.1 - tl) * 12, al = clamp((DURATION - t) * 2);
-      text(g, "DARK", W / 2, H * S(V, 0.25, 0.3) - S(V, 20, 16), S(V, 36, 34), { scale: sc, glow: M[4], col: [M[7], M[5]], spacing: S(V, 4, 6), alpha: al });
-      text(g, "CASTLE", W / 2, H * S(V, 0.25, 0.3) + S(V, 18, 16), S(V, 36, 34), { scale: sc, glow: M[4], col: [M[7], M[5]], spacing: S(V, 4, 6), alpha: al });
+      text(g, "ASCENT", W / 2, H * S(V, 0.25, 0.3) - S(V, 20, 16), S(V, 36, 34), { scale: sc, glow: M[4], col: [M[7], M[5]], spacing: S(V, 4, 6), alpha: al });
+      text(g, "TO MADNESS", W / 2, H * S(V, 0.25, 0.3) + S(V, 15, 15), S(V, 23, 28), { scale: sc, glow: M[4], col: [M[7], M[5]], spacing: S(V, 3, 5), alpha: al });
       text(g, "the last wizard of the Order", W / 2, H * S(V, 0.25, 0.3) + S(V, 50, 44), 10, { col: ["#e4e4ec", "#9a9aa8"], alpha: clamp((tl - 0.7) * 2) * al, weight: "italic" });
     }
   }],

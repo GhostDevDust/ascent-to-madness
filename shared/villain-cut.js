@@ -419,15 +419,15 @@ const SHOTS = [
     else text(g, "THE LAST WIZARD OF THE ORDER", W / 2, H * 0.1, 10, tc);
     if (lt < 0.25) { g.fillStyle = "#fff"; g.globalAlpha = 1 - lt * 4; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
   }],
-  // 9. DARK CASTLE
+  // 9. the title: ASCENT TO MADNESS
   [26.0, DURATION, (g, W, H, t, lt, k) => {
     const V = H > W;
     g.fillStyle = "#07040c"; g.fillRect(0, 0, W, H);
     glow(g, W / 2, H / 2, Math.max(W, H) * 0.6, VI[2], 0.7);
     for (let i = 0; i < 30; i++) { const life = (t * 0.4 + rnd(i, 170)) % 1; glow(g, rnd(i, 171) * W, H - life * H, 3, VI[5], 0.6 * (1 - life)); }
     const sc = 1 + Math.max(0, 0.1 - lt) * 12, al = clamp((DURATION - t) * 2);
-    text(g, "DARK", W / 2, H * (V ? 0.36 : 0.5) - (V ? 22 : 18), V ? 38 : 40, { scale: sc, glow: VI[4], col: [VI[7], VI[5]], spacing: V ? 4 : 6, alpha: al });
-    text(g, "CASTLE", W / 2, H * (V ? 0.36 : 0.5) + (V ? 18 : 18), V ? 38 : 40, { scale: sc, glow: VI[4], col: [VI[7], VI[5]], spacing: V ? 4 : 6, alpha: al });
+    text(g, "ASCENT", W / 2, H * (V ? 0.36 : 0.5) - (V ? 22 : 18), V ? 38 : 40, { scale: sc, glow: VI[4], col: [VI[7], VI[5]], spacing: V ? 4 : 6, alpha: al });
+    text(g, "TO MADNESS", W / 2, H * (V ? 0.36 : 0.5) + (V ? 16 : 18), V ? 24 : 32, { scale: sc, glow: VI[4], col: [VI[7], VI[5]], spacing: V ? 3 : 5, alpha: al });
     text(g, "Morvane awaits.", W / 2, H * (V ? 0.36 : 0.5) + (V ? 56 : 52), 12, { col: ["#bcbcc8", "#9a9aa8"], alpha: clamp((lt - 0.8) * 2) * al, weight: "italic" });
   }],
 ];

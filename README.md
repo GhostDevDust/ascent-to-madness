@@ -1,4 +1,4 @@
-# Dark Castle
+# Ascent to Madness
 
 Morvane the Mad Archmage rules the Vale of Ashmere from his enchanted castle, and the dead won't stay buried. You are the last wizard of the Order, with a stick from the wood and a little fire. Go down through the castle and end him.
 
