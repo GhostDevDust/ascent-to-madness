@@ -66,7 +66,7 @@ function deadTree(seed) {
   return merge(geos);
 }
 
-export function buildOutdoors(scene, s, { wallH, stoneMat, boxGeo }) {
+export function buildOutdoors(scene, s, { wallH, stoneMat, roundStoneMat = stoneMat, boxGeo }) {
   const m = s.m, OX = m.ox;
   const cell = (x, y) => m.cells[y]?.[x];
   const isWall = (x, y) => "#TS".includes(cell(x, y) ?? "#");
@@ -83,8 +83,9 @@ export function buildOutdoors(scene, s, { wallH, stoneMat, boxGeo }) {
   // ---------- materials ----------
   const bark = new THREE.MeshLambertMaterial({ color: 0x4a4258 });
   const iron = new THREE.MeshLambertMaterial({ color: 0x2a2434 });
-  const grave = stoneMat(2);
-  const castleStone = [0, 1, 2, 3].map((i) => stoneMat(i));
+  const grave = roundStoneMat(2);
+  const castleStone = [0, 1, 2, 3].map((i) => stoneMat(i));      // flat walls: one masonry, laid in world space
+  const roundStone = [0, 1, 2, 3].map((i) => roundStoneMat(i));  // towers wrap their own tiles around
   const roofTex = tex(canvas(32, 32, (g) => {
     g.fillStyle = "#1c1428"; g.fillRect(0, 0, 32, 32);
     for (let y = 0; y < 32; y += 6) for (let x = (y / 6) % 2 ? -4 : 0; x < 32; x += 8) {
@@ -151,13 +152,13 @@ export function buildOutdoors(scene, s, { wallH, stoneMat, boxGeo }) {
 
   // ---------- towers: round, crenellated, with a tall slate cone ----------
   const towers = []; // { group, x, z, r } (the gate towers shrink out of the way in HD-2D when they'd hide you)
-  function tower(x, z, r, h, { windows = 3, faceYaw = -Math.PI / 2, base = 0, mat = castleStone[1] } = {}) {
+  function tower(x, z, r, h, { windows = 3, faceYaw = -Math.PI / 2, base = 0, mat = roundStone[1] } = {}) {
     // (towers at the ends of the west face are taller and wider than the gate towers)
     const g = new THREE.Group(); g.position.set(x, base, z);
     const bodyH = h - base, body = new THREE.CylinderGeometry(r, r * 1.08, bodyH, 18);
     body.attributes.uv.array.forEach((v, i, a) => { a[i] = i % 2 ? v * bodyH : v * Math.PI * 2 * r; });
     const bm = new THREE.Mesh(body, mat); bm.position.y = bodyH / 2; g.add(bm);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.2, r, 0.45, 18), castleStone[3]); crown.position.y = bodyH + 0.22; g.add(crown); crown.userData.top = true;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.2, r, 0.45, 18), roundStone[3]); crown.position.y = bodyH + 0.22; g.add(crown); crown.userData.top = true;
     const n = Math.max(6, Math.round(r * 7));
     for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, mm = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.3), castleStone[3]); mm.position.set(Math.cos(a) * r * 1.1, bodyH + 0.7, Math.sin(a) * r * 1.1); mm.rotation.y = -a; mm.userData.top = true; g.add(mm); }
     const cone = new THREE.Mesh(new THREE.ConeGeometry(r * 1.25, r * 3.4, 18), roof); cone.position.y = bodyH + 0.45 + r * 1.7; g.add(cone); cone.userData.top = true;
@@ -192,9 +193,9 @@ export function buildOutdoors(scene, s, { wallH, stoneMat, boxGeo }) {
     keep.scale.set(keepX1 - keepX0, 1, keepZ1 - keepZ0); keep.position.set((keepX0 + keepX1) / 2, keepBase + kh / 2, (keepZ0 + keepZ1) / 2); tall.add(keep);
     for (let z = keepZ0 + 0.25; z < keepZ1; z += 1) { const mm = new THREE.Mesh(merlonGeo, castleStone[1]); mm.position.set(keepX0 + 0.25, keepH + 0.3, z); tall.add(mm); }
     for (let z = keepZ0 + 1.5; z < keepZ1 - 1; z += 2.2) for (const yy of [8.4, 10.8]) addWindow(tall, keepX0 - 0.01, yy, z, -Math.PI / 2, wr() < 0.45);
-    for (const [x, z] of [[keepX0, keepZ0], [keepX0, keepZ1]]) tower(x, z, 1.0, keepH + 2.6, { base: keepBase, windows: 2, mat: castleStone[2] });
-    tower(OX + 9, CY0 + 20.5, 1.35, 19.5, { base: keepBase, windows: 4, mat: castleStone[1] });
-    tower(OX + 6.5, CY0 + 14.2, 0.85, 15.6, { base: keepBase, windows: 3, mat: castleStone[3] });
+    for (const [x, z] of [[keepX0, keepZ0], [keepX0, keepZ1]]) tower(x, z, 1.0, keepH + 2.6, { base: keepBase, windows: 2, mat: roundStone[2] });
+    tower(OX + 9, CY0 + 20.5, 1.35, 19.5, { base: keepBase, windows: 4, mat: roundStone[1] });
+    tower(OX + 6.5, CY0 + 14.2, 0.85, 15.6, { base: keepBase, windows: 3, mat: roundStone[3] });
   }
 
   // ---------- dead trees ----------

@@ -5,15 +5,63 @@ import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
 import { buildOutdoors } from "./outdoors.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, archmageSprite } from "./creatures.js";
-import { loadEnemyArt, enemyCanvas, skeletonKey, wraithKey } from "./enemy-art.js";
+import { loadEnemyArt, enemyCanvas, skeletonKey, wraithKey, towardYou } from "./enemy-art.js";
 loadEnemyArt();
 import { paintedSquare, loadMorvaneArt } from "./morvane-art.js";
 loadMorvaneArt();
 import { stoneWall, contactShadow } from "./stone.js";
+import { createFireFx } from "./fire-fx.js";
+import { createDragon3D } from "./dragon3d.js";
+import { loadSdSprites, sdCanvas } from "./sd-sprites.js";
+loadSdSprites();
 import { theme } from "./theme.js";
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
 const nearest = (tex) => { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapNearestFilter; tex.colorSpace = THREE.SRGBColorSpace; return tex; };
+// World-space texturing for flat stone: the map and bump UVs come from where the surface is in the world (X/Z across,
+// Y up, picked by which way the face points), not from each box's own 0..1, so neighbouring blocks share one continuous
+// pattern and a wall cut lower keeps its courses level with the walls beside it. The texture's repeat sets the scale.
+export function worldUV(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace("#include <fog_vertex>", `#include <fog_vertex>
+      {
+        vec4 wuvP = vec4(transformed, 1.0); vec3 wuvN = objectNormal;
+        #ifdef USE_INSTANCING
+          wuvP = instanceMatrix * wuvP; wuvN = mat3(instanceMatrix) * wuvN;
+        #endif
+        wuvP = modelMatrix * wuvP; wuvN = abs(mat3(modelMatrix) * wuvN);
+        vec2 wuv = (wuvN.x >= wuvN.z && wuvN.x >= wuvN.y) ? vec2(wuvP.z, wuvP.y) : (wuvN.z >= wuvN.y ? vec2(wuvP.x, wuvP.y) : wuvP.xz);
+        #ifdef USE_MAP
+          vMapUv = (mapTransform * vec3(wuv, 1.0)).xy;
+        #endif
+        #ifdef USE_BUMPMAP
+          vBumpMapUv = (bumpMapTransform * vec3(wuv, 1.0)).xy;
+        #endif
+      }`);
+  };
+  mat.customProgramCacheKey = () => "worldUV";
+  return mat;
+}
+
+// nothing: black, a few faint violet motes, so the floor of the void reads as no floor at all
+const voidTiles = new Map();
+function voidTile(seed) {
+  const k = seed % 8; if (voidTiles.has(k)) return voidTiles.get(k);
+  const c = document.createElement("canvas"); c.width = c.height = 16; const g = c.getContext("2d");
+  g.fillStyle = "#030206"; g.fillRect(0, 0, 16, 16);
+  g.fillStyle = "#1a1030"; for (let i = 0; i < 2; i++) g.fillRect((k * 5 + i * 7) % 16, (k * 3 + i * 9) % 16, 1, 1);
+  voidTiles.set(k, c); return c;
+}
+
+// a painted sprite (sd-sprites.js) as a smooth texture, or null if there's no painting (yet): draw the pixel one then
+const paintCache = new Map();
+function painted(name, flip = false) {
+  const cv = sdCanvas(name, flip); if (!cv) return null;
+  let t = paintCache.get(cv);
+  if (!t) { t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; paintCache.set(cv, t); }
+  return t;
+}
+
 const texCache = new Map();
 export function spriteTex(canvas) {
   if (!texCache.has(canvas)) texCache.set(canvas, nearest(new THREE.CanvasTexture(canvas)));
@@ -51,6 +99,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const seed = x * 31 + y * 17;
     const out = OUT_TILE[cell(x, y)];
+    if (cell(x, y) === "Z") { fg.drawImage(voidTile(seed), x * 16, y * 16); continue; } // the void under the endless stair
     fg.drawImage(out ? outdoorTile(out, "wk".includes(cell(x, y)) ? 5 : seed) : rug(x, y) ? rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) }) : floorTile(seed), x * 16, y * 16);
   }
   const floorTex = nearest(new THREE.CanvasTexture(fc)); floorTex.anisotropy = 8;
@@ -68,12 +117,22 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const wallGeo = boxGeo(wallH), shelfGeo = boxGeo(1.5);
   const rep = (c) => { const t = nearest(new THREE.CanvasTexture(c)); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
   // carved stone: a detailed colour texture plus a height map, so light catches the stone faces and the mortar sits in shadow
+  const bumpOf = (st) => { const t = new THREE.CanvasTexture(st.height); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; return t; };
+  // Masonry: every flat stone surface (walls, ledges, steps, the castle front) shares one big seamless tile, laid in world
+  // space (see worldUV), so the courses run unbroken from block to block, around corners, and across walls cut to
+  // different heights. (Each block used to pick one of four tiles of its own, so the stones broke at every block edge.)
+  const MASON = 4; // the tile covers 4 x 4 wall units (64 px each), so the repeat is hard to spot
+  const mason = stoneWall(11, { mossy: 0.08, w: 64 * MASON, h: 64 * MASON });
+  const masonTex = rep(mason.color), masonBump = bumpOf(mason);
+  masonTex.repeat.set(1 / MASON, 1 / MASON); masonBump.repeat.set(1 / MASON, 1 / MASON);
+  const masonry = worldUV(new THREE.MeshLambertMaterial({ map: masonTex, bumpMap: masonBump, bumpScale: 2.2 }));
+  const stoneMat = () => masonry;
+  // round things (pillars, towers, graves) keep their own UVs, on small tiles of the same stone
   const stones = [0, 1, 2, 3].map((i) => stoneWall(i * 97 + 11, { mossy: i === 2 ? 0.3 : 0.1 }));
-  const faceTexes = stones.map((st) => rep(st.color));
-  const bumpTexes = stones.map((st) => { const t = new THREE.CanvasTexture(st.height); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; return t; });
-  const stoneMat = (i) => new THREE.MeshLambertMaterial({ map: faceTexes[i], bumpMap: bumpTexes[i], bumpScale: 2.2 });
+  const faceTexes = stones.map((st) => rep(st.color)), bumpTexes = stones.map(bumpOf);
+  const roundStoneMat = (i) => new THREE.MeshLambertMaterial({ map: faceTexes[i], bumpMap: bumpTexes[i], bumpScale: 2.2 });
   const topMat = new THREE.MeshLambertMaterial({ map: nearest(new THREE.CanvasTexture(wallTop(5))) });
-  const wallMats = faceTexes.map((t, i) => { const side = stoneMat(i); return [side, side, topMat, topMat, side, side]; });
+  const wallMats = [0, 1, 2, 3].map(() => [masonry, masonry, topMat, topMat, masonry, masonry]);
   const shelfMats = [0, 1, 2].map((i) => { const side = new THREE.MeshLambertMaterial({ map: rep(shelfTile(i * 41)) }); return [side, side, topMat, topMat, side, side]; });
   // walls and shelves are drawn as instanced batches (one draw per material) to keep the frame cheap
   const wallSlots = [[], [], [], []], shelfSlots = [[], [], []];
@@ -151,7 +210,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   scene.add(ceiling);
 
   // ---- pillars, slime, torches
-  const pillarMat = stoneMat(1);
+  const pillarMat = roundStoneMat(1);
   const pillarGeo = new THREE.CylinderGeometry(0.28, 0.32, wallH, 10);
   pillarGeo.attributes.uv.array.forEach((v, i, a) => { a[i] = i % 2 ? v * wallH : v * 2; });
   const capGeo = new THREE.BoxGeometry(0.8, 0.18, 0.8);
@@ -170,7 +229,21 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     return new THREE.SpriteMaterial({ map: spriteTex(c), fog: false });
   });
   const lampMats = flameMats.map((mt) => { const c = mt.clone(); c.fog = true; return c; });
-  const flames = [], torchSpots = [], pillarSpots = [], capSpots = [], sconceSpots = [];
+  const flames = [], torchSpots = [], pillarSpots = [], capSpots = [];
+  // a torch on wall (x, y), facing open cell (x + dx, y + dy): builds its parts' matrices, returns where its flame burns
+  const TORCH_LEN = 0.62, TORCH_TILT = 0.5, torchParts = [];
+  const UP = new THREE.Vector3(0, 1, 0), SC1 = new THREE.Vector3(1, 1, 1);
+  function torchAt(x, y, dx, dy) {
+    const out = new THREE.Vector3(dx, 0, dy), face = new THREE.Vector3(x + 0.5 + dx * 0.5, 0, y + 0.5 + dy * 0.5);
+    const dir = UP.clone().multiplyScalar(Math.cos(TORCH_TILT)).addScaledVector(out, Math.sin(TORCH_TILT));
+    const tilt = new THREE.Quaternion().setFromUnitVectors(UP, dir), flat = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(dx, dy));
+    const base = face.clone().addScaledVector(out, 0.05).setY(TORCH_Y - 0.36), tip = base.clone().addScaledVector(dir, TORCH_LEN);
+    const mid = base.clone().addScaledVector(dir, TORCH_LEN / 2), head = tip.clone().addScaledVector(dir, -0.03);
+    const band = face.clone().addScaledVector(out, 0.1).setY(base.y + 0.18), plate = face.clone().addScaledVector(out, 0.015).setY(base.y + 0.16);
+    torchParts.push({ stick: new THREE.Matrix4().compose(mid, tilt, SC1), head: new THREE.Matrix4().compose(head, tilt, SC1),
+      band: new THREE.Matrix4().compose(band, flat, SC1), plate: new THREE.Matrix4().compose(plate, flat, SC1) });
+    return tip;
+  }
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const c = cell(x, y);
     if (c === "|") {
@@ -186,9 +259,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     } else if (c === "T") {
       const faces = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => open(x + dx, y + dy));
       for (const [dx, dy] of faces) {
-        sconceSpots.push({ x: x + dx * 0.56, y: y + dy * 0.56 });
+        const tip = torchAt(x, y, dx, dy);
         const fl = new THREE.Sprite(flameMats[0]); fl.scale.set(0.42, 0.42, 1);
-        fl.position.set(x + 0.5 + dx * 0.58, TORCH_Y + 0.22, y + 0.5 + dy * 0.58); scene.add(fl);
+        fl.position.set(tip.x, tip.y + 0.16, tip.z); scene.add(fl);
         flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}` });
       }
       if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10, key: `${x},${y}` }); }
@@ -200,7 +273,22 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   }
   pillarIm = batch(pillarGeo, pillarMat, pillarSpots, () => wallH / 2);
   capIm = batch(capGeo, capMat, capSpots, (sl) => sl.yy);
-  batch(new THREE.BoxGeometry(0.16, 0.12, 0.16), capMat, sconceSpots, () => TORCH_Y);
+  // the torches themselves: a black stick leaning out from an iron bracket on a dark wall plate, its head wrapped and charred
+  { const n = torchParts.length;
+    if (n) {
+      const blackMat = new THREE.MeshLambertMaterial({ color: 0x08060c }), charMat = new THREE.MeshLambertMaterial({ color: 0x1c1410, emissive: 0x0a0402 });
+      const parts = [
+        [new THREE.CylinderGeometry(0.038, 0.05, TORCH_LEN, 6), blackMat, "stick"],
+        [new THREE.CylinderGeometry(0.085, 0.055, 0.16, 8), charMat, "head"],
+        [new THREE.BoxGeometry(0.2, 0.06, 0.2), blackMat, "band"],
+        [new THREE.BoxGeometry(0.22, 0.36, 0.03), blackMat, "plate"],
+      ];
+      for (const [geo, mat, key] of parts) {
+        const im = new THREE.InstancedMesh(geo, mat, n);
+        torchParts.forEach((tp, i) => im.setMatrixAt(i, tp[key]));
+        im.computeBoundingSphere(); scene.add(im);
+      }
+    } }
 
   // ---- raised structures: ledges and the balcony (stone blocks), stepped stairs, and illusory bridges
   const topTex = nearest(new THREE.CanvasTexture(floorTile(77)));
@@ -257,7 +345,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     }
   }
 
-  const outdoors = m.ox > 0 ? buildOutdoors(scene, s, { wallH, stoneMat, boxGeo }) : null; // the deeper floors have no outdoors
+  const outdoors = m.ox > 0 ? buildOutdoors(scene, s, { wallH, stoneMat, roundStoneMat, boxGeo }) : null; // the deeper floors have no outdoors
   let outK = m.ox > 0 ? 1 : 0, lostK = 0; // how far outside you are (0 indoors, 1 out under the sky); how deep in the lost wood (smoothed)
   const selfLight = new THREE.PointLight(0xc8ffd8, 1, 3.2, 1.3); scene.add(selfLight);
   // Ember Cloak: flames circling you
@@ -271,6 +359,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const wardBubble = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 12), new THREE.MeshBasicMaterial({ color: 0x9a86c4, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
   wardBubble.visible = false; scene.add(wardBubble);
   const staffFlame = new THREE.Sprite(flameMats[0]); staffFlame.scale.set(0.36, 0.36, 1); staffFlame.visible = false; scene.add(staffFlame);
+  // the glow of the crystal on the hero's staff (explore view)
+  const orbGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.25, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(),
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); orbGlow.visible = false; scene.add(orbGlow);
   // a fixed pool of torch lights, moved to the torches nearest the camera each frame (keeps the shader cheap)
   const torchLights = Array.from({ length: TORCH_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 7, 1.2); scene.add(L); return L; });
   const shotLights = Array.from({ length: SHOT_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 4, 1.4); scene.add(L); return L; });
@@ -278,15 +369,29 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
 
   // ---- doors: the iron door sinks into the floor; the portcullis rises
   const doors = [];
-  const doorMat = new THREE.MeshLambertMaterial({ map: nearest(new THREE.CanvasTexture(doorTile(false))) });
-  const barMat = new THREE.MeshLambertMaterial({ color: 0x5e5e6e });
+  // the locked door: the side view's painted oak door (art/castle-side/door.png) set in stone, once it has loaded
+  const doorCv = document.createElement("canvas"); doorCv.width = 256; doorCv.height = Math.round(256 * wallH);
+  { const g = doorCv.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(doorTile(false), 0, 0, 256, doorCv.height); }
+  const doorTex = new THREE.CanvasTexture(doorCv); doorTex.colorSpace = THREE.SRGBColorSpace; doorTex.anisotropy = 4;
+  const doorMat = new THREE.MeshLambertMaterial({ map: doorTex });
+  Promise.all(["door", "wall"].map((n) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "art/castle-side/" + n + ".png"; }))).then(([door, wall]) => {
+    if (!door || !wall) return;
+    const g = doorCv.getContext("2d"), H = doorCv.height, dh = Math.round(256 * 2.5);
+    const pat = g.createPattern(wall, "repeat"); pat.setTransform(new DOMMatrix().scale(0.5)); g.fillStyle = pat; g.fillRect(0, 0, 256, H);
+    g.fillStyle = "rgba(14,10,22,.25)"; g.fillRect(0, 0, 256, H);
+    g.drawImage(door, 0, H - dh, 256, dh); doorTex.needsUpdate = true;
+  });
+  // painted bookcases for the library shelves (art/castle-side/bookcase.png), once loaded
+  { const im = new Image(); im.onload = () => { const t = new THREE.CanvasTexture(im); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.repeat.set(1, 1 / 1.5); for (const ms of shelfMats) { ms[0].map = t; ms[0].needsUpdate = true; } }; im.src = "art/castle-side/bookcase.png"; }
+  const barMat = new THREE.MeshLambertMaterial({ color: 0x3a3442, emissive: 0x0a0810 });
   for (const d of Object.values(s.doors)) {
     const alongZ = isWall(d.x, d.y - 1) && isWall(d.x, d.y + 1);
     let mesh;
     if (d.kind === "D") mesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, wallH, 1), doorMat);
     else {
       mesh = new THREE.Group();
-      for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.07, wallH, 0.07), barMat); b.position.x = -0.42 + i * 0.168; mesh.add(b); }
+      for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, wallH, 6), barMat); b.position.x = -0.42 + i * 0.168; mesh.add(b);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), barMat); tip.rotation.x = Math.PI; tip.position.set(b.position.x, -wallH / 2 - 0.08, 0); mesh.add(tip); } // a spike on each bar
       for (const yy of [-0.5, 0.3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(1, 0.06, 0.06), barMat); b.position.y = yy; mesh.add(b); }
     }
     mesh.position.set(d.x + 0.5, wallH / 2, d.y + 0.5);
@@ -297,15 +402,31 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
 
   // ---- stairs out
   const ex = m.exit;
-  const exTex = nearest(new THREE.CanvasTexture(exitTile(0)));
-  const exitPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: exTex }));
+  // the way out: a circle of runes in your colour, turning slowly, motes rising off it (drawn once; coloured by the material)
+  const exTex = (() => {
+    const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+    g.translate(128, 128); g.strokeStyle = "#fff"; g.fillStyle = "#fff"; g.lineCap = "round";
+    for (const [r, w] of [[118, 5], [100, 3], [56, 4], [40, 2]]) { g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
+    g.font = "bold 22px Georgia"; g.textAlign = "center"; g.textBaseline = "middle";
+    const R = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗ";
+    for (let i = 0; i < 20; i++) { g.save(); g.rotate((i / 20) * Math.PI * 2); g.fillText(R[i], 0, -109); g.restore(); }
+    g.lineWidth = 3; g.beginPath(); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.moveTo(Math.cos(a) * 56, Math.sin(a) * 56); g.lineTo(Math.cos(a + Math.PI * 2 / 3) * 56, Math.sin(a + Math.PI * 2 / 3) * 56); } g.stroke();
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 40); gr.addColorStop(0, "rgba(255,255,255,.9)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(-40, -40, 80, 80);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  })();
+  const exitPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshBasicMaterial({ map: exTex, color: theme.hex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   exitPlane.rotation.x = -Math.PI / 2; exitPlane.position.set(ex.x + 0.5, surfaces(s, ex.x + 0.5, ex.y + 0.5)[0] + 0.013, ex.y + 0.5); scene.add(exitPlane);
   const exitLight = new THREE.PointLight(0x39ff6a, 3, 4, 1.5); exitLight.position.set(ex.x + 0.5, 0.6, ex.y + 0.5); scene.add(exitLight);
 
-  // ---- a rune on each cracked wall: only drawn in first person
-  const runeC = document.createElement("canvas"); runeC.width = runeC.height = 16;
-  { const g = runeC.getContext("2d"); g.fillStyle = PAL["9"]; for (const [x, y, w, h] of [[7, 2, 2, 12], [4, 4, 8, 2], [3, 9, 2, 4], [11, 9, 2, 4], [5, 12, 6, 1], [2, 1, 1, 3], [13, 1, 1, 3]]) g.fillRect(x, y, w, h); }
-  const runeMat = new THREE.MeshBasicMaterial({ map: spriteTex(runeC), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  // ---- a rune on each cracked wall: carved strokes glowing green (shown in every view)
+  const runeC = document.createElement("canvas"); runeC.width = runeC.height = 128;
+  { const g = runeC.getContext("2d"); g.lineCap = g.lineJoin = "round";
+    const strokes = () => { g.beginPath(); g.moveTo(64, 14); g.lineTo(64, 112); g.moveTo(34, 38); g.lineTo(64, 58); g.lineTo(94, 38); g.moveTo(30, 76); g.lineTo(30, 104); g.lineTo(64, 92); g.lineTo(98, 104); g.lineTo(98, 76); g.moveTo(22, 12); g.lineTo(30, 30); g.moveTo(106, 12); g.lineTo(98, 30); g.stroke(); };
+    g.shadowColor = PAL["9"]; g.shadowBlur = 18; g.strokeStyle = "rgba(57,255,106,.55)"; g.lineWidth = 14; strokes();
+    g.shadowBlur = 6; g.strokeStyle = PAL["9"]; g.lineWidth = 6; strokes();
+    g.shadowBlur = 0; g.strokeStyle = "#d8ffe2"; g.lineWidth = 2; strokes(); }
+  const runeTex = new THREE.CanvasTexture(runeC); runeTex.colorSpace = THREE.SRGBColorSpace;
+  const runeMat = new THREE.MeshBasicMaterial({ map: runeTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   const runes = [];
   for (const sec of Object.values(s.secrets)) {
     const f = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => "r.".includes(cell(sec.x + dx, sec.y + dy) ?? "#"));
@@ -328,8 +449,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   // ---- billboards: lit sprites with a blob shadow, made on demand and kept per thing
   const shadowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"); const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, "rgba(0,0,0,.6)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
   const planeGeo = new THREE.PlaneGeometry(1, 1), shadowGeo = new THREE.PlaneGeometry(1, 0.5);
+  const SELF_LIT = 0x2e2e2e;
   function billboard(size = 1, shadow = true) {
-    const mat = new THREE.MeshLambertMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0x000000 });
+    const mat = new THREE.MeshLambertMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, emissive: SELF_LIT });
     const mesh = new THREE.Mesh(planeGeo, mat); mesh.scale.set(size, size, 1);
     const sh = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.scale.set(size * 0.7, size * 0.7, 1); sh.visible = shadow;
@@ -338,16 +460,18 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       mesh, sh, size,
       set(canvasOrTex, x, y, lift, yaw) {
         mat.map = canvasOrTex.isTexture ? canvasOrTex : spriteTex(canvasOrTex);
+        // a little light of its own (as the wizard has), so a sprite in the room's shadow keeps its colours instead of going muddy
+        if (mat.emissiveMap !== mat.map) { if (!mat.emissiveMap) mat.needsUpdate = true; mat.emissiveMap = mat.map; }
         mesh.position.set(x, size / 2 + lift, y); mesh.rotation.y = yaw;
         sh.position.set(x, 0.015, y);
       },
-      flash(on, hex = 0x39ff6a) { mat.emissive.setHex(on ? hex : 0x000000); },
+      flash(on, hex = 0x39ff6a) { mat.emissive.setHex(on ? hex : SELF_LIT); },
       hide(h) { mesh.visible = !h; sh.visible = !h && shadow; },
       dispose() { scene.remove(mesh, sh); mat.dispose(); },
     };
   }
   const bbs = new Map(); // thing -> billboard
-  const dblKeys = [{}, {}, {}];
+  const dblKeys = [{}, {}, {}]; // grows as needed (the hall of mirrors has two dozen)
   const bbFor = (thing, size, shadow) => { let b = bbs.get(thing); if (!b) { b = billboard(size, shadow); bbs.set(thing, b); } return b; };
 
   // spider silk
@@ -391,56 +515,19 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     return dragon;
   }
   const camRight = new THREE.Vector3(), camFwd = new THREE.Vector3();
+  // the wyrm is a 3D model now (dragon3d.js); the old billboards only keep his shadow and the light in his mouth
+  let dragon3d = null, frameDt = 1 / 60;
   function drawDragon(e, t) {
     const D = dragonParts();
-    for (const m of D.all) m.visible = e.alive;
+    dragon3d ||= createDragon3D(THREE, scene);
+    dragon3d.update(e, t, frameDt);
+    D.body.visible = D.head.visible = false; for (const m of D.neck) m.visible = false;
+    D.sh.visible = e.alive; D.sh.position.set(e.x, 0.016, e.y);
     if (!e.alive) { D.mouth.intensity = 0; return; }
-    camRight.setFromMatrixColumn(cameraRef.matrixWorld, 0); camRight.y = 0; camRight.normalize();
-    camFwd.set(-camRight.z, 0, camRight.x); // forward on the floor plane (away from the camera)
-    const yaw = Math.atan2(-camFwd.x, -camFwd.z);
-    const bx = Math.cos(e.bodyAng), bz = Math.sin(e.bodyAng);
-    const sideDot = bx * camRight.x + bz * camRight.z, towardCam = bx * camFwd.x + bz * camFwd.z < 0;
-    const faceRight = sideDot >= 0, bodyView = Math.abs(sideDot) > 0.55 ? "side" : towardCam ? "front" : "back";
-    const walking = e.state === "walk" && Math.hypot(e.x - (e._lx ?? e.x), e.y - (e._ly ?? e.y)) > 0.0005;
-    e._lx = e.x; e._ly = e.y;
-    e._wf = (e._wf || 0) + (walking ? 0.12 : 0);
-    const hurt = e.hurt > 0 && Math.floor(e.hurt * 30) % 2;
-    // body: place it so its neck socket sits on the first neck segment
-    const side = bodyView === "side", sock = side ? NECK_SOCKET : SOCKET_FRONT;
-    const sockX = (sock[0] / BODY_W - 0.5) * DRAGON_W * (side && !faceRight ? -1 : 1);
-    const n0 = e.neck[0], wf = Math.floor(e._wf) % 4;
-    const bodyCv = side ? flipCanvas(dragonBody(wf, !!hurt), !faceRight) : dragonBodyFacing(bodyView, wf, !!hurt);
-    D.body.material.map = spriteTex(bodyCv);
-    // in front view the body sits behind the neck base; from behind, in front of it
-    const back = side ? 0 : (bodyView === "front" ? 0.45 : -0.45);
-    D.body.position.set(n0.x - camRight.x * sockX + camFwd.x * back, DRAGON_H / 2, n0.y - camRight.z * sockX + camFwd.z * back);
-    D.body.rotation.y = yaw;
-    D.sh.position.set(e.x, 0.016, e.y);
-    // neck: rises from the shoulder to the head, thinning as it goes
-    const sockH = (1 - sock[1] / BODY_H) * DRAGON_H;
-    // a touch of self-light so the dragon reads in the gloom
-    for (const m of D.all) if (m.material.userData.dragon) { m.material.emissiveMap = m.material.map; m.material.emissive.setHex(hurt ? 0x888888 : 0x303030); }
-    e.neck.forEach((n, i) => {
-      if (i === 0 || i >= D.neck.length) { if (i === 0) D.neck[0].visible = false; return; } // the head sits on the last point
-      const k = i / 10, m = D.neck[i];
-      const size = 0.95 - k * 0.4;
-      m.scale.set(size, size, 1);
-      m.material.map = spriteTex(neckSegment(i, !!hurt));
-      m.position.set(n.x, sockH + (e.headH - sockH) * k + Math.sin(k * Math.PI) * 0.35 - size * 0.1, n.y);
-      m.rotation.y = yaw;
-      m.renderOrder = i;
-    });
-    // head: side, front or back, depending on where it looks relative to the camera
-    const hx = Math.cos(e.headAng), hz = Math.sin(e.headAng);
-    const dr = hx * camRight.x + hz * camRight.z, df = hx * camFwd.x + hz * camFwd.z;
-    const view = Math.abs(dr) > 0.45 ? "side" : df < 0 ? "front" : "back";
-    const open = e.mouth > 0.5 || e.state === "bite" || e.state === "breath" ? 1 : 0;
-    const hc = dragonHead(view, open, !!hurt);
-    D.head.material.map = spriteTex(view === "side" && dr < 0 ? flipCanvas(hc, true) : hc);
-    D.head.position.set(e.head.x, e.headH + 0.1, e.head.y);
-    D.head.rotation.y = yaw;
-    D.mouth.position.set(e.head.x + hx * 1.0, e.headH - 0.3, e.head.y + hz * 1.0);
-    D.mouth.intensity = (e.state === "rear" || e.state === "breath" || e.state === "coil") ? (view > 0.5 ? 1.4 : 3) + Math.sin(t * 30) * 0.4 : 0.3;
+    const mx = Math.cos(e.headAng), mz = Math.sin(e.headAng);
+    D.mouth.position.set(e.head.x + mx * 1.0, e.headH - 0.1, e.head.y + mz * 1.0);
+    D.mouth.intensity = (e.state === "rear" || e.state === "breath" || e.state === "coil") ? 3 + Math.sin(t * 30) * 0.4 : 0.3;
+    
   }
   const flipCache = new Map();
   function flipCanvas(cv, flip) {
@@ -464,7 +551,11 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const puffGeo = new THREE.PlaneGeometry(1, 1);
   const puffMats = Object.fromEntries(Object.entries(PAL).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c, fog: false, side: THREE.DoubleSide })]));
   let parts = [];
+  // your fireballs and their explosions (fire-fx.js)
+  const fireFx = createFireFx(THREE, scene, { floorAt: (x, z) => surfaces(s, x, z)[0] ?? 0, solid: (x, z) => isWall(Math.floor(x), Math.floor(z)) });
   function burst(x, z, n, colors = ["9", "a", "4", "8"], y = 0.6, speed = 1, size = 0.08) {
+    // anything that glows (spell colours, green fire, your colour) bursts into glowing sparks; stone and bone stay as chips
+    if (colors.some((c) => "9aSUVW".includes(c))) { fireFx.spray(x, y, z, n, colors.map((c) => PAL[c]), speed, size * (view > 0.5 ? 0.55 : 0.8)); return; }
     for (let i = 0; i < n; i++) {
       const p = new THREE.Mesh(puffGeo, puffMats[colors[i % colors.length]]);
       p.scale.setScalar(size * (0.6 + Math.random() * 0.8) * (view > 0.5 ? 0.45 : 1));
@@ -496,6 +587,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       }
       burst(bx, bz, 10, ["8", "9", "a"], bh, 1, 0.06);
     }
+    fireFx.boltGlow(pts.map(([x, z, h]) => [x, h, z]));
     const [lx, lz, lh] = pts[pts.length - 1];
     boltLight.position.set(lx, lh + 0.3, lz); boltLight.intensity = 12;
     bolts.push({ meshes, life: 0.22 });
@@ -516,6 +608,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   let slimeT = 0;
   const tmp = new THREE.Vector3();
   function tick(t, dt, camera, wizardTex, camYaw) {
+    frameDt = dt;
     cameraRef = camera;
     const cx = camera.position.x, cz = camera.position.z;
     const faceCam = (x, z) => (view > 0.5 ? Math.atan2(cx - x, cz - z) : camYaw);
@@ -529,9 +622,11 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const wantFull = s.p.x < m.ox - 0.2;
     if (wantFull !== extFull) { extFull = wantFull; lowWalls.set(view); }
     const mix = (a, b, k) => a + (b - a) * k;
-    scene.fog.density = mix(mix(HD.fog, FP.fog, view), mix(mix(OUT_HD.fog, OUT_FP.fog, view), mix(LOST_HD_FOG, LOST_FP_FOG, view), lostK), outK);
+    scene.fog.density = mix(mix(HD.fog, FP.fog, view), mix(mix(OUT_HD.fog, OUT_FP.fog, view), mix(LOST_HD_FOG, LOST_FP_FOG, view), lostK), outK) * (s.plan.fogK || 1); // some floors hide their edges in thicker fog
     hemi.intensity = mix(mix(HD.ambient, FP.ambient, view), mix(OUT_HD.ambient, OUT_FP.ambient, view), outK) + flash * 1.4;
-    scene.fog.color.copy(FOG_IN).lerp(FOG_OUT, outK).lerp(FOG_LOST, outK * lostK * view); scene.background.copy(scene.fog.color);
+    scene.fog.color.copy(FOG_IN).lerp(FOG_OUT, outK).lerp(FOG_LOST, outK * lostK * view);
+    if (s.plan.haze) { scene.fog.color.setHex(s.plan.haze); hemi.intensity *= s.plan.bright || 1; } // a floor with its own air (the hall of mirrors: pale and silvery)
+    scene.background.copy(scene.fog.color);
     hemi.color.copy(SKY_IN).lerp(SKY_OUT, outK);
     for (const f of flames) { f.fl.visible = s.lit.has(f.key); f.fl.material = (f.mats || flameMats)[Math.floor(t * 9 + f.ph) % 3]; }
     // the lit torches nearest the point the camera is looking at get the real lights (unlit ones stay dark)
@@ -548,9 +643,11 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       slimeT = 0;
       for (const sl of slimes) { sl.tex.image = slimeTile(t, sl.x * 7 + sl.y * 13); sl.tex.needsUpdate = true; }
       for (const sl of slimes) { const left = s.ice[sl.key] || 0; sl.ice.visible = left > 0; if (left > 0) sl.ice.material.opacity = left < 2 ? 0.45 + 0.4 * (Math.floor(t * 8) % 2) : 0.9; }
-      exTex.image = exitTile(t); exTex.needsUpdate = true;
     }
-    exitLight.intensity = 2.6 + Math.sin(t * 3) * 0.6;
+    // the way out turns, breathes and sheds motes every frame
+    exitPlane.rotation.z = t * 0.4; exitPlane.material.color.setHex(theme.hex); exitPlane.material.opacity = 0.75 + Math.sin(t * 3) * 0.2;
+    if (Math.random() < dt * 30) fireFx.rise(exitPlane.position.x, exitPlane.position.y + 0.02, exitPlane.position.z, 0.45, 1);
+    exitLight.intensity = 2.6 + Math.sin(t * 3) * 0.6; exitLight.color.setHex(theme.hex);
     for (const { d, mesh } of doors) {
       if (d.kind === "D") { d._drop = d.open ? Math.min(wallH - 0.02, (d._drop || 0) + dt * 2.5) : 0; mesh.position.y = wallH / 2 + doorSink - d._drop; }
       else mesh.position.y = wallH / 2 + doorSink + d.t * (wallH - 0.15);
@@ -560,7 +657,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       sw.w.position.y = wallH / 2 + (sw.low ? -(wallH - cutLow) * (1 - view) : doorSink) - sw.drop;
     }
     for (const rn of runes) rn.r.visible = !rn.sec.open;
-    runeMat.opacity = view >= 1 ? 0.55 + 0.3 * Math.sin(t * 2.5) : 0;
+    runeMat.opacity = 0.55 + 0.3 * Math.sin(t * 2.5); // (every floor has one view now, so the runes show in all of them)
     const mp = motes.geometry.attributes.position;
     for (let i = 0; i < N; i++) { let y = mp.getY(i) + dt * 0.08; if (y > Math.min(wallH, 2.6)) y = 0; mp.setY(i, y); mp.setX(i, mp.getX(i) + Math.sin(t * 0.5 + i) * dt * 0.05); }
     mp.needsUpdate = true;
@@ -595,22 +692,36 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       f.position.set(p.x + Math.cos(a) * 0.45, p.h + 0.5 + Math.sin(t * 6 + i) * 0.15, p.y + Math.sin(a) * 0.45);
     });
     if (p.cloakT > 0 && Math.random() < (fp ? 0.15 : 0.5)) burst(p.x + (Math.random() - 0.5) * 0.6, p.y + (Math.random() - 0.5) * 0.6, 1, ["S", "U"], p.h + 0.3, 0.4, 0.05);
+    // the wizard (hidden in first person): the painted rig sets its own size on the texture (hero-rig.js); the pixel one is 1.65
+    const HU = wizardTex.userData || {}, HS = HU.size || 1.65, HL = HU.lift ?? 0.08, soft = !!HU.soft;
+    const heroBB = (b, x, y, h, yaw) => {
+      b.set(wizardTex, x, y, h - HL, yaw); b.mesh.scale.set(HS, HS, 1); b.mesh.position.y = HS / 2 + h - HL;
+      const m = b.mesh.material; if (m.transparent !== soft) { m.transparent = soft; m.alphaTest = soft ? 0.03 : 0.5; m.needsUpdate = true; } // soft edges and glows for the painted one
+    };
+    // his crystal: where it is in the world (the billboard's right is the camera's right), a glow there, and the staff flame when he carries fire
+    const feetH = p.h + Math.min(1, p.lev * 2) * (0.38 + Math.sin(t * 3) * 0.05);
+    const ob = HU.orb, ox = ob ? ob[0] : 0.45, oh = ob ? ob[1] : 1.55, toCam = Math.hypot(cx - p.x, cz - p.y) || 1;
+    const orbX = p.x + Math.cos(camYaw) * ox + (cx - p.x) / toCam * 0.08, orbZ = p.y - Math.sin(camYaw) * ox + (cz - p.y) / toCam * 0.08, orbY = feetH + oh;
     staffFlame.visible = p.torch && !fp;
-    if (staffFlame.visible) { staffFlame.material = myFlameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(p.x + Math.cos(camYaw) * 0.45, p.h + 1.55, p.y - Math.sin(camYaw) * 0.45); }
+    if (staffFlame.visible) { staffFlame.material = myFlameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(orbX, orbY + (ob ? 0.12 : 0), orbZ); }
+    orbGlow.visible = !!ob && !fp && !(p.inv > 0 && Math.floor(p.inv * 20) % 2);
+    if (orbGlow.visible) { const gk = HU.glow || 0.6; orbGlow.position.set(orbX, orbY, orbZ); orbGlow.scale.setScalar(0.5 + gk * 0.45); orbGlow.material.color.setHex(theme.hex); orbGlow.material.opacity = Math.min(1, 0.3 + gk * 0.4);
+      if (Math.random() < dt * (4 + gk * 10)) fireFx.rise(orbX, orbY, orbZ, 0.12, 1); }   // motes drifting up off it
 
-    // the wizard (hidden in first person)
     const me = bbFor(p, 1.65);
     if (!me.mesh.material.userData.lit) { me.mesh.material.userData.lit = true; me.mesh.material.emissiveIntensity = 1; }
-    me.mesh.material.emissiveMap = wizardTex; me.mesh.material.emissive.setHex(p.inv > 0 ? 0x666666 : 0x4a4a4a);
+    me.mesh.material.emissiveMap = wizardTex; me.mesh.material.emissive.setHex(soft ? (p.inv > 0 ? 0xc8c8c8 : 0xa0a0a0) : p.inv > 0 ? 0x666666 : 0x4a4a4a); // (the painting is darker than the pixel wizard was: it carries more of its own light)
     const levK = Math.min(1, p.lev * 2);
-    me.set(wizardTex, p.x, p.y, p.h - 0.08 + levK * (0.38 + Math.sin(t * 3) * 0.05), camYaw);
+    heroBB(me, p.x, p.y, feetH, camYaw);
     // other yous (madness): the same wizard, a little wrong
-    for (let i = 0; i < 3; i++) {
+    while (dblKeys.length < (s.doubles?.length || 0)) dblKeys.push({});
+    for (let i = 0; i < dblKeys.length; i++) {
       const d = s.doubles?.[i], b = bbFor(dblKeys[i], 1.65);
       if (!d) { b.hide(true); continue; }
       b.hide(view > 0.8 && Math.hypot(d.x - p.x, d.y - p.y) < 0.4);
-      b.set(wizardTex, d.x, d.y, (d.h || 0) - 0.08, d.kind === "mirror" ? camYaw + Math.PI : camYaw);
-      b.flash(true, d.kind === "echo" ? 0x10203a : d.kind === "wander" ? 0x2a0a2a : 0x0a0a14);
+      heroBB(b, d.x, d.y, d.h || 0, d.kind === "mirror" ? camYaw + Math.PI : camYaw);
+      const hurt = d.e && d.e.hurt > 0 && Math.floor(d.e.hurt * 30) % 2;
+      b.flash(true, hurt ? 0x6a6a8a : d.kind === "echo" ? 0x10203a : d.kind === "wander" ? 0x2a0a2a : d.kind === "reflect" ? 0x0c0c1c : 0x0a0a14);
     }
     me.sh.position.y = (p.falling ? (topAt(s, p.x, p.y) || 0) : p.h) + 0.015;
     if (p.lev > 0 && Math.random() < 0.4) burst(p.x + (Math.random() - 0.5) * 0.4, p.y + (Math.random() - 0.5) * 0.4, 1, ["9", "4"], 0.15, 0.25, 0.05);
@@ -626,6 +737,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         if (ring.visible) { const k = Math.min(1, Math.max(0, 1 - e.st / 0.6)); ring.scale.setScalar(0.75 * (0.5 + 0.5 * k)); ring.position.set(e.aimX, 0.03, e.aimY); ring.material.opacity = 0.4 + 0.5 * k; }
         continue;
       }
+      if (e.type === "mirror") continue; // the liar is drawn with the other yous
       const size = { hollow: 2.0, skeleton: 1.8, spider: 1.3, slime: e.small ? 0.75 : 1.2, archmage: 2.7 }[e.type] || 1.25;
       const b = bbFor(e, size);
       const thread = e.type === "spider" ? threadFor(e) : null;
@@ -633,29 +745,30 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       b.hide(false);
       const flip = !fp && e.face < 0, moving = e.state === "walk" || e.state === "leap";
       let cv, lift = 0;
-      if (e.type === "hollow") { cv = enemyCanvas("wraith", wraithKey(e), e.t) || hollowSprite(Math.floor(e.t * 5)); lift = 0.12 + Math.sin(e.t * 3) * 0.08; }
+      const front = (e.type === "hollow" || e.type === "skeleton") && towardYou(e, cx, cz, s.p.x, s.p.y); // coming at you: it faces you
+      if (e.type === "hollow") { cv = enemyCanvas("wraith", wraithKey(e, front), e.t) || hollowSprite(Math.floor(e.t * 5)); lift = 0.12 + Math.sin(e.t * 3) * 0.08; }
       else if (e.type === "skeleton") {
         const heap = e.state === "bones" || (e.state === "rise" && Math.floor(e.st * 14) % 2);
-        cv = enemyCanvas("skeleton", skeletonKey(e, e.state === "walk" ? e.t * 1.3 : 0)) || (heap ? skeletonSprite(0, "bones") : skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk"));
+        cv = enemyCanvas("skeleton", skeletonKey(e, e.state === "walk" ? e.t * 1.3 : 0, front)) || (heap ? skeletonSprite(0, "bones") : skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk"));
         lift = heap ? -0.12 : -0.04;
       } else if (e.type === "spider") {
-        cv = spiderSprite(Math.floor(e.t * (moving ? 12 : 3)), e.state === "wind" ? "wind" : e.state === "leap" ? "leap" : "walk");
+        cv = painted(e.state === "wind" ? "spider-wind" : e.state === "leap" ? "spider-leap" : "spider-walk" + (Math.floor(e.t * (moving ? 8 : 2)) % 2), flip) || spiderSprite(Math.floor(e.t * (moving ? 12 : 3)), e.state === "wind" ? "wind" : e.state === "leap" ? "leap" : "walk");
         lift = -0.1;
         // the silk it hangs by, up to the ceiling
         thread.visible = e.state === "hang" || e.state === "drop";
         if (thread.visible) { const top = wallH - 0.02, bot = (e.h || 0) + size * 0.62; thread.scale.y = Math.max(0.01, top - bot); thread.position.set(e.x, (top + bot) / 2, e.y); }
       } else if (e.type === "slime") {
         const k = e.state === "hop" ? e.hopK || 0 : 0, squash = e.state === "hop" ? Math.sin(k * Math.PI) * 0.9 : -0.5 + Math.sin(e.t * 5) * 0.25;
-        cv = slimeSprite(squash, !!e.small); lift = (e.state === "hop" ? Math.sin(k * Math.PI) * 0.4 : 0) - 0.06;
+        cv = painted(squash > 0.4 ? "slime-squash" : squash < -0.7 ? "slime-tall" : "slime-rest", flip) || slimeSprite(squash, !!e.small); lift = (e.state === "hop" ? Math.sin(k * Math.PI) * 0.4 : 0) - 0.06;
       } else if (e.type === "archmage") {
         { const casting = e.state === "wind" || e.state === "speak" || e.spiral > 0; cv = paintedSquare(casting ? "cast" : "idle", 160) || archmageSprite(Math.floor(e.t * 4), casting ? "cast" : "idle"); } // the painted Morvane once it has loaded
         lift = 0.12 + Math.sin(e.t * 2) * 0.08; // he floats, just off the floor
         if ((e.vis ?? 1) < 1 && Math.random() > (e.vis ?? 1)) { b.hide(true); continue; } // flickering as he blinks away
         b.flash(e.state === "wind" && Math.floor(e.t * 8) % 2 === 0, 0x0b2a12);
         if (Math.random() < 0.25) burst(e.x + (Math.random() - 0.5) * 0.8, e.y + (Math.random() - 0.5) * 0.8, 1, ["9", "a", "3"], 0.2 + Math.random() * 0.4, 0.15, 0.05);
-      } else { cv = sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0); lift = -0.05; }
+      } else { cv = painted(e.state === "wind" ? "gargoyle_atk" : "gargoyle") || sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0); lift = -0.05; }
       const up = (e.liftH || 0) > 0 ? e.liftH + Math.sin(t * 3 + e.x) * 0.06 : 0;
-      b.set(flipCanvas(cv, flip), e.x, e.y, lift + (e.h || 0) + up + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
+      b.set(cv.isTexture ? cv : flipCanvas(cv, flip), e.x, e.y, lift + (e.h || 0) + up + (e.type === "gargoyle" ? perchSink() : 0), faceCam(e.x, e.y));
       b.sh.position.y = (e.type === "spider" ? e.floorH ?? (e.h || 0) : (e.h || 0)) + (e.type === "gargoyle" ? perchSink() : 0) + 0.016;
       b.sh.scale.setScalar(size * 0.7 * (1 - Math.min(0.6, up * 0.5)));
       if (up > 0.05 && Math.random() < 0.3) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["4", "8"], (e.h || 0) + up, 0.2, 0.05);
@@ -669,21 +782,21 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       }
       const windFlash = (e.state === "wind" || e.state === "volley") && Math.floor(t * 16) % 2;
       if (e.frozen > 0) b.flash(true, e.frozen < 0.8 && Math.floor(t * 10) % 2 ? 0x2a2a48 : 0x50508a);
-      else b.flash((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || windFlash, windFlash ? 0x2a6a3a : 0x39ff6a);
+      else b.flash((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || windFlash, windFlash ? 0x4aa05a : 0xc8ffd8); // (the flash lights the sprite itself now, so it goes near white)
     }
 
     // bats: asleep under the ceiling (seen in first person), or fluttering through the room
     for (const bt of s.bats || []) {
       const bb = bbFor(bt, 0.55, false), roost = bt.state === "roost";
       bb.hide(roost && !fp);
-      bb.set(batSprite(Math.floor(t * 14 + bt.x * 3), roost), bt.x, bt.y, Math.min(bt.h, fp ? 9 : 2.6) - 0.28, faceCam(bt.x, bt.y));
+      bb.set(painted(roost ? "bat-roost" : "bat-" + (Math.floor(t * 14 + bt.x * 3) % 2)) || batSprite(Math.floor(t * 14 + bt.x * 3), roost), bt.x, bt.y, Math.min(bt.h, fp ? 9 : 2.6) - 0.28, faceCam(bt.x, bt.y));
     }
 
     // urns and chests
     for (const pr of Object.values(s.props)) {
       const b = bbFor(pr, 1);
       const name = pr.kind === "urn" ? (pr.broken ? "urn_broken" : "urn") : (pr.open ? "chest_open" : "chest");
-      b.set(sprite(name), pr.x + 0.5, pr.y + 0.5, (pr.h || 0) - 0.1, faceCam(pr.x + 0.5, pr.y + 0.5));
+      b.set(painted(name) || sprite(name), pr.x + 0.5, pr.y + 0.5, (pr.h || 0) - 0.1, faceCam(pr.x + 0.5, pr.y + 0.5));
       b.sh.position.y = (pr.h || 0) + 0.016;
     }
 
@@ -695,7 +808,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       b.hide(false);
       const pop = it.pop ?? 1;
       const lift = 0.15 + Math.sin(t * 3 + it.x) * 0.06 + Math.sin(pop * Math.PI) * 0.6;
-      b.set(it.type === "staff" ? staffItem() : sprite(it.type), it.x, it.y, lift + (it.h || 0), faceCam(it.x, it.y));
+      b.set(painted(it.type) || (it.type === "staff" ? staffItem() : sprite(it.type)), it.x, it.y, lift + (it.h || 0), faceCam(it.x, it.y));
       b.sh.position.y = (it.h || 0) + 0.016;
       if (it.type !== "potion" && il < ITEM_LIGHTS) { const L = itemLights[il++]; L.position.set(it.x, (it.h || 0) + 0.7, it.y); L.intensity = 1.5; }
     }
@@ -714,7 +827,19 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     let sl = 0;
     for (const sh of s.shots) {
       live.add(sh);
-      if (sh.kind === "fire" || sh.kind === "flame" || sh.kind === "spit" || sh.kind === "ice" || sh.kind === "lift" || sh.kind === "fam") {
+      if (sh.kind === "fire") { // yours: the white-hot fireball (fire-fx.js), lighting the walls as it flies
+        const near = Math.hypot(sh.x - cx, sh.y - cz);
+        fireFx.shot(sh, sh.x, sh.h, sh.y, !fp || near > 0.55, dt);
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, sh.h + 0.1, sh.y); L.intensity = sh.lv > 1 ? 6 : 4.5; L.color.setHex(theme.hex); }
+        continue;
+      }
+      if (sh.kind === "ice" || sh.kind === "lift") { // frost shard and lift orb: the same glowing particles as your fire
+        const near = Math.hypot(sh.x - cx, sh.y - cz), show = !fp || near > 0.55;
+        if (sh.kind === "ice") fireFx.ice(sh, sh.x, sh.h, sh.y, show, dt); else fireFx.liftOrb(sh, sh.x, sh.h, sh.y, show);
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, sh.h + 0.1, sh.y); L.intensity = 2.5; L.color.setHex(SHOT_COLOR[sh.kind] ?? 0xbfe8ff); }
+        continue;
+      }
+      if (sh.kind === "flame" || sh.kind === "spit" || sh.kind === "fam") {
         let spr = fireSprites.get(sh);
         if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
         const mats = sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : sh.kind === "fire" || sh.kind === "fam" ? myFireMats : fireSpriteMats;
@@ -733,6 +858,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       }
     }
     for (; sl < SHOT_LIGHTS; sl++) shotLights[sl].intensity = 0;
+    fireFx.tick(dt);
     for (const [sh, spr] of fireSprites) if (!live.has(sh)) { scene.remove(spr); fireSprites.delete(sh); }
     for (const [thing, b] of bbs) if (thing.kind && thing.life !== undefined && !live.has(thing)) { b.dispose(); bbs.delete(thing); }
 
@@ -789,39 +915,24 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   }
   // the lilac wave of a Disenchant
   function dispelWave(x, z, ax, az, h) {
-    for (let i = 0; i < 36; i++) {
-      const a = Math.atan2(az, ax) + (Math.random() - 0.5) * 1.2, sp = 3 + Math.random() * 3, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "4" : "8"]);
-      p.scale.setScalar(0.07); p.position.set(x, h, z); scene.add(p);
-      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * sp, (Math.random() - 0.3) * 1.5 + 2, Math.sin(a) * sp), life: 0.5 });
-    }
+    const a0 = Math.atan2(az, ax);
+    for (let i = 0; i < 30; i++) { const a = a0 + (Math.random() - 0.5) * 1.2, sp = 3 + Math.random() * 3; fireFx.spray(x + Math.cos(a) * 0.3, h, z + Math.sin(a) * 0.3, 1, [PAL["4"], PAL["8"]], sp / 2, 0.06); }
+    fireFx.updraft(x + Math.cos(a0) * 1.2, h - 0.6, z + Math.sin(a0) * 1.2, 0.6, 20);
     runeMat.opacity = 1;
   }
 
+
   // a ring of fire around a point (Purging Flame)
-  function fireRing(x, z, r, h = 0.3) {
-    for (let i = 0; i < 40; i++) {
-      const a = i / 40 * Math.PI * 2, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "9" : "a"]);
-      p.scale.setScalar(0.12); p.position.set(x + Math.cos(a) * r * 0.3, h, z + Math.sin(a) * r * 0.3); scene.add(p);
-      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * r * 2.4, 1.2 + Math.random(), Math.sin(a) * r * 2.4), life: 0.45 });
-    }
-  }
+  function fireRing(x, z, r, h = 0.3) { fireFx.ring(x, h, z, r, "fire"); }
+
   // a burst of frost spreading out along the floor (Frost Nova)
-  function frostRing(x, z, r, h = 0.25) {
-    for (let i = 0; i < 48; i++) {
-      const a = i / 48 * Math.PI * 2, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "8" : i % 2 ? "4" : "7"]);
-      p.scale.setScalar(0.1); p.position.set(x + Math.cos(a) * 0.3, h, z + Math.sin(a) * 0.3); scene.add(p);
-      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * r * 2.6, 0.6 + Math.random() * 0.8, Math.sin(a) * r * 2.6), life: 0.5 });
-    }
-  }
+  function frostRing(x, z, r, h = 0.25) { fireFx.ring(x, h, z, r, "frost"); }
+
   // lilac motes streaming upward (Updraft, Lift)
-  function updraftFx(x, z, r, h = 0.1) {
-    for (let i = 0; i < 40; i++) {
-      const a = Math.random() * 6.28, d = Math.random() * r, p = new THREE.Mesh(puffGeo, puffMats[i % 3 ? "4" : "8"]);
-      p.scale.setScalar(0.07); p.position.set(x + Math.cos(a) * d, h, z + Math.sin(a) * d); scene.add(p);
-      parts.push({ p, v: new THREE.Vector3(Math.cos(a) * 0.3, 5 + Math.random() * 3, Math.sin(a) * 0.3), life: 0.6 });
-    }
-  }
+  function updraftFx(x, z, r, h = 0.1) { fireFx.updraft(x, h, z, r, Math.round(20 + r * 20)); }
+
   function retheme() {
+    fireFx.retheme();
     for (const k of ["S", "U", "V", "W", "J", "K", "N"]) if (puffMats[k]) puffMats[k].color.set(PAL[k]);
     myFireMats.forEach((m, f) => { m.map = nearest(new THREE.CanvasTexture(sprite("pfire", f))); m.needsUpdate = true; });
     myFlameMats.forEach((m, f) => { m.map = nearest(new THREE.CanvasTexture(myFlameCanvas(f))); m.needsUpdate = true; });
@@ -829,7 +940,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     wispLights.forEach((L) => L.color.setHex(theme.hex));
   }
   retheme();
-  return { scene, tick, blend, burst, bolt, retheme, fireRing, frostRing, updraftFx, dispelWave, wallH, bridges, outK: () => outK, lostK: () => lostK, snap: () => outdoors?.snap(),
+  // the stairs out can move (the hall of mirrors puts them where the liar broke)
+  function moveExit(x, y) { exitPlane.position.set(x + 0.5, surfaces(s, x + 0.5, y + 0.5)[0] + 0.013, y + 0.5); exitLight.position.set(x + 0.5, 0.6, y + 0.5); }
+  return { scene, tick, blend, burst, bolt, retheme, moveExit, fireBoom: (x, y, h, big, dx, dz) => fireFx.explode(x, h, y, { big, dx, dz }), fireTorch: (v, k) => fireFx.torch(v.x, v.y, v.z, k), iceBurst: (x, y, h) => fireFx.iceBurst(x, h, y), fireRing, frostRing, updraftFx, dispelWave, wallH, bridges, outK: () => outK, lostK: () => lostK, snap: () => outdoors?.snap(),
     // free the GPU side of this world (going down to a new floor)
     dispose() { scene.traverse((o) => { o.geometry?.dispose?.(); for (const mt of [].concat(o.material || [])) mt.dispose?.(); }); } };
 }

@@ -6,6 +6,8 @@ bones and not a cartoon; the wraith from a silhouette), SD repaints it with the 
 ControlNet), and the drawing's own outline cuts it out. Frames face right, feet at the bottom middle.
 
   python tools/sd_enemies.py [skeleton|wraith] [--seed N]   -> art/enemies/<name>.png + <name>.json (+ raw/ and src/)
+  python tools/sd_enemies.py [skeleton|wraith] --front [--seed N]   adds only the facing-you frames (fwalk0-3, fthrow0/1;
+                                                          fdrift, freach) to the sheets already there
 """
 import json, math, random, sys, time
 from pathlib import Path
@@ -180,8 +182,145 @@ def wraith(seed):
         t = time.time(); frames.append((key, paint(f"wraith-{key}", wraith_pose(r), WRAITH_PROMPT, seed, 0.72, 0.6, grow=11))); print(f"  wraith {key} ({time.time() - t:.0f}s)", flush=True)
     return pack("wraith", frames, {"height": 470})
 
+# ---------- facing you: the same two, walking (or drifting) straight at the viewer ----------
+def skull_front(d, cx, cy, col):
+    d.polygon([(cx - 34, cy + 4), (cx - 38, cy - 22), (cx - 24, cy - 44), (cx, cy - 50), (cx + 24, cy - 44), (cx + 38, cy - 22), (cx + 34, cy + 4),
+               (cx + 26, cy + 20), (cx + 22, cy + 34), (cx - 22, cy + 34), (cx - 26, cy + 20)], fill=col, outline=INK, width=4)
+    for sx in (-1, 1): d.ellipse([cx + sx * 15 - 11, cy - 12, cx + sx * 15 + 11, cy + 10], fill=INK)        # eye sockets
+    d.polygon([(cx, cy + 8), (cx - 6, cy + 20), (cx + 6, cy + 20)], fill=INK)                                # nose
+    for sx in (-1, 1): d.line([(cx + sx * 30, cy + 8), (cx + sx * 16, cy + 16)], fill=INK, width=2)         # cheekbones
+    d.polygon([(cx - 20, cy + 32), (cx + 20, cy + 32), (cx + 16, cy + 50), (cx - 16, cy + 50)], fill=col, outline=INK, width=4)  # the jaw
+    for i in range(7): x = cx - 15 + i * 5; d.line([(x, cy + 26), (x, cy + 38)], fill=INK, width=2)        # teeth
+
+def ribcage_front(d, top, bot, col, cx):
+    d.line([(cx, top), (cx, bot + 40)], fill=INK, width=14); d.line([(cx, top), (cx, bot + 40)], fill=col, width=8)  # spine
+    d.polygon([(cx - 7, top + 4), (cx + 7, top + 4), (cx + 5, top + 70), (cx - 5, top + 70)], fill=col, outline=INK, width=3)  # sternum
+    for k in range(7):
+        y = top + 10 + k * (bot - top - 10) / 7; w = 44 - abs(k - 2) * 4
+        for a0, a1 in ((150, 262), (278, 30)):  # each rib curves from the spine round to the front, both sides
+            d.arc([cx - w, y - 4, cx + w, y + 40], a0, a1, fill=INK, width=7)
+            d.arc([cx - w, y - 4, cx + w, y + 40], a0, a1, fill=col, width=3)
+
+def skeleton_front(phase=0.0, strike=None):
+    im = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(im)
+    cx = W // 2; s = math.sin(phase * 2 * math.pi)
+    bob = abs(math.cos(phase * 2 * math.pi)) * 6
+    hip = (cx, GROUND - 250 + bob); sh_y = hip[1] - 150; head = (cx + s * 3, hip[1] - 212)
+    # legs: the one coming toward you is a touch longer on screen; the other lifts, knee bent
+    for side in (-1, 1):
+        lift = max(0, s * side); fwd = -s * side
+        hj = (cx + side * 26, hip[1] + 8)
+        foot = (cx + side * 34, GROUND - lift * 44 + fwd * 6)
+        knee = ((hj[0] + foot[0]) / 2 + side * (6 + lift * 16), (hj[1] + foot[1]) / 2 - lift * 10)
+        col = NEAR if fwd >= 0 else FAR
+        bone(d, hj, knee, 13, col); bone(d, knee, foot, 11, col)
+        d.polygon([(foot[0] - 14, foot[1] - 4), (foot[0] + 14, foot[1] - 4), (foot[0] + 18, foot[1] + 8), (foot[0] - 18, foot[1] + 8)], fill=col, outline=INK, width=3)
+    # pelvis: two wings and the hollow between
+    d.polygon([(cx - 54, hip[1] - 30), (cx - 10, hip[1] - 14), (cx, hip[1] + 6), (cx + 10, hip[1] - 14), (cx + 54, hip[1] - 30), (cx + 44, hip[1] + 4),
+               (cx + 22, hip[1] + 24), (cx - 22, hip[1] + 24), (cx - 44, hip[1] + 4)], fill=NEAR, outline=INK, width=4)
+    d.ellipse([cx - 12, hip[1] - 4, cx + 12, hip[1] + 18], fill=BG, outline=INK, width=3)
+    ribcage_front(d, sh_y + 8, hip[1] - 70, NEAR, cx)
+    for sx in (-1, 1): bone(d, (cx + sx * 6, sh_y + 4), (cx + sx * 50, sh_y), 8, NEAR)                       # collarbones
+    bone(d, (cx, sh_y), (head[0], head[1] + 44), 9, NEAR)                                                     # neck
+    skull_front(d, head[0], head[1], NEAR)
+    # arms: swinging opposite the legs (the forward one shorter on screen, its hand higher)
+    for side in (-1, 1):
+        shp = (cx + side * 52, sh_y + 2); fwd = s * side
+        if strike is not None and side == 1:
+            if strike == 0: e = (shp[0] + 30, shp[1] - 70); w = (shp[0] + 10, shp[1] - 140)     # wound back over the head
+            else: e = (shp[0] - 4, shp[1] + 50); w = (cx + 20, shp[1] + 92)                     # brought down at you
+        else:
+            e = (shp[0] + side * 10, shp[1] + 84 - fwd * 14); w = (shp[0] + side * 8 - fwd * side * 6, e[1] + 76 - fwd * 22)
+        col = NEAR if (strike is not None and side == 1) or fwd >= 0 else FAR
+        bone(d, shp, e, 10, col); bone(d, e, w, 8, col)
+        d.polygon([(w[0] - 10, w[1] - 2), (w[0] + 10, w[1] - 2), (w[0] + 12, w[1] + 18), (w[0] - 12, w[1] + 18)], fill=col, outline=INK, width=3)
+        if strike == 0 and side == 1: bone(d, (w[0] - 26, w[1] - 10), (w[0] + 22, w[1] + 4), 9, NEAR)   # the bone it's about to throw
+    return im
+
+def wraith_front(reach=0.0):
+    im = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(im)
+    rng = random.Random(11); cx = W // 2
+    # the robe: a pointed hood over broad shoulders, falling into strips
+    body = [(cx, 58), (cx + 40, 92), (cx + 54, 150), (cx + 82, 196), (cx + 92, 300), (cx + 96, 420)]
+    strips = []
+    for i in range(9):
+        x = cx + 96 - i * 24; y = 420 + rng.randint(-10, 30)
+        strips += [(x, y), (x - 6 + rng.randint(-8, 8), 480 + rng.randint(0, 60)), (x - 14, y + 8)]
+    body += strips + [(cx - 96, 420), (cx - 92, 300), (cx - 82, 196), (cx - 54, 150), (cx - 40, 92)]
+    d.polygon(body, fill=ROBE, outline=INK)
+    for i in range(7): x = cx - 66 + i * 22; d.line([(x, 210), (x + rng.randint(-10, 10), 430)], fill=ROBE2, width=3)  # folds
+    d.ellipse([cx - 34, 100, cx + 34, 186], fill=VOID)                                                        # nothing under the hood
+    d.arc([cx - 46, 86, cx + 46, 196], 180, 360, fill=ROBE2, width=6)                                         # the hood's rim
+    # arms: hanging low as it drifts; raised and spread, hands toward you, when it reaches
+    for side in (-1, 1):
+        sx, sy = cx + side * 76, 206
+        if reach:
+            ex, ey = cx + side * 104, 236; hx, hy = cx + side * 70, 196
+        else:
+            ex, ey = cx + side * 74, 300; hx, hy = cx + side * 40, 352
+        d.polygon([(sx - 14, sy - 8), (sx + 14, sy - 8), (ex + side * 16, ey), (hx + side * 12, hy + 14), (hx - side * 12, hy + 14), (ex - side * 16, ey + 10)], fill=ROBE, outline=INK)  # sleeve
+        d.ellipse([hx - 16, hy - 10, hx + 16, hy + 18], fill=HAND, outline=INK)                               # the palm
+        for f in range(5):  # long fingers: splayed up and out when it reaches, hanging down as it drifts
+            a = side * (-0.2 + f * 0.3) if reach else (-0.5 + f * 0.25)
+            L = 54 if reach else 46
+            tip = (hx + math.sin(a) * L, hy + 4 - math.cos(a) * L) if reach else (hx + math.sin(a) * L * 0.6, hy + 10 + math.cos(a) * L)
+            d.line([(hx, hy + 4), tip], fill=HAND, width=4)
+    return im
+
+SKEL_FRONT_PROMPT = ("a menacing undead skeleton walking straight toward the viewer, front view, facing the camera, symmetrical, "
+                     "full body, realistic human skeleton anatomy, aged yellowed cracked bones, dark eye sockets with a faint green glint, "
+                     "gothic dark fantasy game sprite, highly detailed, ink outlines and painted shading, plain dark background")
+WRAITH_FRONT_PROMPT = ("a tall gaunt hooded wraith floating straight toward the viewer, front view, facing the camera, symmetrical, "
+                       "long tattered black and grey robes in shredded strips, an empty black void under the hood, long skeletal grey "
+                       "hands with thin fingers, dark fantasy horror game sprite, highly detailed, ink outlines and painted shading, "
+                       "plain dark background")
+
+def empty_hood(im):
+    """SD likes to put a face (or a mask) under the hood; the wraith has none. Anything pale in the middle of the hood,
+    from the top of the figure down past where a chin would be, goes to soft black (the hands are further out)."""
+    cx = W // 2; a = np.asarray(im, np.float32)
+    top = int(np.argmax((a[..., 3] > 40).any(1)))
+    lum = (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11) / 255
+    m = np.zeros((H, W), np.float32)
+    yy, xx = np.mgrid[0:H, 0:W]
+    hood = (np.abs(xx - cx) < 36) & (yy >= top) & (yy < top + 150)
+    m[hood & (lum > 0.16)] = 1
+    m = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(4)), np.float32) / 255
+    m *= a[..., 3] / 255
+    a[..., :3] = a[..., :3] * (1 - m[..., None]) + np.array(VOID, np.float32) * m[..., None]
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGBA")
+
+def unpack(name):
+    """the frames already in art/enemies/<name>.png, back on full W x H canvases (feet at W/2, GROUND)"""
+    data = json.loads((OUT / f"{name}.json").read_text()); sheet = Image.open(OUT / data["file"]).convert("RGBA")
+    out = []
+    for key, (x, y, w, h, ax, ay) in data["frames"].items():
+        c = Image.new("RGBA", (W, H)); c.alpha_composite(sheet.crop((x, y, x + w, y + h)), (round(W / 2 - ax), round(GROUND - ay))); out.append((key, c))
+    return data, out
+
+def add_front(name, seed):
+    """paint the facing-you frames and add them to the existing sheet (the side frames are kept as they are)"""
+    data, frames = unpack(name); frames = [(k, im) for k, im in frames if not k.startswith("f")]
+    if name == "skeleton":
+        poses = [(f"fwalk{i}", skeleton_front(i / 4)) for i in range(4)] + [("fthrow0", skeleton_front(0.0, strike=0)), ("fthrow1", skeleton_front(0.0, strike=1))]
+        prompt, den, st, grow = SKEL_FRONT_PROMPT, 0.6, 0.75, 7
+    else:
+        sd.NEG += ", face, eyes, mouth, mask, skin, person"
+        poses = [("fdrift", wraith_front(0.0)), ("freach", wraith_front(1.0))]
+        prompt, den, st, grow = WRAITH_FRONT_PROMPT, 0.72, 0.6, 11
+    for key, src in poses:
+        t = time.time(); im = paint(f"{name[:4] if name == 'skeleton' else name}-{key}", src, prompt, seed, den, st, grow)
+        if name == "wraith": im = empty_hood(im)
+        frames.append((key, im)); print(f"  {name} {key} ({time.time() - t:.0f}s)", flush=True)
+    meta = {k: v for k, v in data.items() if k not in ("file", "frames")}
+    if name == "skeleton": meta["fwalk"] = [f"fwalk{i}" for i in range(4)]
+    return pack(name, frames, meta)
+
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else random.randint(1, 2**31)
     args = [a for a in args if a != str(seed)] or ["skeleton", "wraith"]
-    for n in args: print(n, {"skeleton": skeleton, "wraith": wraith}[n](seed), flush=True)
+    if "--front" in sys.argv:  # only the facing-you frames, added to the sheets already there
+        for n in args: print(n, add_front(n, seed), flush=True)
+    else:
+        for n in args: print(n, {"skeleton": skeleton, "wraith": wraith}[n](seed), flush=True)

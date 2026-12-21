@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The hero: design sheet</title>
+<style>
+  body { margin: 0; background: #1d1430; color: #9a86c4; font: 12px Georgia, serif; }
+  #sheet { display: grid; grid-template-columns: repeat(6, 300px); gap: 0; }
+  figure { margin: 0; position: relative; background: radial-gradient(circle at 50% 70%, #3a2b55, #14101c 75%); }
+  figcaption { position: absolute; left: 6px; top: 4px; letter-spacing: .08em; }
+  canvas { display: block; width: 300px; height: 300px; }
+</style>
+<div id="sheet"></div>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+<script type="module">
+// Every direction and pose of the painted hero rig (shared/hero-rig.js). ?color=crimson shows another colour; ?t=1.5 another moment.
+import { loadHeroRig, drawHero, FRAME } from "../shared/hero-rig.js";
+import { setTheme } from "../shared/theme.js";
+const q = new URLSearchParams(location.search);
+if (q.get("color")) setTheme(q.get("color"));
+await loadHeroRig("../art/hero-rig/");
+const T = +(q.get("t") || 0.6), PPU = 5;
+const AIM = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, left: { x: -1, y: 0 } };
+const poses = [];
+for (const dir of ["down", "up", "right", "left"]) {
+  const aim = AIM[dir], base = { dir, aim, moving: false, walk: 0, melee: 0, cast: 0, staffLv: 1 };
+  poses.push([dir + " · at rest", base], [dir + " · walking", { ...base, moving: true, walk: 1.2 }], [dir + " · swing (wound back)", { ...base, melee: 0.24 }],
+    [dir + " · swing (through)", { ...base, melee: 0.12 }], [dir + " · casting", { ...base, cast: 0.11 }], [dir + " · runed staff", { ...base, staffLv: 2, moving: true, walk: 2.4 }]);
+}
+poses.push(["kneeling", { dir: "down", aim: AIM.down, melee: 0, cast: 0, staffLv: 1 }, { kneel: true }], ["kneeling (side)", { dir: "left", aim: AIM.left, melee: 0, cast: 0, staffLv: 1 }, { kneel: true }],
+  ["before the rage (eyes dark)", { dir: "down", aim: AIM.down, melee: 0, cast: 0, staffLv: 1 }, { eyes: 0, glow: 0.4 }]);
+for (const [name, p, o] of poses) {
+  const f = document.createElement("figure"), c = document.createElement("canvas"); c.width = c.height = FRAME * PPU;
+  drawHero(c.getContext("2d"), p, { ppu: PPU, t: T, ...(o || {}) });
+  f.append(c, Object.assign(document.createElement("figcaption"), { textContent: name })); document.getElementById("sheet").append(f);
+}
+window.sheetReady = true;
+</script>

@@ -692,10 +692,12 @@ export function sfx(kind) {
       case "cast": tone("sawtooth", 200, 900, 0.18, 0.06); noise(0.2, 0.15, 2000, 600); break;
       case "boom": noise(0.35, 0.4, 600, 60, "lowpass"); tone("sine", 120, 40, 0.3, 0.2); break;
       case "fizzle": noise(0.12, 0.12, 3000, 1200); break;
+      case "fireburst": noise(0.3, 0.32, 1800, 200, "lowpass"); tone("sine", 160, 45, 0.22, 0.16); noise(0.45, 0.1, 4000, 1500); break;
       case "hit": tone("square", 220, 60, 0.12, 0.1); noise(0.08, 0.2, 1500, 400); break;
       case "bones": for (let i = 0; i < 6; i++) tone("square", 300 + Math.random() * 500, 200, 0.05, 0.05, i * 0.04); break;
       case "rise": for (let i = 0; i < 8; i++) tone("square", 200 + i * 60, 180 + i * 60, 0.05, 0.04, i * 0.05); break;
       case "kill": tone("triangle", 660, 90, 0.4, 0.15); break;
+      case "shatter": noise(0.6, 0.35, 7000, 2500); for (let i = 0; i < 14; i++) tone("triangle", 1800 + Math.random() * 2600, 900 + Math.random() * 1200, 0.09, 0.05, i * 0.035); break;
       case "hurt": tone("square", 140, 50, 0.3, 0.15); break;
       case "potion": for (let i = 0; i < 3; i++) tone("sine", 300 + i * 120, 500 + i * 160, 0.12, 0.12, i * 0.1); break;
       case "pickup": tone("triangle", 660, 1320, 0.15, 0.1); tone("triangle", 990, 1980, 0.2, 0.08, 0.08); break;

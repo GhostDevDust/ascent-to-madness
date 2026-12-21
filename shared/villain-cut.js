@@ -10,7 +10,8 @@ import { Px, RAMP, OUTLINE, hash } from "./painter.js";
 import { rnd, srnd, clamp, ease, easeOut, lerp, smoothNoise, memo, canvas, silhouette, draw, bolt, glow, ring, speedLines, sweep, fog, grass, dust, text, cover, impactize } from "./cine.js";
 import { archmageSprite, skeletonSprite } from "./creatures.js";
 import { PAINTED, ORB, loadMorvaneArt } from "./morvane-art.js";
-import { wizardHD } from "./hd-wizard.js";
+import { hero as heroSprite } from "./hero-cut.js";
+import { loadHeroRig } from "./hero-rig.js";
 
 export const DURATION = 28.5;
 // Morvane's colour: violet, where the hero's magic is their own
@@ -435,7 +436,7 @@ const SHOTS = [
 // ---------- the player ----------
 // assets: { graveyard, hill, sky, ridge: Image, hill: [x, y] where the pulse comes from (0..1 of the graveyard picture) }
 export function createVillainCut(W, H, assets) {
-  const A = { ...assets, pulse: assets.hillAt || [0.52, 0.4], hero: () => wizardHD({ dir: "up", moving: false, walk: 0, melee: 0, cast: 0, aim: { x: 0, y: -1 }, staffLv: 1 }) };
+  const A = { ...assets, pulse: assets.hillAt || [0.52, 0.4], hero: () => heroSprite({ dir: "up", aim: { x: 0, y: -1 }, glow: 0.5 }) };
   const c = canvas(W, H), g = c.getContext("2d", { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
   function frame(t) {
@@ -460,7 +461,7 @@ export function createVillainCut(W, H, assets) {
 export async function loadVillainAssets(base = "", vertical = false) {
   const load = (n) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = `${base}art/villain/${n}${vertical ? "-v" : ""}.png`; });
   const [graveyard, hill, sky, ridge] = await Promise.all(["graveyard", "hill", "sky", "ridge"].map(load));
-  await loadMorvaneArt(base);
+  await loadMorvaneArt(base); await loadHeroRig(`${base}art/hero-rig/`);
   let hillAt = [0.52, 0.4];
   try { hillAt = (await (await fetch(`${base}art/villain/focus.json`)).json())[vertical ? "v" : "h"] || hillAt; } catch {}
   return { graveyard, hill, sky, ridge, hillAt };

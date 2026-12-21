@@ -2,7 +2,7 @@
 torch sconces, in the castle's palette (purples, stone greys, bright green torchlight).
 
 Each piece starts from a plain shape drawn here (so its outline is exact), SD repaints it (img2img + canny ControlNet,
-the same as tools/sd_painted.py), then the shape's own mask cuts it out. Textures are mirror-tiled so they repeat.
+the same as tools/sd_painted.py), then the shape's own mask cuts it out. Textures are cut on their brick grid and feathered so they repeat with no seam.
 
   python tools/sd_castle_side.py [name ...] [--seed N]   -> art/castle-side/<name>-<seed>.png, and <name>.png (the one
                                                           the game loads; re-run to replace it)
@@ -102,7 +102,27 @@ def sconce(rng):
     md.rectangle([108, 120, 148, 220], fill=255); md.polygon([(90, 110), (166, 110), (150, 140), (106, 140)], fill=255); md.rectangle([120, 138, 136, 192], fill=255)
     return im, mask
 
+def bookcase(rng):
+    """a tall oak bookcase, four shelves of books (the library's shelves, in the side view and the 3D views)"""
+    W, H = 256, 384; im = Image.new("RGB", (W, H), (26, 18, 12)); d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, W - 1, H - 1], fill=(64, 42, 24), outline=INK, width=4)                 # the case
+    d.rectangle([18, 18, W - 19, H - 19], fill=(20, 13, 9))                                     # the dark inside
+    shelf_y = [18 + k * (H - 36) / 4 for k in range(5)]
+    cols = [(97, 28, 60), (40, 70, 52), (75, 58, 107), (122, 100, 163), (90, 60, 30), (150, 130, 90), (60, 40, 70), (30, 90, 60)]
+    for k in range(4):
+        y0, y1 = shelf_y[k] + 8, shelf_y[k + 1] - 4; x = 22
+        while x < W - 26:
+            w = rng.randint(10, 22); h = rng.randint(int((y1 - y0) * 0.7), int(y1 - y0)); c = cols[rng.randrange(len(cols))]
+            if rng.random() < 0.08: x += w; continue                                            # a gap
+            tilt = rng.random() < 0.1
+            d.rectangle([x, y1 - h, x + w - 2, y1], fill=c, outline=INK, width=2)
+            d.line([(x + 2, y1 - h + 8), (x + w - 4, y1 - h + 8)], fill=tuple(min(255, v + 60) for v in c), width=2)  # a band on the spine
+            x += w
+        d.rectangle([14, shelf_y[k + 1] - 4, W - 15, shelf_y[k + 1] + 6], fill=(90, 62, 36), outline=INK, width=2)  # the shelf
+    return im, None
+
 PIECES = {
+    "bookcase": ("a tall dark oak bookcase full of old leather books on four shelves, gothic library, front view, evenly lit", bookcase, 0.55, 0.8),
     "wall": ("flat front view of a castle hall wall of large dark grey and purple stone blocks, cracked, mossy, damp, evenly lit, seamless texture", wall, 0.7, 0.75),
     "doorway": ("a gothic stone archway in a castle wall, carved voussoirs, a dark passage beyond with steps, front view", doorway, 0.62, 0.8),
     "door": ("a heavy arched oak door with black iron bands and a ring pull, set in a gothic stone arch, front view, locked", door, 0.6, 0.8),
@@ -115,10 +135,9 @@ def make(name, seed):
     prompt, src, denoise, strength = PIECES[name]
     im, mask = src(random.Random(seed))
     out = sd.img2img_canny(im, prompt, seed, denoise, strength).resize(im.size, Image.LANCZOS)
-    if mask is None:  # a texture: mirror-tile it
-        w, h = out.size; t = Image.new("RGB", (w * 2, h * 2)); t.paste(out, (0, 0)); t.paste(out.transpose(Image.FLIP_LEFT_RIGHT), (w, 0))
-        t.paste(out.transpose(Image.FLIP_TOP_BOTTOM), (0, h)); t.paste(out.transpose(Image.ROTATE_180), (w, h)); out = t
-    else:
+    if mask is None and name == "wall":  # a texture: make its edges meet (see tile_bricks)
+        out = sd.tile_bricks(out)
+    elif mask is not None:  # a cut-out piece
         out = out.convert("RGBA"); out.putalpha(mask.filter(ImageFilter.GaussianBlur(0.6)))
     dest = OUT / f"{name}-{seed}.png"; out.save(dest, optimize=True)
     out.save(OUT / f"{name}.png", optimize=True)

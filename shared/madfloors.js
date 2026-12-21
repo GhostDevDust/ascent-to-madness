@@ -4,7 +4,7 @@
 //   plan.mobius: the one-sided corridor     plan.winter: snow (the views draw it)
 import * as LEVEL1 from "./level1.js";
 import { generateFloor, tierOf } from "./floorgen.js";
-import { rollMadness } from "./madness.js";
+import { rollMadness, ladderStep } from "./madness.js";
 
 function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = (s ^ (s << 13)) >>> 0, s = (s ^ (s >>> 17)) >>> 0, s = (s ^ (s << 5)) >>> 0) / 4294967296); }
 const grid = (MAP) => MAP.map((r) => [...r]);
@@ -30,22 +30,31 @@ function carve(g, ax, ay, bx, by) {
 
 // The tower's next floor: a madness roll decides whether it's an ordinary generated floor (with maybe a shed that's
 // bigger on the inside), a floor whose stairs never end, the winter grounds, or the one-sided corridor.
+// Each floor's plan and view come from the ladder (madness.js LADDER); demos force one effect on an ordinary floor.
 export function makeFloor(n, player, demo = null, seed = (Math.random() * 1e9) | 0) {
-  const mad = rollMadness(n, seed, demo);
+  const step = demo ? null : ladderStep(n, seed);
+  const mad = rollMadness(n, seed, demo, step);
+  const plan = step?.plan;
   let level;
-  if (mad.on.side) level = sideFloor(n, seed);
-  else if (mad.on.winter) level = winterFloor(n);
-  else if (mad.on.mobius) level = mobiusFloor(n, seed);
+  if (plan === "shift") level = shiftFloor(n);
+  else if (plan === "stair") level = stairFloor(n);
+  else if (plan === "mirror") level = mirrorFloor(n, seed);
+  else if (plan === "side" || mad.on.side) level = sideFloor(n, seed);
+  else if (plan === "winter" || mad.on.winter) level = winterFloor(n);
+  else if (plan === "mobius" || mad.on.mobius) level = mobiusFloor(n, seed);
   else {
     level = generateFloor(n, player, seed);
     level.plan = {};
     if (mad.on.stairs) addEndlessStair(level, seed);
-    if (mad.on.bigger) addShed(level, seed);
+    if (plan === "shed" || mad.on.bigger) addShed(level, seed);
   }
   level.plan ||= {};
+  level.plan.view = step?.view || DEMO_VIEW[demo] || "hd";
   level.mad = mad;
   return level;
 }
+// the view a demo floor is shown in
+const DEMO_VIEW = { side: "painted", winter: "top", mobius: "fp", ceiling: "fp", stairs: "fp", maplies: "top", doubles: "hd" };
 
 // ---------- the stair without end ----------
 // A long north-going staircase in its own shaft: five flights of three steps-cells and a landing each, rising 0.4 a flight.
@@ -179,4 +188,101 @@ export function winterFloor(n) {
     STRUCTURES: LEVEL1.STRUCTURES, LIT_ROOMS: [...LEVEL1.LIT_ROOMS, "The Crypt Gate"], CHEST_CONTENTS: LEVEL1.CHEST_CONTENTS, ITEMS: [],
     OX, WOOD: LEVEL1.WOOD, floor: n, tier: tierOf(n), plan: { winter: true },
   };
+}
+
+// ---------- shared bits for the handmade floors below ----------
+const blank = (W, H) => Array.from({ length: H }, () => Array(W).fill("#"));
+// a room of floor ringed by wall, a torch set into the wall every third cell, pillars every `pillars` cells. The pattern
+// only depends on the room's own corner, so two copies of a room built in different places look exactly the same.
+function room(g, x0, y0, x1, y1, { pillars = 0 } = {}) {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g[y][x] = ".";
+  for (let x = x0; x <= x1; x++) if ((x - x0) % 3 === 1) { g[y0 - 1][x] = "T"; g[y1 + 1][x] = "T"; }
+  for (let y = y0; y <= y1; y++) if ((y - y0) % 3 === 1) { g[y][x0 - 1] = "T"; g[y][x1 + 1] = "T"; }
+  if (pillars) for (let y = y0 + 2; y <= y1 - 2; y += pillars) for (let x = x0 + 2; x <= x1 - 2; x += pillars) g[y][x] = "|";
+}
+const finish = (g, n, ROOMS, plan, lit = ROOMS.map((r) => r.name), extra = {}) => ({ MAP: g.map((r) => r.join("")), ROOMS, STRUCTURES: [], LIT_ROOMS: lit, CHEST_CONTENTS: {}, ITEMS: [], OX: 0, WOOD: null, floor: n, tier: tierOf(n), plan, ...extra });
+
+// ---------- the halls that change when you aren't looking ----------
+// You wake in a small room. North of it, a gallery with no other way out. Walk into it, and while your back is to the
+// door, the tower quietly swaps the gallery for an identical one built somewhere else (and moves you with it, the
+// camera too, so nothing on screen changes): turn round and the door you came through opens onto a long hallway
+// that was never there. At the end of it, rooms; one more dead end; and when you turn round in that one, the door
+// behind you opens onto the room you woke in, and the stairs are where you woke.
+//   plan.shifts: [{ x0, y0, x1, y1, watch: [x, y], away, dx, dy }] — while you're in the box, more than `away` tiles
+//   from `watch` and facing away from it, you're moved by (dx, dy). Once each.
+export function shiftFloor(n) {
+  const g = blank(66, 80);
+  const A = [4, 44, 12, 52], B = [3, 28, 13, 38], BX = 34, D = [54, 63, 62, 71], DY = -50, AX = 37, AY = -31;
+  room(g, ...A); g[50][8] = "P";
+  g[43][8] = "."; for (let y = 40; y <= 42; y++) g[y][8] = "."; // the short corridor north to the gallery
+  for (const ox of [0, BX]) { // the gallery, and its twin
+    room(g, B[0] + ox, B[1], B[2] + ox, B[3], { pillars: 3 });
+    for (let x = 4; x <= 12; x++) if (x !== 8) g[28][x + ox] = "b"; // shelves along the north wall
+    g[39][8 + ox] = ".";
+  }
+  for (let y = 40; y <= 60; y++) { g[y][42] = "."; if ((y - 40) % 4 === 2) { g[y][41] = "T"; g[y][43] = "T"; } } // the long hallway (only behind the twin)
+  room(g, 36, 62, 48, 72); g[61][42] = ".";
+  g[66][39] = "s"; g[69][45] = "s"; g[71][42] = "h"; g[72][37] = "U"; g[63][47] = "p";
+  g[67][49] = "."; for (let x = 50; x <= 52; x++) g[67][x] = "."; g[67][53] = "."; // east, to the quiet room
+  for (const oy of [0, DY]) { room(g, D[0], D[1] + oy, D[2], D[3] + oy); for (let y = 63; y <= 71; y++) g[y + oy][58] = "r"; g[67 + oy][53] = "."; }
+  // the room you woke in, again, east of everything else; the stairs where you woke
+  room(g, A[0] + AX, A[1] + AY, A[2] + AX, A[3] + AY); g[50 + AY][8 + AX] = "X";
+  g[17][50] = "."; g[17][51] = "."; g[17][52] = ".";
+  const R = (name, x0, y0, x1, y1, sx, sy) => ({ name, x0, y0, x1, y1, spawn: [sx + 0.5, sy + 0.5] });
+  const ROOMS = [R("The Room You Woke In", ...A, 8, 49), R("The Gallery", ...B, 8, 37), R("The Gallery", B[0] + BX, B[1], B[2] + BX, B[3], 42, 37),
+    R("The Long Way Back", 42, 40, 42, 60, 42, 41), R("The Crossing", 36, 62, 48, 72, 42, 63), R("The Quiet Room", ...D, 55, 67), R("The Quiet Room", D[0], D[1] + DY, D[2], D[3] + DY, 55, 17),
+    R("The Room You Woke In", A[0] + AX, A[1] + AY, A[2] + AX, A[3] + AY, 48, 17)];
+  const plan = { shifts: [
+    { x0: B[0], y0: B[1], x1: B[2], y1: B[3], watch: [8.5, 39.5], away: 3, dx: BX, dy: 0, kind: "gallery" },
+    { x0: D[0], y0: D[1], x1: D[2], y1: D[3], watch: [53.5, 67.5], away: 3, dx: 0, dy: DY, kind: "quiet" },
+  ] };
+  return finish(g, n, ROOMS, plan, ROOMS.map((r) => r.name).filter((nm) => nm !== "The Crossing"));
+}
+
+// ---------- the stair that goes up forever ----------
+// A two-wide stair climbs north out of a little room, between walls at first, then out over nothing: a black void on
+// both sides. However long you climb, it's the same few flights (the tower moves you back one flight, and down, each
+// time you cross the same step, the camera too). The only way on is off: step off the side into the dark, and you land,
+// softly, on the floor of the void, where the stairs out are.
+//   plan.loopStair (as in addEndlessStair, with no limit), plan.softFall, plan.wallH, plan.fogK
+export function stairFloor(n) {
+  const W = 40, H = 80, g = blank(W, H), PER = 4, DH = 0.45, FL = 16, yb = 68, cx = 19;
+  room(g, 14, 70, 25, 76); g[74][19] = "P";
+  for (let y = 4; y <= 69; y++) { g[y][cx] = "."; g[y][cx + 1] = "."; } // the stair's own cells
+  // the void, either side of the upper stair (its floor is drawn as nothing), with torches far off on its walls
+  for (let y = 5; y <= 55; y++) for (let x = 6; x <= 33; x++) if (x !== cx && x !== cx + 1) g[y][x] = "Z";
+  for (let y = 5; y <= 55; y++) if (y % PER === 0) { g[y][5] = "T"; g[y][34] = "T"; }
+  for (let x = 6; x <= 33; x += 4) if (x < cx - 1 || x > cx + 2) g[56][x] = "T";
+  g[6][7] = "X"; g[7][8] = "Z";
+  g[10][9] = "h"; g[14][29] = "h";
+  const STRUCTURES = [];
+  for (let i = 0; i < FL; i++) for (const x of [cx, cx + 1]) {
+    const edge = yb - PER * i;
+    STRUCTURES.push({ kind: "stair", from: DH * i, to: DH * (i + 1), dir: "n", edge, cells: [[x, edge - 1], [x, edge - 2], [x, edge - 3]] });
+    STRUCTURES.push({ kind: "block", h: DH * (i + 1), cells: [[x, edge - PER]] });
+  }
+  const ROOMS = [
+    { name: "The Foot of the Stair", x0: 14, y0: 70, x1: 25, y1: 76, spawn: [19.5, 73.5] },
+    { name: "The Stair", x0: cx, y0: 4, x1: cx + 1, y1: 69, spawn: [cx + 0.5, 68.5], stairs: true },
+    { name: "Under the Stair", x0: 6, y0: 5, x1: 33, y1: 55, spawn: [8.5, 7.5] },
+  ];
+  const plan = { loopStair: { x0: cx, x1: cx + 2, trigY: yb - PER * 8 + 0.5, back: PER, dh: DH, max: Infinity, yb, top: 4 }, softFall: true, wallH: 9, fogK: 1.5, void: true, haze: 0x07040e, bright: 3.2 };
+  return { ...finish(g, n, ROOMS, plan), STRUCTURES };
+}
+
+// ---------- the hall of mirrors ----------
+// No door: you wake among a thousand identical pillars (a 96 x 96 hall, one every third tile) and every way you walk
+// it goes on, because the tower keeps moving you back toward the middle by two pillars' width (and everything with
+// you), in fog too thick to see a wall. All around you, other yous on the same lattice, doing what you do: an infinity
+// mirror. One of them isn't you. It copies you for a while, then walks off on its own. Strike it and the mirrors
+// break: the hall stops going on, and the stairs are where it stood.
+//   plan.mirror: { cx, cy, wrap, lattice, broken }
+export function mirrorFloor(n, seed = 1) {
+  const S = 96, W = S + 4, g = blank(W, W), r = rng(seed + 11);
+  for (let y = 2; y < 2 + S; y++) for (let x = 2; x < 2 + S; x++) g[y][x] = (x - 2) % 3 === 1 && (y - 2) % 3 === 1 ? "|" : ".";
+  for (let i = 2; i < 2 + S; i++) if (i % 3 === 0) { g[1][i] = "T"; g[W - 2][i] = "T"; g[i][1] = "T"; g[i][W - 2] = "T"; }
+  const c = 50; g[c][c] = "P"; g[c - 6][c] = "Y"; g[3][3] = "X"; // the stairs wait, sealed, in a far corner until the mirrors break
+  for (const [dx, dy] of [[-7, 4], [8, -5], [4, 9]]) if (g[c + dy][c + dx] === ".") g[c + dy][c + dx] = r() < 0.5 ? "h" : "s"; // a few of the tower's own, drifting through
+  const ROOMS = [{ name: "The Hall of Mirrors", x0: 2, y0: 2, x1: 1 + S, y1: 1 + S, spawn: [c + 0.5, c + 0.5] }];
+  return finish(g, n, ROOMS, { mirror: { cx: c + 0.5, cy: c + 0.5, wrap: 6, lattice: 6, broken: false }, fogK: 1.7, haze: 0x8a84a8, bright: 1.5 });
 }

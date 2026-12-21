@@ -14,6 +14,7 @@
 #sidev.on { opacity: 1; }
 #hand { position: fixed; right: 12vw; bottom: -4vh; height: min(78vh, 85vw); width: auto; transform-origin: 50% 95%; pointer-events: none; z-index: 2; transition: opacity .2s; }
 #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; background: #39ff6a; opacity: .5; z-index: 2; pointer-events: none; box-shadow: 0 0 6px #39ff6a; }
+.views[hidden] { display: none; }
 .views { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: rgba(14,10,22,.75); border: 2px solid #2a1f3d; z-index: 4; }
 .views button { font: inherit; font-size: .85rem; font-weight: bold; letter-spacing: .08em; text-transform: uppercase; color: #7a64a3; background: none; border: 0; padding: 6px 12px; cursor: pointer; }
 .views button b { color: #4b3a6b; margin-right: 6px; }
@@ -112,6 +113,9 @@
 .presets button { padding: 6px 12px; border: 2px solid #4b3a6b; text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; }
 .presets button.sel { border-color: #39ff6a; color: #d8d8e0; }
 .presets button[disabled] { opacity: .35; cursor: default; }
+.presets.levels { gap: 6px; margin-top: 6px; max-width: 760px; margin-left: auto; margin-right: auto; }
+.presets.levels button { padding: 4px 10px; min-width: 40px; }
+.presets.levels button.cur { color: #39ff6a; }
 .overlay .hint { font-size: .78rem; color: #7a64a3; margin-top: 8px; max-width: 80ch; }
 .overlay details { margin-top: 10px; color: #9a9aa8; font-size: .8rem; }
 .overlay summary { cursor: pointer; color: #7a64a3; letter-spacing: .15em; text-transform: uppercase; }
@@ -135,7 +139,7 @@
 <canvas id="side" hidden></canvas>
 <canvas id="sidev"></canvas>
 <div id="cross"></div>
-<nav class="views" id="views" aria-label="Views">
+<nav class="views" id="views" aria-label="Views" hidden>
   <button type="button" data-v="0"><b>1</b>Map</button>
   <button type="button" data-v="1"><b>2</b>Explore</button>
   <button type="button" data-v="2"><b>3</b>Combat</button>
@@ -158,7 +162,7 @@
     <tr><td>Rites</td><td>F casts · 4 Heal · 5 Disenchant · 6 Enchant · G next</td></tr>
     <tr><td>Satchel</td><td>7 8 9 0 use what you carry · level up to choose a new gift</td></tr>
     <tr><td>Drink a potion</td><td>R</td></tr>
-    <tr><td>Views</td><td>1 scrying map · 2 explore · 3 combat · Tab switches</td></tr>
+    <tr><td>Views</td><td>each floor has its own: explore, first person, side-on, the old handheld map or the ink-print platformer</td></tr>
     <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right / middle: spell buttons 1 and 2)</td></tr>
     <tr><td>Xbox controller</td><td>A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause &amp; spell builder</td></tr>
     <tr><td>Pause · music</td><td>Esc · M</td></tr>
@@ -176,15 +180,20 @@
 import * as THREE from "three";
 import { PAL, sprite, staffItem, music, toggleMute, sfx } from "./shared/art.js";
 import { wizardHD } from "./shared/hd-wizard.js";
+import { loadHeroRig, drawHero, FRAME as HERO_FRAME, CX as HERO_CX, FEET as HERO_FEET, UNIT as HERO_UNIT, HERO_SIZE, HERO_LIFT } from "./shared/hero-rig.js";
+loadHeroRig();
 import { COLORS, theme, setTheme, swatch } from "./shared/theme.js";
 import { createVillainCut, loadVillainAssets, scheduleVillainAudio, DURATION as VILLAIN_LEN } from "./shared/villain-cut.js";
 import { createHeroCut, loadHeroAssets, scheduleHeroAudio, DURATION as HERO_LEN } from "./shared/hero-cut.js";
 import { createMemoryCut, loadMemoryAssets, scheduleMemoryAudio, memoryLength } from "./shared/memory-cut.js";
 import { makeFloor } from "./shared/madfloors.js";
+import * as LEVEL1 from "./shared/level1.js";
+import { THRONE } from "./shared/floorgen.js";
 import { createSide } from "./shared/sidescroll.js";
 import { createSideView } from "./shared/sideview.js";
 import { EFFECTS, STYLES, STYLE_NAMES, garble, wrongWord, rant, line, driftName } from "./shared/madness.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
+import { createFpStaff } from "./shared/fp-staff3d.js";
 import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, PERKS, perkChoices, takePerk, ITEMS, xpToNext, SATCHEL } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
@@ -199,7 +208,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.domElement.className = "full";
 document.body.prepend(renderer.domElement);
-const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 80);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 80);
+const fpRig = createFpStaff(THREE); camera.add(fpRig.root); fpRig.root.visible = false; // your hand and staff in first person (in 3D)
+const headV = new THREE.Vector3();
 const post = new Post(renderer, { tilt: 1, focus: 0.47, band: 0.07, bloom: 1.1, thr: 0.5, vig: 0.7 });
 const pixelFor = { [HD]: 1, [FP]: 2 };
 let tiltOn = true;
@@ -209,12 +220,14 @@ const kb = keyboard();
 
 // ---------- game + 3D world ----------
 let s, Wd, wizTex, lantern, runStart = 0;
+const HERO_PPU = 4, wizCv = document.createElement("canvas"); wizCv.width = wizCv.height = HERO_FRAME * HERO_PPU; const wizG = wizCv.getContext("2d");
 function start() {
   s = newGame();
   loadLoadout(s.p);
   Wd = buildWorld(s, { wallH: 3.6, torchLight: 5.5 });
-  wizTex = new THREE.CanvasTexture(wizardHD({ ...s.p }));
-  wizTex.magFilter = wizTex.minFilter = THREE.NearestFilter; wizTex.colorSpace = THREE.SRGBColorSpace;
+  Wd.scene.add(camera); // (so the staff, which rides on the camera, is drawn)
+  wizTex = new THREE.CanvasTexture(wizCv); // the wizard you see in explore: the painted rig (hero-rig.js), or the pixel one until it loads
+  wizTex.magFilter = THREE.LinearFilter; wizTex.minFilter = THREE.LinearMipmapLinearFilter; wizTex.colorSpace = THREE.SRGBColorSpace; wizTex.anisotropy = 4;
   lantern = new THREE.PointLight(0xbfa8ff, 0, 5, 1.5);
   Wd.scene.add(lantern);
   top.reset();
@@ -222,18 +235,35 @@ function start() {
 }
 // down the stairs to a freshly made floor: the same wizard (and everything they carry) in a new world
 let deepest = 1; try { deepest = +localStorage.getItem("dc-deepest") || 1; } catch {}
+// what's wrong with this floor, said once as you arrive (the floor's gimmick; madness.js LADDER)
+function arrivalLine() {
+  const pl = s.plan;
+  if (pl.shifts) return "The rooms on this floor don't stay where you leave them. Keep an eye on the door behind you. Or don't.";
+  if (pl.loopStair && pl.void) return "A stair. It goes up. It keeps going up.";
+  if (pl.mirror) return "No door. Pillars, and pillars, and you, and you, and you. One of you isn't.";
+  if (pl.winter) return "The stairs came out somewhere you've been. It's winter, and it looks like a game you played as a child.";
+  if (pl.mobius) return "A corridor with only one side. Go all the way round.";
+  if (pl.side) return "The tower turns on its side.";
+  if (pl.portals) return "Everything's bigger on the inside here, and your eyes don't always do what you tell them.";
+  if (s.mad?.on?.doubles && !pl.mirror) return "You're not the only you on this floor.";
+  if (s.floor === 5) return "His floor.";
+  return "";
+}
 // up the stairs to a freshly made floor of the tower (madfloors.js decides how strange it is)
 function descend(level = null) {
   const prevTier = s.tier, n = level ? level.floor : s.floor + 1;
   const next = newGame(level || makeFloor(n, s.p), { p: s.p, stats: s.stats });
-  Wd.dispose(); s = next; leaveSide();
-  Wd = buildWorld(s, { wallH: 3.6, torchLight: 5.5 });
+  Wd.scene.remove(camera); Wd.dispose(); s = next; leaveSide();
+  Wd = buildWorld(s, { wallH: s.plan.wallH || 3.6, torchLight: 5.5 });
+  Wd.scene.add(camera);
   Wd.scene.add(lantern); Wd.blend(fpBlend);
-  top.reset(); spellKey = ""; hudKey = ""; loopTurn = 0;
+  top.reset(); spellKey = ""; hudKey = ""; loopTurn = 0; pitch = 0;
+  if (!s.plan.side) forceView(floorView()); // the floor's own view
   const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look);
   if (n > deepest) { deepest = n; try { localStorage.setItem("dc-deepest", n); } catch {} }
   floorLabel();
-  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.plan.side ? "The tower turns on its side" : s.tier > prevTier ? "The dead grow stronger" : s.plan.winter ? "Winter" : s.rooms[0].name), 300);
+  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.tier > prevTier ? "The dead grow stronger" : ""), 300);
+  const say = arrivalLine(); if (say) setTimeout(() => toast(garble(say, Math.max(0, madK() - 0.7) * 0.5, n), 5), 3200);
   sfx("door");
   if (s.plan.side) enterSide();
   arriveMad();
@@ -320,12 +350,25 @@ function setView(v) {
   const why = { [TOP]: "The scrying map: only places you've explored, enemies show through walls, and the world slows while you look. It draws on your mana.", [HD]: "Explore: the castle in torchlight. Best for looking around and solving puzzles.", [FP]: "Combat: up close and personal. Look up and down to aim; runes show on cracked walls.", [SIDE]: "Side: the castle side-on. ← → walk, ↑ ↓ step into and out of the room; spells fly the way you face." }[view];
   if (!seenViews.has(view)) { seenViews.add(view); toast(why, 2.6); }
 }
+// Every floor has one view, set by the tower (madness.js LADDER): you can't change it. Only the madness can (slip).
+const VIEW_OF = { hd: HD, fp: FP, top: TOP, side: SIDE };
+const floorView = () => VIEW_OF[s?.plan?.view] ?? HD;
+function forceView(v) {
+  from = view = v; tT = 1;
+  if (v === SIDE) sideView.reset();
+  if (v !== FP) document.exitPointerLock?.();
+  if (v === HD || v === FP) { fpBlend = v === FP ? 1 : 0; Wd.blend(fpBlend); post.setPixel(pixelFor[v]); }
+  syncViewUi();
+  const why = { [TOP]: "Seen from above, like an old handheld game.", [FP]: "Through your own eyes. ← → turn · PgUp PgDn look up and down · click for mouse look.", [SIDE]: "The castle side-on: ← → along the row, ↑ ↓ into and out of the room, Space hops; spells fly the way you face." }[v];
+  if (why && !seenViews.has(v)) { seenViews.add(v); setTimeout(() => toast(why, 4), 1800); }
+}
 function syncViewUi() {
   document.querySelectorAll("#views button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === view));
   topCv.classList.toggle("on", view === TOP);
+  $("views").hidden = true;
   sideVCv.classList.toggle("on", view === SIDE);
-  $("mapbadge").hidden = view !== TOP;
-  $("hud").style.visibility = view === TOP ? "hidden" : "visible";
+  $("mapbadge").hidden = true; // (the old scrying map is a floor's whole view now, not a tool)
+  $("hud").style.visibility = "visible";
   spellKey = "";
   tip();
 }
@@ -354,7 +397,7 @@ function pollPad() {
 const padHeld = (b) => !!pad.cur[b];
 const padHit = (b) => !!pad.cur[b] && !pad.prev[b];
 function rumble(strong, weak, ms) { try { pad.gp?.vibrationActuator?.playEffect("dual-rumble", { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); } catch {} }
-addEventListener("gamepadconnected", () => { spellKey = ""; toast("Controller connected. A staff · X / RT / RB spell buttons · LT rite · B potion · Y switch view · Menu: spell builder", 4.5); });
+addEventListener("gamepadconnected", () => { spellKey = ""; toast("Controller connected. A staff · X / RT / RB spell buttons · LT rite · B potion · Menu: spell builder", 4.5); });
 // menu-type buttons go through the same handler as the keyboard
 function padMenus() {
   if (!pad.gp) return;
@@ -368,8 +411,7 @@ function padMenus() {
     for (const [b, code] of [[PB.UP, "ArrowUp"], [PB.DOWN, "ArrowDown"], [PB.LEFT, "ArrowLeft"], [PB.RIGHT, "ArrowRight"], [PB.A, "Enter"]]) if (padHit(b)) handleKey(code);
     return;
   }
-  if (padHit(PB.Y)) handleKey("Tab");
-  if (padHit(PB.LB)) handleKey("PrevView");
+  if (padHit(PB.Y) || padHit(PB.LB)) handleKey("Tab"); // (no view switching: this just says so)
 }
 let mouseFireHeld = false, mouseMidHeld = false;
 addEventListener("mousedown", (e) => { if (!locked) return; if (e.button === 2) { mouseFire = true; mouseFireHeld = true; } else if (e.button === 1) { mouseMid = true; mouseMidHeld = true; e.preventDefault(); } else mouseMelee = true; });
@@ -395,7 +437,7 @@ function readInput(dt) {
     view: view === SIDE ? HD : view, camYaw: view === HD ? camYaw : 0,
     nextSpell: kb.hit("KeyG") || wheelSpell || padHit(PB.VIEW),
     pickSpell: hitCode ? digits[hitCode] : null,
-    map: view === TOP,
+    map: false,
     drink: kb.hit("KeyR") || padHit(PB.B),
     useItem: ["Digit7", "Digit8", "Digit9", "Digit0"].findIndex((c) => kb.hit(c)) >= 0 ? ["Digit7", "Digit8", "Digit9", "Digit0"].findIndex((c) => kb.hit(c)) : padHit(PB.RS) ? 0 : padHit(PB.LS) ? 1 : -1,
   };
@@ -432,7 +474,7 @@ const hint = (id, msg, secs) => { if (once.has(id)) return false; once.add(id); 
 const tipEl = $("tip");
 let sideFace = 1;
 function tip() {
-  if (view === SIDE) { tipEl.textContent = "B: back to explore · ↑ ↓ into and out of the room · Space hop · J staff"; return; }
+  if (view === SIDE) { tipEl.textContent = "← → along the row · ↑ ↓ into and out of the room · Space hop · J staff"; return; }
   tipEl.textContent = view === TOP ? "" : view === HD ? `tilt-shift ${tiltOn ? "on" : "off"} (T) · pixelate ${pixelFor[HD] > 1 ? "on" : "off"} (P) · Q/E camera` : `pixelate ${pixelFor[FP] > 1 ? "on" : "off"} (P)`;
 }
 
@@ -529,7 +571,7 @@ function onEvents() {
       case "collapse": Wd.burst(e.x, e.y, 14, ["7", "8", "6"], 0.5); top.burst(e.x, e.y, 10, ["7", "8"]); hint("bones", "It fell apart… but the bones are twitching. Burn them with fire or lightning before it rises!", 4.5); break;
       case "rise": hint("rose", "Skeletons get back up unless their bones are burned.", 3.5); break;
       case "burn": Wd.burst(e.x, e.y, 20, ["9", "a", "b", "8"], 0.4, 1.2); top.burst(e.x, e.y, 18, ["9", "a", "b"]); break;
-      case "boom": boomFx(e.x, e.y, e.big); break;
+      case "boom": Wd.fireBoom?.(e.x, e.y, e.h ?? 0.6, e.big, e.dx, e.dy); shake = Math.max(shake, e.big ? 0.35 : 0.14); rumble(0.4, 0.5, 120); top.burst(e.x, e.y, e.big ? 24 : 10, ["S", "U", "8"], e.big ? 1.5 : 1); if (e.big) top.kick(0.6); break;
       case "bolt": {
         const D = s.bossRef, hh = (pt, i) => i === 0 ? (fpBlend > 0.5 ? EYE - 0.15 + (s.p.h || 0) : 1.25 + (s.p.h || 0)) : pt[2] != null ? pt[2] : (D && D.alive && Math.hypot(pt[0] - D.head.x, pt[1] - D.head.y) < 0.4 ? D.headH : 0.7);
         Wd.bolt(e.pts.map((pt, i) => [pt[0], pt[1], hh(pt, i)])); top.bolt(e.pts);
@@ -559,12 +601,12 @@ function onEvents() {
       case "shatter": Wd.burst(e.x, e.y, 22, ["8", "7", "4", "6"], 0.6, 1.3, 0.07); top.burst(e.x, e.y, 16, ["8", "7"], 1.3); shake = Math.max(shake, 0.3); top.kick(0.5); rumble(0.4, 0.5, 120); sfx("urn"); break;
       case "shock": Wd.burst(e.x, e.y, 8, ["8", "9"], 0.7, 1, 0.05); break;
       case "nova": Wd.frostRing(s.p.x, s.p.y, AOE_FX, (s.p.h || 0) + 0.25); top.burst(s.p.x, s.p.y, 28, ["8", "7", "4"], 2); shake = Math.max(shake, 0.3); top.kick(0.5); break;
-      case "iceburst": Wd.burst(e.x, e.y, 8, ["8", "7"], e.h ?? 0.6, 0.7, 0.05); top.burst(e.x, e.y, 6, ["8", "7"]); break;
+      case "iceburst": Wd.iceBurst?.(e.x, e.y, e.h ?? 0.6); top.burst(e.x, e.y, 6, ["8", "7"]); break;
       case "icesheet": hint("icesheet", "The slime freezes over. Walk on it before it thaws!", 3.5); break;
       case "icewarn": hint("icewarn", "The ice is cracking…", 2); break;
       case "thaw": Wd.burst(e.x, e.y, 4, ["b", "a", "7"], 0.1, 0.5, 0.05); break;
       case "lift": Wd.updraftFx(e.x, e.y, 0.5, 0.2); hint("lift", e.kind === "gargoyle" ? "Plucked off its perch! It'll shatter when it falls." : "It floats up, helpless, and drops in a moment.", 3); break;
-      case "liftpop": Wd.burst(e.x, e.y, 10, ["4", "8", "3"], e.h ?? 0.6, 0.8, 0.06); break;
+      case "liftpop": Wd.updraftFx(e.x, e.y, 0.3, (e.h ?? 0.6) - 0.2); break;
       case "drop": Wd.burst(e.x, e.y, 14, ["6", "7", "4"], 0.1, 1.1); top.burst(e.x, e.y, 10, ["6", "7"]); shake = Math.max(shake, 0.25); top.kick(0.4); break;
       case "updraft": Wd.updraftFx(s.p.x, s.p.y, AOE_FX, 0.1); top.burst(s.p.x, s.p.y, 24, ["4", "8"], 1.8); break;
       case "toobig": toast("Too heavy to lift, but it staggers.", 1.6); break;
@@ -587,8 +629,10 @@ function onEvents() {
       case "torch": Wd.burst(e.x, e.y, 14, ["9", "a", "8"], 1.6, 0.8, 0.06); top.burst(e.x, e.y, 10, ["9", "a"]); hint("torchlit", "The torch catches. Light them all to see the room.", 3); break;
       case "torchon": hint("torchon", "You hold up a flame. It lights your way, and any torch you touch. (It slowly uses mana.)", 4); break;
       case "illusion": toast("The walkway was never there…", 2); rumble(0.3, 0.2, 150); break;
-      case "land": if (e.fall > 1.0) { shake = Math.max(shake, 0.3); top.kick(0.5); rumble(0.5, 0.3, 140); Wd.burst(s.p.x, s.p.y, 8, ["6", "7"], (s.p.h || 0) + 0.1, 0.6); } break;
-      case "spit": hint("spit", "Something up high is spitting fire! Look up in first person (3) to hit it.", 4); break;
+      case "land": if (e.fall > 1.0) { shake = Math.max(shake, 0.3); top.kick(0.5); rumble(0.5, 0.3, 140); Wd.burst(s.p.x, s.p.y, 8, ["6", "7"], (s.p.h || 0) + 0.1, 0.6); }
+        if (s.plan.void && e.fall > 1.5 && !once.has("voidland")) { once.add("voidland"); setTimeout(() => narrate("I fell for longer than the stair was high, and landed as if the dark had been waiting with its arms out. Somewhere down here, the green light of the stairs."), 300); }
+        break;
+      case "spit": hint("spit", "Something up high is spitting fire! Spells find it up there (in first person, look up to aim).", 4); break;
       case "heartup": banner("Heart Container", "Your heart grows: one more heart"); break;
       case "coil": hint("bite", "It's coiling to bite! Get off the ring.", 3); break;
       case "rear": hint("breath", "It rears back… fire! Run across the stream, not away from it.", 3.5); break;
@@ -604,8 +648,7 @@ function onEvents() {
         break;
       case "room": {
         const visits = (roomVisits.get(e.name) || 0); roomVisits.set(e.name, visits + 1);
-        const nm = s.mad?.on?.names ? driftName(e.name, madK(), visits + 1, s.floor) : e.name;
-        if (!(s.floor > 1 && s.seenRooms.size === 1)) banner(nm, s.seenRooms.size === 1 ? "Level 1" : "");
+        // rooms get no title card (area names were dropped)
         if (s.mad?.on?.narrate && s.seenRooms.size > 1 && Math.random() < 0.15 + madK() * 0.35) setTimeout(() => narrate(line("room", s.floor * 31 + s.seenRooms.size)), 2200);
       } if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800);
         else if (e.dark) setTimeout(() => hint("dark", "It's dark in here. Throw a fireball at a torch to light it, hold the Fireball button to raise a flame, or wear an Ember Cloak.", 4.5), 1800);
@@ -647,12 +690,18 @@ function onEvents() {
       case "spiderdrop": Wd.burst(e.x, e.y, 6, ["7", "8"], 2.6, 0.4, 0.04); hint("spider", "Something drops from the ceiling! Spiders crouch before they pounce: get out of the ring.", 4); break;
       case "split": Wd.burst(e.x, e.y, 16, ["9", "a", "b"], 0.3, 1, 0.07); top.burst(e.x, e.y, 12, ["9", "a", "b"]); sfx("splat"); break;
       case "bats": Wd.burst(e.x, e.y, 4, ["2", "3"], 3, 0.6, 0.04); break;
+      case "liar": toast("One of them has stopped copying you.", 3); break;
+      case "mirrorbreak": Wd.moveExit?.(e.x, e.y); shake = 0.6; post.o.hurt = 0.6; Wd.burst(e.x, e.y, 60, ["8", "7", "4", "9"], 1, 2.2, 0.08); top.burst(e.x, e.y, 30, ["8", "7"], 2);
+        banner("The mirrors break", "and the stairs were there all along"); break;
+      case "nowarp": toast("The waystone can't find the stairs. There aren't any. Yet.", 2.5); break;
       case "shift":
         for (const v of [camPos, camLook]) { v.x += e.dx; v.y += e.dh; v.z += e.dy; }
         Wd.snap?.();
-        if (e.kind === "stair") { if ([2, 4, 6, 9, 12].includes(s.loops)) narrate(line("stairs", s.loops * 7 + s.floor)); if (s.loops === 3) hint("loopmap", "The stairs go on… (the scrying map, 1, never lies)", 4); if (s.loops === 13) toast("The stairs give up.", 2.5); }
+        if (e.kind === "stair") { if ([2, 4, 6, 9, 12].includes(s.loops)) narrate(line("stairs", s.loops * 7 + s.floor)); if (s.loops === 4) hint("loopmap", "The stairs go on… and on. Up isn't getting you anywhere. What's either side of you?", 5); if (s.loops === 10) narrate("The only way off a stair that never ends is off the side."); }
         if (e.kind === "in" && !once.has("shed")) { once.add("shed"); setTimeout(() => narrate(line("bigger", s.floor)), 600); }
         if (e.kind === "recurse") toast(garble("You are back where you came in.", madK() * 0.5, 9), 2.2);
+        if (e.kind === "rooms" && !once.has("rooms")) { once.add("rooms"); setTimeout(() => narrate("Behind me, something settled, the way a house settles at night. I didn't turn round. Not yet."), 400); }
+        if (e.kind === "mirror" && !once.has("mirrorwrap")) { once.add("mirrorwrap"); setTimeout(() => narrate("I walked for a long time. The pillars kept pace."), 300); }
         break;
       case "mobius": banner(e.inverted ? "The Other Side" : "This Side", e.inverted ? "you are walking on the ceiling" : "the floor is the floor again"); if (!once.has("mobiusN")) { once.add("mobiusN"); narrate(line("mobius", s.floor)); } shake = 0.3; break;
       case "woodloop": {
@@ -828,7 +877,7 @@ function arriveMad() {
   if (md.on.narrate || md.demo) setTimeout(() => narrate(line(s.plan.side ? "side" : s.plan.winter ? "winter" : s.plan.loopStair ? "stairs" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 2600);
   if (md.demo) setTimeout(() => toast(`Demo: ${EFFECTS[md.demo]?.desc || md.demo}`, 5), 900);
   // the tower's memories: an alternative telling at the foot of the tower, and a second when you're far up it
-  const ch = s.floor === 2 ? 1 : s.floor === 7 ? 2 : 0;
+  const ch = s.floor === 6 ? 1 : s.floor === 10 ? 2 : 0; // after Morvane, and high up (the opening keeps who the skeleton was to itself)
   if (ch && !once.has("memory" + ch) && !md.demo) { once.add("memory" + ch); setTimeout(() => playMemory(ch), 1200); }
 }
 function madTick(dt) {
@@ -932,6 +981,15 @@ ov.addEventListener("click", (e) => { const b = picking && e.target.closest("but
 let pauseSel = 0;
 const NPICK = 6;
 const NCOLOR0 = NPICK + PRESETS.length; // the colour swatches come after the presets
+// then the level select: a row of floors, then a row of the tower's special floors (the madness demos)
+const NFLOORS = 15, NFLOOR0 = () => NCOLOR0 + COLORS.length, NDEMO0 = () => NFLOOR0() + NFLOORS;
+const LEVEL_DEMOS = () => DEMO_LIST.map(([k], i) => [k, i]).filter(([k]) => k !== "memory");
+// jump straight to a floor, keeping the wizard and everything they carry (for testing)
+function jumpFloor(n) {
+  paused = false; ov.hidden = true; ov.classList.remove("pause"); pauseSel = 0;
+  descend(n === 1 ? { ...LEVEL1, floor: 1, tier: 0 } : makeFloor(n, s.p));
+}
+function jumpDemo(i) { paused = false; ov.classList.remove("pause"); pauseSel = 0; startDemo(i); }
 function showPause() {
   paused = true; document.exitPointerLock?.();
   ov.classList.add("pause"); renderPause(); ov.hidden = false;
@@ -952,8 +1010,11 @@ function renderPause() {
     <div class="builder">${rows}</div><div class="presets">${presets}</div>
     <p class="sub" style="margin-top:14px">Your colour · your robe and every spell you cast</p>
     <div class="colors" id="colors">${COLORS.map((c, k) => `<button type="button" data-color="${c.id}" class="${theme.id === c.id ? "cur" : ""}${pauseSel === NCOLOR0 + k ? " sel" : ""}" title="${c.name}" style="background:linear-gradient(135deg, ${colorPreview(c)})"></button>`).join("")}<span class="cname">${theme.name}</span></div>
-    <p class="hint">↑ ↓ choose · ← → change · Enter picks a preset${pad.gp ? " · controller: d-pad / stick, A" : ""} · or click the arrows${locked.length ? ` · still to find: ${locked.join(", ")} (scrolls in the castle)` : ""}</p>
-    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("Views", "1 map · Tab switch explore / combat")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
+    <p class="sub" style="margin-top:14px">Level select · jump to any floor</p>
+    <div class="presets levels">${Array.from({ length: NFLOORS }, (_, i) => i + 1).map((n) => `<button type="button" data-floor="${n}" class="${pauseSel === NFLOOR0() + n - 1 ? "sel" : ""}${s.floor === n ? " cur" : ""}" title="${n === 1 ? "the castle" : n === THRONE ? "Morvane's throne" : "floor " + n}">${n === THRONE ? n + " ♛" : n}</button>`).join("")}</div>
+    <div class="presets levels">${LEVEL_DEMOS().map(([k, i], j) => `<button type="button" data-jdemo="${i}" class="${pauseSel === NDEMO0() + j ? "sel" : ""}" title="${DEMO_LIST[i][1]}">${k}</button>`).join("")}</div>
+    <p class="hint">↑ ↓ choose · ← → change · Enter picks a preset or a level${pad.gp ? " · controller: d-pad / stick, A" : ""} · or click the arrows${locked.length ? ` · still to find: ${locked.join(", ")} (scrolls in the castle)` : ""}</p>
+    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
     <p class="go">Esc / Menu to carry on</p>`;
   madPause();
 }
@@ -961,8 +1022,12 @@ function renderPause() {
 // the colour row sits after the presets in the pause menu's selection order
 function colorPreview(c) { const [a, b] = swatch(c.id); return `${a} 0%, ${a} 55%, ${b} 56%, ${b} 100%`; }
 function applyColor(id) {
-  setTheme(id); Wd.retheme(); spellKey = ""; hudKey = ""; sfx("pickup"); renderPause();
-  const cv = document.createElement("canvas"); cv.width = cv.height = 64; cv.getContext("2d").drawImage(wizardHD({ ...s.p, dir: "down", moving: false, melee: 0, cast: 0.2, aim: { x: 0, y: 1 } }), 0, 0);
+  setTheme(id); Wd.retheme(); fpRig.retheme(); spellKey = ""; hudKey = ""; sfx("pickup"); renderPause();
+  // a look at him in the new colour: the painted hero, standing (the pixel wizard if the paintings haven't loaded)
+  const pose = { ...s.p, dir: "down", moving: false, melee: 0, cast: 0, aim: { x: 0, y: 1 } }, K = 3, big = document.createElement("canvas"); big.width = big.height = HERO_FRAME * K;
+  const cv = document.createElement("canvas");
+  if (drawHero(big.getContext("2d"), pose, { ppu: K, t: 1 })) { cv.width = 46 * K; cv.height = 78 * K; cv.getContext("2d").drawImage(big, (HERO_CX - 26) * K, (HERO_FEET - 75) * K, cv.width, cv.height, 0, 0, cv.width, cv.height); cv.style.cssText = "width:69px;height:117px;image-rendering:auto"; }
+  else { cv.width = cv.height = 64; cv.getContext("2d").drawImage(wizardHD({ ...pose, cast: 0.2 }), 0, 0); }
   document.getElementById("colors")?.prepend(cv);
 }
 function changePick(id, d) {
@@ -978,9 +1043,21 @@ function applyPreset(j) {
   saveLoadout(); spellKey = ""; sfx("pickup"); renderPause();
 }
 function pauseKey(code) {
+  const F0 = NFLOOR0(), D0 = NDEMO0(), ND = LEVEL_DEMOS().length;
+  if (pauseSel >= F0) { // the level select rows
+    const inDemos = pauseSel >= D0;
+    if (code === "ArrowUp" || code === "KeyW") pauseSel = inDemos ? F0 + Math.min(NFLOORS - 1, s.floor - 1) : NCOLOR0 + Math.max(0, COLORS.findIndex((c) => c.id === theme.id));
+    else if (code === "ArrowDown" || code === "KeyS") pauseSel = inDemos ? pauseSel : D0;
+    else if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
+      const d = code === "ArrowLeft" || code === "KeyA" ? -1 : 1;
+      pauseSel = inDemos ? D0 + (pauseSel - D0 + d + ND) % ND : F0 + (pauseSel - F0 + d + NFLOORS) % NFLOORS;
+    } else if (code === "Enter" || code === "Space") return inDemos ? jumpDemo(LEVEL_DEMOS()[pauseSel - D0][1]) : jumpFloor(pauseSel - F0 + 1);
+    else return;
+    sfx("empty"); renderPause(); return;
+  }
   const last = NPICK + PRESETS.length - 1, inColors = pauseSel >= NCOLOR0;
   if (code === "ArrowUp" || code === "KeyW") pauseSel = inColors ? NPICK : pauseSel >= NPICK ? NPICK - 1 : Math.max(0, pauseSel - 1);
-  else if (code === "ArrowDown" || code === "KeyS") pauseSel = inColors ? pauseSel : pauseSel >= NPICK ? NCOLOR0 + Math.max(0, COLORS.findIndex((c) => c.id === theme.id)) : pauseSel + 1;
+  else if (code === "ArrowDown" || code === "KeyS") pauseSel = inColors ? NFLOOR0() + Math.min(NFLOORS - 1, s.floor - 1) : pauseSel >= NPICK ? NCOLOR0 + Math.max(0, COLORS.findIndex((c) => c.id === theme.id)) : pauseSel + 1;
   else if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
     const d = code === "ArrowLeft" || code === "KeyA" ? -1 : 1;
     if (pauseSel < NPICK) return changePick(pauseSel, d);
@@ -997,6 +1074,8 @@ ov.addEventListener("click", (e) => {
   if (b) { pauseSel = +b.dataset.id; changePick(+b.dataset.id, +b.dataset.d); return; }
   const pr = e.target.closest("button[data-preset]");
   if (pr && !pr.disabled) { pauseSel = NPICK + +pr.dataset.preset; applyPreset(+pr.dataset.preset); }
+  const fl = e.target.closest("button[data-floor]"); if (fl) return jumpFloor(+fl.dataset.floor);
+  const jd = e.target.closest("button[data-jdemo]"); if (jd) return jumpDemo(+jd.dataset.jdemo);
   const col = e.target.closest("button[data-color]");
   if (col) { pauseSel = NCOLOR0 + COLORS.findIndex((c) => c.id === col.dataset.color); applyColor(col.dataset.color); }
 });
@@ -1006,19 +1085,14 @@ function handleKey(code) {
   if (villain) { if (code === "Escape" || code === "PadMenu") villain.end(); return; }
   if (cut) { cutKey(code); return; }
   if (e.code === "KeyM") { const m = toggleMute(); toast(m ? "Sound off" : "Sound on", 1.2); return; }
-  if (started && !side && !paused && !picking && code === "KeyB") { setView(view === SIDE ? HD : SIDE); return; }
-  if (side && started && ["KeyB", "KeyP", "KeyT", "Digit1", "Digit2", "Digit3", "Tab", "PrevView"].includes(code)) { hint("sideviews", "The tower has only one side here.", 2); return; }
+  if (started && !paused && !picking && ["KeyB", "Digit1", "Digit2", "Digit3", "Tab", "PrevView"].includes(code)) { hint("oneview", "The tower decides how you see each floor. You don't get a say.", 3); return; }
+  if (side && started && ["KeyP", "KeyT"].includes(code)) return;
   if (e.code === "KeyP" && view !== TOP) { pixelFor[view] = pixelFor[view] > 1 ? 1 : 3; post.setPixel(pixelFor[view]); tip(); return; }
   if (e.code === "KeyT" && view === HD) { tiltOn = !tiltOn; tip(); return; }
   if (started) {
     if (picking) { if (e.code !== "Escape") perkKey(e.code); return; }
     if (e.code === "Escape") { if (paused) { paused = false; ov.hidden = true; ov.classList.remove("pause"); } else showPause(); return; }
     if (paused) { pauseKey(e.code); return; }
-    if (e.code === "Digit1") setView(view === TOP ? mapReturn : TOP);
-    if (e.code === "Digit2") setView(HD);
-    if (e.code === "Digit3") setView(FP);
-    if (e.code === "Tab") setView(view === HD ? FP : HD);
-    if (e.code === "PrevView") setView(view === TOP ? mapReturn : TOP);
     if (e.code === "Home") pitch = 0;
     return;
   }
@@ -1030,7 +1104,7 @@ function handleKey(code) {
   if (mode === "won") descend();
   else if (mode === "dead") { if (side) side.respawn(); else respawn(s); }
   else if (mode === "victory") music("explore");
-  else setTimeout(() => toast("Space: staff strike · K / L / ; your three spells · 1 2 3: switch view · Esc: spell builder", 5.5), 2800);
+  else setTimeout(() => toast("Space: staff strike · K / L / ; your three spells · Q / E swing the camera · Esc: spell builder", 5.5), 2800);
   mode = "play"; started = true; ov.hidden = true;
 }
 document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && view === FP && !paused) { /* Esc in the browser just frees the mouse */ } });
@@ -1103,20 +1177,21 @@ function loop(now) {
   const ca = Math.cos(rel), sa = Math.sin(rel), aim = s.p.aim;
   const relFace = s.p.face + rel;
   const kk = Math.round(relFace / (Math.PI / 2));
-  wizardHD({ ...s.p, dir: ["right", "down", "left", "up"][((kk % 4) + 4) % 4], aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } });
+  const wp = { ...s.p, dir: ["right", "down", "left", "up"][((kk % 4) + 4) % 4], aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } };
+  const hero = drawHero(wizG, globalThis.__heroPose ? { ...wp, ...globalThis.__heroPose } : wp, { ppu: HERO_PPU, t: T }); // (__heroPose: tests freeze a pose)
+  if (hero) wizTex.userData = { size: HERO_SIZE, lift: HERO_LIFT, soft: true, orb: [hero.orb[0] * HERO_UNIT, hero.orb[1] * HERO_UNIT], glow: hero.glow }; // (the world sizes his billboard and lights his crystal from this)
+  else { wizG.clearRect(0, 0, wizCv.width, wizCv.height); wizG.imageSmoothingEnabled = false; wizG.drawImage(wizardHD(wp), 0, 0, wizCv.width, wizCv.height); wizTex.userData = {}; }
   wizTex.needsUpdate = true;
 
   // the staff in your hand
-  const inFP = view === FP && !switching && started && !paused;
-  hand.style.opacity = inFP ? 1 : 0;
-  $("cross").style.opacity = inFP ? 0.5 : 0;
+  const inFP = view === FP && !switching && started;
+  hand.style.opacity = 0; // (the old flat staff; the 3D one below replaced it)
+  $("cross").style.opacity = inFP && !paused ? 0.5 : 0;
+  fpRig.root.visible = inFP;
   if (inFP) {
-    drawHand(T);
-    const p = s.p, swayX = Math.sin(bobT * 0.5) * 10, swayY = Math.abs(Math.cos(bobT * 0.5)) * 10;
-    let rot = 8, tx = swayX, ty = swayY;
-    if (p.melee > 0) { const m = 1 - p.melee / 0.3; rot = -60 + m * 120; tx += -m * 260; ty += -Math.sin(m * Math.PI) * 40; }
-    else if (p.cast > 0) { const c = p.cast / 0.22; rot = -4; ty -= c * 60; tx -= c * 40; }
-    hand.style.transform = `translate(${tx}px, ${ty}px) rotate(${rot}deg)`;
+    const p = s.p;
+    fpRig.update(paused ? 0 : dt, { p: globalThis.__fpPose ? { ...p, ...globalThis.__fpPose } : p, t: T, bob: bobT, moving: p.moving, glow: p.torch || p.cloakT > 0 ? 1 : 0 }); // (__fpPose: tests freeze a pose)
+    if ((p.torch || p.cloakT > 0) && !paused) Wd.fireTorch?.(fpRig.headWorld(headV), 0.35); // a real flame in the roots
   }
 
   // the HD-2D stair lines up: a chime and a word, once each time it snaps together

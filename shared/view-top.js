@@ -159,12 +159,15 @@ export function createTopView(cv) {
       else if (c === "D") g.drawImage(doorTile(s.doors[`${x},${y}`].open), x * T, y * T);
       else if (c === "G" || c === "B") g.drawImage(gateTile(s.doors[`${x},${y}`].t > 0.5), x * T, y * T);
       else if (c === "T" && !isWall(x, y + 1)) {
-        px("5", x * T + 6, y * T + 9, 4, 3); px("7", x * T + 6, y * T + 9, 4, 1);
-        if (!s.lit.has(`${x},${y}`)) { px("1", x * T + 7, y * T + 7, 2, 2); continue; } // unlit: a cold sconce
+        // a black stick torch on a bracket, its charred head up top
+        px("1", x * T + 5, y * T + 12, 6, 2);                 // the bracket
+        px("6", x * T + 9, y * T + 9, 1, 7); px("1", x * T + 7, y * T + 8, 2, 8); // the stick, with a glint so it reads on dark stone
+        px("1", x * T + 6, y * T + 6, 4, 3); px("c", x * T + 7, y * T + 6, 2, 1); // the head
+        if (!s.lit.has(`${x},${y}`)) continue; // unlit: just the cold stick
         const f = Math.floor(s.time * 8 + x * 3) % 3;
-        px("a", x * T + 6, y * T + 5 - (f === 1 ? 1 : 0), 4, 4);
-        px("9", x * T + 7, y * T + 4 - f % 2, 2, 4);
-        px("8", x * T + 7, y * T + 7, 2, 1);
+        px("a", x * T + 6, y * T + 3 - (f === 1 ? 1 : 0), 4, 4);
+        px("9", x * T + 7, y * T + 2 - f % 2, 2, 4);
+        px("8", x * T + 7, y * T + 5, 2, 1);
       }
     }
     // illusory bridges: from above, the top-down walkway lines up; the HD-2D one is just a faint outline
@@ -230,7 +233,7 @@ export function createTopView(cv) {
     // actors, drawn back to front
     const actors = [];
     for (const e of s.enemies) {
-      if (!e.alive) continue;
+      if (!e.alive || e.type === "mirror") continue; // (the liar is drawn with the other yous)
       actors.push({ y: e.y, draw() {
         const X = Math.round(e.x * T), Y = Math.round(e.y * T - (e.h || 0) * HP - (e.liftH || 0) * 9);
         if (e.liftH > 0.05) { g.fillStyle = "rgba(14,10,22,.4)"; g.fillRect(X - 4, Math.round(e.y * T - (e.h || 0) * HP) + 5, 8, 2); }

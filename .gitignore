@@ -7,3 +7,15 @@ art/hero/raw/
 art/morvane/raw/
 __pycache__/
 *.pyc
+# old versions kept in case they're wanted back, and the superseded wizard sheet's raw renders
+art/castle-side/raw/
+art/painted/raw/
+art/hero-sd/raw/
+# test screenshots (the tools/shot-*.mjs scripts retake them)
+screenshots/audit-*/
+screenshots/walls/
+screenshots/changes/
+screenshots/floors/
+screenshots/fx/
+screenshots/film/
+screenshots/hero/

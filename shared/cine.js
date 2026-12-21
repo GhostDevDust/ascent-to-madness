@@ -21,16 +21,19 @@ export const memo = (key, make) => { if (!cache.has(key)) cache.set(key, make())
 export const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
 // a flat-colour silhouette of a sprite (for auras, rim light and impact frames)
+let scratch = null;
 export function silhouette(cv, col) {
-  return memo(cv.width + "x" + cv.height + col + (cv.__id ||= Math.random()), () => {
-    const c = canvas(cv.width, cv.height), g = c.getContext("2d");
-    g.drawImage(cv, 0, 0); g.globalCompositeOperation = "source-in"; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); return c;
-  });
+  const fill = (c) => { const g = c.getContext("2d"); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, c.width, c.height);
+    g.drawImage(cv, 0, 0); g.globalCompositeOperation = "source-in"; g.fillStyle = col; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = "source-over"; c.k = cv.k; c.pad = cv.pad; return c; };
+  if (cv.live) { if (!scratch || scratch.width !== cv.width || scratch.height !== cv.height) scratch = canvas(cv.width, cv.height); return fill(scratch); } // (a canvas that's redrawn every frame: the painted hero)
+  return memo(cv.width + "x" + cv.height + col + (cv.__id ||= Math.random()), () => fill(canvas(cv.width, cv.height)));
 }
 
 export function draw(g, cv, x, y, s, flip = false, ax = 0.5, ay = 1) { // anchored at (ax, ay) of the sprite, default bottom centre
-  const w = cv.width * s, h = cv.height * s;
-  g.save(); g.translate(Math.round(x), Math.round(y)); if (flip) g.scale(-1, 1);
+  // (a canvas can say it was drawn at k px to the unit, and that pad units under its figure should hang below the anchor: the painted hero)
+  const k = cv.k || 1, w = cv.width * s / k, h = cv.height * s / k;
+  g.save(); g.translate(Math.round(x), Math.round(y + (cv.pad || 0) * s)); if (flip) g.scale(-1, 1);
+  if (k !== 1) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; }
   g.drawImage(cv, Math.round(-w * ax), Math.round(-h * ay), Math.round(w), Math.round(h)); g.restore();
 }
 

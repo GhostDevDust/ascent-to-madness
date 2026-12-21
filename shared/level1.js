@@ -127,10 +127,10 @@ export const MAP = Array.from({ length: H }, (_, y) => {
 const CASTLE_ROOMS = [
   { name: "The Crypt Gate", x0: 2, y0: 19, x1: 8, y1: 24, spawn: [5.5, 22.5] },
   { name: "Hall of Pillars", x0: 2, y0: 8, x1: 13, y1: 15, spawn: [5.5, 14.5] },
-  { name: "The Silent Library", x0: 16, y0: 2, x1: 24, y1: 9, spawn: [16.5, 8.5], hint: "Dust and old books. The east wall looks… newer. Look closer (3), then cast Disenchant (pick it with 5, cast with F)." },
+  { name: "The Silent Library", x0: 16, y0: 2, x1: 24, y1: 9, spawn: [16.5, 8.5], hint: "Dust and old books. The east wall looks… newer. A rune glows on it: cast Disenchant (pick it with 5, cast with F)." },
   { name: "The Ossuary", x0: 16, y0: 17, x1: 24, y1: 24, spawn: [16.5, 20.5], hint: "A chest sits caged behind bars. In the far corner, a worn stone plate…" },
   { name: "Chapel of Bones", x0: 27, y0: 9, x1: 35, y1: 22, spawn: [24.5, 21.5], boss: true },
-  { name: "The Folded Stair", x0: 12, y0: 28, x1: 24, y1: 37, spawn: [12.5, 33.5], hint: "Two stairways that never quite meet… Try each view (in HD-2D, swing the camera with Q / E), or lift the stones with Levitate." },
+  { name: "The Folded Stair", x0: 12, y0: 28, x1: 24, y1: 37, spawn: [12.5, 33.5], hint: "Two stairways that never quite meet… Swing the camera with Q / E until the near one lines up, or lift the stones with Levitate." },
   { name: "The Stair Vault", x0: 28, y0: 2, x1: 35, y1: 6, spawn: [31.5, 6.5] },
 ];
 export const ROOMS = [

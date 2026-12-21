@@ -3,7 +3,8 @@
 // that draws them; until the art has loaded (or if it's missing) the views fall back to their own drawings.
 //
 //   loadEnemyArt()                          start loading (cached)
-//   skeletonKey(e, phase) / wraithKey(e)    which frame
+//   towardYou(e, vx, vy, px, py)           is it coming at the viewer (then the facing-you frames)
+//   skeletonKey(e, phase, front) / wraithKey(e, front)    which frame
 //   drawEnemy(g, kind, key, x, footY, hPx, face, t, opts)   draw it standing at (x, footY), hPx tall
 //   enemyCanvas(kind, key, t)               a square canvas, feet at the bottom middle (the 3D views' billboards)
 const ART = {}; let loading = null;
@@ -19,15 +20,30 @@ export function loadEnemyArt(base = "art/enemies/") {
 }
 export const enemyArt = (kind) => !!ART[kind];
 
-// phase: 0..1 round the walk cycle
-export function skeletonKey(e, phase = 0) {
-  if (e.state === "bones" || (e.state === "rise" && Math.floor((e.st || 0) * 14) % 2)) return "bones";
-  if (e.throwAnim > 0) return e.throwAnim > 0.17 ? "throw0" : "throw1";
-  if (e.state === "wind") return "throw0";
-  if (e.state === "strike") return "throw1";
-  return "walk" + (((Math.floor(phase * 8) % 8) + 8) % 8);
+const hasFrame = (kind, key) => !!ART[kind]?.data.frames[key];
+
+// Is it coming at you? The viewer is at (vx, vy) on the map (the camera, or for the side view a point straight south);
+// it counts when it's heading within ~50 degrees of straight at the viewer, or, standing still to attack, when the one
+// it's attacking (px, py) is that way. A little hysteresis so it doesn't flicker between front and side on the turn.
+export function towardYou(e, vx, vy, px = vx, py = vy) {
+  const tx = vx - e.x, ty = vy - e.y, td = Math.hypot(tx, ty) || 1;
+  let hx = e.mvx || 0, hy = e.mvy || 0;
+  const attacking = e.state === "wind" || e.state === "strike" || e.attackT > 0 || e.throwAnim > 0;
+  if (Math.hypot(hx, hy) < 0.05 || attacking) { if (!e.aggro && !attacking) return (e._front = false); hx = px - e.x; hy = py - e.y; }
+  const hl = Math.hypot(hx, hy) || 1, dot = (hx * tx + hy * ty) / (hl * td);
+  return (e._front = dot > (e._front ? 0.5 : 0.65));
 }
-export const wraithKey = (e) => (e.state === "wind" || e.state === "strike" || e.attackT > 0 ? "reach" : "drift");
+
+// phase: 0..1 round the walk cycle; front: coming at you (towardYou), so the facing-you frames when they've loaded
+export function skeletonKey(e, phase = 0, front = false) {
+  if (e.state === "bones" || (e.state === "rise" && Math.floor((e.st || 0) * 14) % 2)) return "bones";
+  const f = front && hasFrame("skeleton", "fwalk0") ? "f" : "";
+  if (e.throwAnim > 0) return f + (e.throwAnim > 0.17 ? "throw0" : "throw1");
+  if (e.state === "wind") return f + "throw0";
+  if (e.state === "strike") return f + "throw1";
+  return f ? "fwalk" + (((Math.floor(phase * 4) % 4) + 4) % 4) : "walk" + (((Math.floor(phase * 8) % 8) + 8) % 8);
+}
+export const wraithKey = (e, front = false) => (front && hasFrame("wraith", "fdrift") ? "f" : "") + (e.state === "wind" || e.state === "strike" || e.attackT > 0 ? "reach" : "drift");
 
 // the wraith's rags move: each band of rows sways a little more the further down it is, and it breathes in and out
 function blitRippled(g, A, f, t, seed) {

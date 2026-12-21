@@ -58,6 +58,7 @@ const ENEMY = {
   spider: { hp: 2, r: 0.3, speed: 2.3 },   // hangs from the ceiling, drops when you come close, skitters and pounces
   slime: { hp: 3, r: 0.34, speed: 2.0 },   // hops at you; splits into two little ones when it dies
   archmage: { hp: 90, r: 0.42, speed: 0 }, // Morvane: blinks about his throne room, throws green fire, raises the dead
+  mirror: { hp: 1, r: 0.3, speed: 2.1 },   // the reflection in the hall of mirrors that isn't you: copies you, then wanders off; harmless
 };
 const BIG = (e) => e.type === "dragon" || e.type === "archmage"; // too big (or too proud) to freeze, lift or knock back
 
@@ -79,11 +80,10 @@ export const PERKS = {
   secondwind: { name: "Second Wind", desc: "once per floor, survive a killing blow", max: 1 },
   herbalist: { name: "Herbalist", desc: "potions heal one more heart", max: 2 },
   echo: { name: "Echo", desc: "spells cost nothing 1 time in 5", max: 1 },
-  farsight: { name: "Far Sight", desc: "the scrying map drains half as much", max: 1 },
   bond: { name: "Kindred", desc: "your familiar hits harder and fires faster", max: 3, needs: "familiar" },
 };
 export const xpToNext = (lvl) => Math.round(8 * Math.pow(lvl, 1.4));
-const KILL_XP = { hollow: 3, skeleton: 4, spider: 4, slime: 3, gargoyle: 6, dragon: 60, archmage: 120 };
+const KILL_XP = { hollow: 3, skeleton: 4, spider: 4, slime: 3, gargoyle: 6, dragon: 60, archmage: 120, mirror: 12 };
 export const perk = (p, id) => p.perks?.[id] || 0;
 // three different perks you could still take
 export function perkChoices(p) {
@@ -148,6 +148,7 @@ export function useItem(s, i) {
   }
   else if (id === "waystone") {
     const ex = s.m.exit; if (!ex) return;
+    if (s.plan.mirror && !s.plan.mirror.broken) { ev(s, "nowarp"); return; } // the stairs aren't anywhere yet
     used(); ev(s, "warp", { x: p.x, y: p.y });
     // land on open floor next to the stairs
     for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]]) if (!solidAt(s, ex.x + dx + 0.5, ex.y + dy + 0.5)) { p.x = ex.x + dx + 0.5; p.y = ex.y + dy + 0.5; break; }
@@ -220,6 +221,43 @@ function updatePlan(s, dt) {
     if (po) shiftPlayer(s, po.to[0] - po.from[0], po.to[1] - po.from[1], 0, po.kind);
   }
   p.pcx = Math.floor(p.x); p.pcy = Math.floor(p.y);
+  // rooms that change behind your back: in the box, far enough from the door, and not facing it
+  if (pl.shifts) for (const sh of pl.shifts) {
+    if (sh.done || p.x < sh.x0 || p.x >= sh.x1 + 1 || p.y < sh.y0 || p.y >= sh.y1 + 1 || p.falling) continue;
+    const wx = sh.watch[0] - p.x, wy = sh.watch[1] - p.y;
+    if (Math.hypot(wx, wy) < sh.away) continue;
+    const look = s.view === 2 ? p.face : s.view === 1 ? -Math.PI / 2 + (s.camYaw || 0) : null; // which way your eyes point (first person: where you face; explore: up the screen)
+    if (look === null) continue;
+    let off = Math.abs(Math.atan2(wy, wx) - look) % (Math.PI * 2); if (off > Math.PI) off = Math.PI * 2 - off;
+    if (off < 1.75) continue; // you could still see it
+    sh.done = true;
+    for (const e of s.enemies) if (e.alive && e.x >= sh.x0 && e.x < sh.x1 + 1 && e.y >= sh.y0 && e.y < sh.y1 + 1) { e.x += sh.dx; e.y += sh.dy; e.hx += sh.dx; e.hy += sh.dy; }
+    shiftPlayer(s, sh.dx, sh.dy, 0, "rooms");
+  }
+  // the hall of mirrors: it goes on (you're moved back toward the middle by whole lattice steps, with everything near you)
+  const mr = pl.mirror;
+  if (mr && !mr.broken) {
+    let mx = 0, my = 0;
+    if (p.x - mr.cx > mr.wrap) mx = -mr.lattice; else if (mr.cx - p.x > mr.wrap) mx = mr.lattice;
+    if (p.y - mr.cy > mr.wrap) my = -mr.lattice; else if (mr.cy - p.y > mr.wrap) my = mr.lattice;
+    if (mx || my) {
+      for (const e of s.enemies) if (e.alive) { e.x += mx; e.y += my; e.hx += mx; e.hy += my; }
+      for (const it of s.items) if (!it.taken) { it.x += mx; it.y += my; }
+      for (const sh of s.shots) if (!sh.mine) { sh.x += mx; sh.y += my; }
+      shiftPlayer(s, mx, my, 0, "mirror");
+    }
+    // a you at every lattice point around you, doing what you do (the liar is drawn as one of them, wherever it is)
+    const out = [];
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+      if (!i && !j) continue;
+      const x = p.x + i * mr.lattice, y = p.y + j * mr.lattice;
+      if (mr.liarHome && i === mr.liarHome[0] && j === mr.liarHome[1]) continue;
+      out.push({ kind: "reflect", x, y, h: p.h, face: p.face, moving: p.moving, walk: p.walk });
+    }
+    const liar = s.enemies.find((e) => e.type === "mirror" && e.alive);
+    if (liar) out.push({ kind: "liar", x: liar.x, y: liar.y, h: liar.h || 0, face: liar.face2 ?? p.face, moving: liar.moving, walk: liar.walk || 0, e: liar });
+    s.doubles = out;
+  }
   const ls = pl.loopStair;
   if (ls && p.x >= ls.x0 && p.x < ls.x1 && s.view !== 0 && s.loops < ls.max && p.y < ls.trigY && (p.prevY ?? p.y) >= ls.trigY) {
     s.loops++; shiftPlayer(s, 0, ls.back, -ls.dh, "stair");
@@ -242,6 +280,41 @@ function updatePlan(s, dt) {
     if (s.hist.length > 120) { const k = Math.floor(s.time * 20) % (s.hist.length - 60); out.push({ kind: "wander", ...s.hist[k] }); }
     s.doubles = out;
   }
+}
+
+// the reflection that isn't you: for a while it stands where a reflection would and does what you do; then it walks
+// off on its own among the pillars, and keeps out of your reach
+function updateLiar(s, e, dt, d, dx, dy) {
+  const p = s.p, mr = s.plan.mirror;
+  e.lt = (e.lt || 0) + dt;
+  if (!mr) return [0, 0];
+  if (!e.free) {
+    mr.liarHome ||= [0, -1];
+    const hx = p.x + mr.liarHome[0] * mr.lattice, hy = p.y + mr.liarHome[1] * mr.lattice;
+    e.x = hx; e.y = hy; e.face2 = p.face; e.moving = p.moving; e.walk = p.walk;
+    if (e.lt > 7 || d < 3.2 || e.hurt > 0) { e.free = true; mr.liarHome = null; e.wt = 0; ev(s, "liar", { x: e.x, y: e.y }); }
+    return [0, 0];
+  }
+  // free: drift to somewhere a few steps off, now and then; stay out of reach; never leave the part of the hall you're in
+  e.wt -= dt;
+  if (e.wt <= 0 || !e.tx) { const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 4; e.tx = p.x + Math.cos(a) * r; e.ty = p.y + Math.sin(a) * r; e.wt = 1.5 + Math.random() * 2; }
+  let vx = e.tx - e.x, vy = e.ty - e.y; const l = Math.hypot(vx, vy);
+  let sp = l > 0.3 ? ENEMY.mirror.speed * 0.6 : 0;
+  if (d < 2.2) { vx = -dx; vy = -dy; sp = ENEMY.mirror.speed * (e.frozen > 0 ? 0 : 1); } // you're close: it backs away
+  if (e.hurt > 0) sp = 0;
+  const vl = Math.hypot(vx, vy) || 1; vx = vx / vl * sp; vy = vy / vl * sp;
+  e.moving = sp > 0.1; if (e.moving) { e.walk = (e.walk || 0) + dt * 9; e.face2 = Math.atan2(vy, vx); }
+  return [vx, vy];
+}
+// the liar breaks: so do the mirrors. The hall stops going on, the other yous are gone, and the stairs are where it stood
+function breakMirrors(s, e) {
+  const mr = s.plan.mirror; if (!mr || mr.broken) return;
+  mr.broken = true; s.doubles = [];
+  let x = Math.floor(e.x), y = Math.floor(e.y);
+  if (solidAt(s, x + 0.5, y + 0.5)) for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!solidAt(s, x + ax + 0.5, y + ay + 0.5)) { x += ax; y += ay; break; }
+  const old = s.m.exit; if (old) s.m.cells[old.y][old.x] = ".";
+  s.m.cells[y][x] = "X"; s.m.exit = { x, y };
+  ev(s, "mirrorbreak", { x, y }); sfx("shatter");
 }
 
 const DIRV = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
@@ -275,13 +348,13 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
       let c = MAP[y][x];
       const at = { x: x + 0.5, y: y + 0.5 }, out = x < OX;
       if (c === "P") { s.p = carry ? arrive(carry.p, at.x, at.y) : newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; if (out) s.p.face = 0; c = out ? "," : "."; }
-      else if (c === "h" || c === "s" || c === "W" || c === "g" || c === "x" || c === "m" || c === "M") {
-        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle", x: "spider", m: "slime", M: "archmage" }[c];
+      else if (c === "h" || c === "s" || c === "W" || c === "g" || c === "x" || c === "m" || c === "M" || c === "Y") {
+        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle", x: "spider", m: "slime", M: "archmage", Y: "mirror" }[c];
         const e = newEnemy(type, at.x, at.y, s.enemies.length, s.tier);
         e.h = e.hh = topAt(s, at.x, at.y);
         if (type === "spider") { e.floorH = e.h; e.h = e.hh = e.h + 2.5; } // up on its thread
         s.enemies.push(e);
-        c = out ? "," : MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : ".";
+        c = out ? "," : MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : MAP[y][x - 1] === "Z" || MAP[y][x + 1] === "Z" ? "Z" : ".";
       }
       else if (c === "L") s.lit.add(key(x, y)); // lamp posts along the road are always burning
       else if (c === "p") { s.items.push({ type: "potion", ...at }); c = "."; }
@@ -742,6 +815,7 @@ function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
 }
 function kill(s, e, byFire) {
   e.alive = false; e.state = "dead"; s.stats.kills++;
+  if (e.type === "mirror") breakMirrors(s, e);
   // experience, maybe a dropped item, maybe a stolen heart
   gainXp(s, (KILL_XP[e.type] || 3) * (e.small ? 0.4 : 1) * (1 + 0.5 * (e.tier || 0)));
   if (s.lastHitByFam) { familiarKill(s); s.lastHitByFam = false; }
@@ -850,7 +924,7 @@ export function update(s, dt, input) {
   if (p.falling || p.h - g > STEP) {
     if (!p.falling) { p.falling = true; p.vh = 0; p.fallFrom = p.h; }
     p.vh -= GRAV * dt; p.h += p.vh * dt;
-    if (p.h <= g) { const f = p.fallFrom - g; p.h = g; p.falling = false; p.vh = 0; ev(s, "land", { fall: f }); if (f > 1.8) { p.inv = 0; hurtPlayer(s, p.x, p.y); } }
+    if (p.h <= g) { const f = p.fallFrom - g; p.h = g; p.falling = false; p.vh = 0; ev(s, "land", { fall: f }); if (f > 1.8 && !s.plan.softFall) { p.inv = 0; hurtPlayer(s, p.x, p.y); } }
   } else p.h = g;
   // levitation: remember the last solid ground; if it runs out over slime you drop in
   if (p.lev > 0) {
@@ -1225,7 +1299,7 @@ function castLightning(s, aim, pitch) {
 }
 
 function explode(s, sh) {
-  ev(s, "boom", { x: sh.x, y: sh.y, big: sh.blast > 0 }); sfx(sh.blast > 0 ? "boom" : "fizzle");
+  ev(s, "boom", { x: sh.x, y: sh.y, h: sh.h ?? 0.6, big: sh.blast > 0, dx: sh.vx || 0, dy: sh.vy || 0 }); sfx(sh.blast > 0 ? "boom" : "fireburst");
   if (sh.storm) chainFrom(s, sh.x, sh.y, sh.h ?? 0.6);
   if (sh.blast > 0) {
     for (const e of s.enemies) {
@@ -1287,7 +1361,7 @@ function updateShots(s, dt) {
       if (mine) {
         for (const e of s.enemies) {
           if (!e.alive) continue;
-          if (e.type !== "dragon" && Math.abs((e.h || 0) + 0.55 - sh.h) > (e.type === "gargoyle" ? 0.8 : 0.65)) continue; // flew over or under it
+          if (e.type !== "dragon" && !(e.type === "gargoyle" && s.view !== 2) && Math.abs((e.h || 0) + 0.55 - sh.h) > (e.type === "gargoyle" ? 0.8 : 0.65)) continue; // flew over or under it (outside first person you can't aim up, so spells find a perched gargoyle)
           const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < c.r + sh.r);
           if (!c) continue;
           if (sh.kind === "fire") {
@@ -1399,6 +1473,9 @@ function updateEnemies(s, dt) {
         e.lvx = Math.cos(a) * sp; e.lvy = Math.sin(a) * sp;
       }
       if (d < e.r + R + 0.05 && level) hurtPlayer(s, e.x, e.y, e.dmg);
+    } else if (e.type === "mirror") {
+      [vx, vy] = updateLiar(s, e, dt, d, dx, dy);
+      e.kx = e.ky = 0;
     } else if (e.type === "dragon") {
       [vx, vy] = updateDragon(s, e, dt, d, dx, dy);
     } else if (e.type === "archmage") {
@@ -1418,6 +1495,7 @@ function updateEnemies(s, dt) {
     }
 
     move(s, e, vx * dt + e.kx * dt, vy * dt + e.ky * dt, e.r);
+    e.mvx = vx; e.mvy = vy; // which way it's heading (the views turn the painted enemies to face you when it's at you)
     if (!BIG(e) && e.type !== "gargoyle" && !(e.type === "spider" && (e.state === "hang" || e.state === "drop"))) e.h = groundAt(s, e.x, e.y, e.h || 0) ?? e.h;
     e.kx *= Math.pow(0.0005, dt); e.ky *= Math.pow(0.0005, dt);
   }
@@ -1504,7 +1582,7 @@ function updateWorld(s, dt) {
     if (d.kind === "D" && !d.open && !p.hasKey && Math.hypot(p.x - d.x - 0.5, p.y - d.y - 0.5) < 1.0 && s.time > (s.lockedT || 0)) { s.lockedT = s.time + 4; ev(s, "locked"); }
   }
   const ex = s.m.exit;
-  const sealed = s.bossRef?.type === "archmage" && s.bossRef.alive;
+  const sealed = (s.bossRef?.type === "archmage" && s.bossRef.alive) || (s.plan.mirror && !s.plan.mirror.broken);
   if (sealed && Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.6 && s.time > (s.sealT || 0)) { s.sealT = s.time + 4; ev(s, "sealed"); }
   if (!sealed && Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.5) { s.won = true; ev(s, "win"); sfx("win"); music("explore"); }
 }

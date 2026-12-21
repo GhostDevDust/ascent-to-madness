@@ -492,7 +492,6 @@ export function createSide(canvas, s, hooks = {}) {
   }
   const shots = [], bones = [], drops = [], fx = [], bolts = [];
   let camX = 0, exitT = -1, time = 0, shake = 0, flash = 0;
-  hooks.banner?.("The Painted Floor", "The tower turns on its side");
   setTimeout(() => hooks.toast?.("← → walk · Space / ↑ jump · J staff · K L ; spells · ↓ + jump drops through a ledge", 6), 2600);
 
   // tile tests

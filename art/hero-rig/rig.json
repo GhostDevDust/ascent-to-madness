@@ -1,0 +1,143 @@
+{
+ "ppu": 8,
+ "layers": {
+  "front_cape": {
+   "file": "front_cape.png",
+   "x": -16.0,
+   "top": 43.75,
+   "w": 256,
+   "h": 335
+  },
+  "front": {
+   "file": "front.png",
+   "x": -12.875,
+   "top": 72.0,
+   "w": 206,
+   "h": 580
+  },
+  "front_pauldron": {
+   "file": "front_pauldron.png",
+   "x": -12.375,
+   "top": 48.25,
+   "w": 56,
+   "h": 84
+  },
+  "back": {
+   "file": "back.png",
+   "x": -15.25,
+   "top": 72.0,
+   "w": 244,
+   "h": 580
+  },
+  "side_cape": {
+   "file": "side_cape.png",
+   "x": -18.875,
+   "top": 44.5,
+   "w": 166,
+   "h": 343
+  },
+  "side": {
+   "file": "side.png",
+   "x": -13.25,
+   "top": 71.0,
+   "w": 212,
+   "h": 573
+  },
+  "side_pauldron": {
+   "file": "side_pauldron.png",
+   "x": -5.125,
+   "top": 48.75,
+   "w": 82,
+   "h": 88
+  },
+  "sleeve": {
+   "file": "sleeve.png",
+   "x": -3.886,
+   "top": 1.5,
+   "w": 63,
+   "h": 160
+  },
+  "fist": {
+   "file": "fist.png",
+   "x": -2.511,
+   "top": -16.875,
+   "w": 41,
+   "h": 40
+  },
+  "staff": {
+   "file": "staff.png",
+   "x": -6.023,
+   "top": 66.875,
+   "w": 96,
+   "h": 541
+  }
+ },
+ "height": 71,
+ "front": {
+  "shoulder": [
+   -7.84,
+   41.6
+  ],
+  "hand": [
+   -12.2,
+   23.4
+  ],
+  "eyes": [
+   [
+    -1.26,
+    47.8
+   ],
+   [
+    1.26,
+    47.8
+   ]
+  ],
+  "mouth": [
+   0,
+   46.0
+  ]
+ },
+ "back": {
+  "shoulder": [
+   7.84,
+   41.6
+  ],
+  "hand": [
+   12.2,
+   23.4
+  ],
+  "eyes": []
+ },
+ "side": {
+  "shoulder": [
+   0.36,
+   41.2
+  ],
+  "hand": [
+   8,
+   24
+  ],
+  "eyes": [
+   [
+    2.43,
+    47.9
+   ]
+  ],
+  "mouth": [
+   3.4,
+   45.8
+  ],
+  "capePivot": [
+   -1.35,
+   43
+  ]
+ },
+ "arm": {
+  "len": 19.2
+ },
+ "staff": {
+  "len": 66,
+  "grip": 24,
+  "orb": 59.4
+ }
+}

@@ -2,7 +2,7 @@
 
   python tools/sd_painted.py pano [seed] [denoise]   repaint art/painted/pano-source.png (node tools/export-pano.mjs)
                                                     in overlapping tiles -> art/painted/backdrop-<seed>.jpg
-  python tools/sd_painted.py stone [seed]           a stone-block texture -> art/painted/stone-<seed>.jpg (mirror-tiled)
+  python tools/sd_painted.py stone [seed]           a stone-block texture -> art/painted/stone-<seed>.jpg (seamless)
   python tools/sd_painted.py pick <file>            copy a candidate to the name the game loads (backdrop.jpg / stone.jpg)
 
   Add a look as the last argument: ink (the default, the red-orange print), watercolor (dusk washes), ember (watercolor in the
@@ -144,13 +144,28 @@ def stone_source(rng):
         for x in range(-64 + off, 512, 64): d.line([(x, y), (x, y + 32)], fill=(27, 6, 9), width=4)
     return im
 
+def tile_bricks(im, feather=48):
+    """Make a brick texture repeat with no seam. The source is drawn on an exact brick grid from its top-left corner
+    (512 = 8 bricks wide and 16 rows tall, so the bond carries over every edge). SD's paint doesn't wrap, though, so
+    near each edge the texture fades into a copy of itself shifted by half the tile (4 bricks, 8 rows), which has the
+    same mortar lines in the same places but runs continuously across the edge. (Mirroring, the old way, put two rows
+    with the same offset on top of each other at every mirror line, so the bricks stopped lining up.)"""
+    a = np.asarray(im.convert("RGB")).astype(np.float32)
+    h, w = a.shape[:2]
+    def ramp(n):  # 0 at the edges, 1 from `feather` px in
+        t = np.clip(np.minimum(np.arange(n) + 0.5, n - np.arange(n) - 0.5) / feather, 0, 1)
+        return t * t * (3 - 2 * t)
+    wx = ramp(w)[None, :, None]
+    a = a * wx + np.roll(a, w // 2, axis=1) * (1 - wx)
+    wy = ramp(h)[:, None, None]
+    a = a * wy + np.roll(a, h // 2, axis=0) * (1 - wy)
+    return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8))
+
 def stone(seed, denoise=0.78):
     src = stone_source(random.Random(seed))
     im = img2img_canny(src, STONE, seed, denoise, strength=0.7).resize((512, 512), Image.LANCZOS)
-    # mirror-tile it so the pattern repeats without seams (the joints sit on the edges, so mirrored rows still line up)
-    t = Image.new("RGB", (1024, 1024)); t.paste(im, (0, 0)); t.paste(im.transpose(Image.FLIP_LEFT_RIGHT), (512, 0))
-    t.paste(im.transpose(Image.FLIP_TOP_BOTTOM), (0, 512)); t.paste(im.transpose(Image.ROTATE_180), (512, 512))
-    dest = ART / f"stone-{seed}.jpg"; t.save(dest, quality=90); return dest
+    # make the edges meet so the pattern repeats without seams (see tile_bricks)
+    dest = ART / f"stone-{seed}.jpg"; tile_bricks(im).save(dest, quality=90); return dest
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "pano"

@@ -1,13 +1,15 @@
 // The hero's story: a humble tree wizard in a warm storybook wood, tending his garden by the old oak he lives in.
-// Then Morvane's pulse rolls over the hills. Under the willow lie his wife, Elowen, and their dog, Pip. The violet
-// gets into the ground, and they climb out of it and come for him. He won't fight... until he has to. He sets them
-// free in his own colour, kneels in the rain, and then gets up, and goes to the castle.
+// Then Morvane's pulse rolls over the hills. Under the willow there's a grave with no name on it, the flowers he keeps
+// on it wilting; the violet gets into the ground and something climbs out: a skeleton, with violet light in its eyes.
+// It's a battle, health bars and all, and it looks like a hard one... and it comes apart at the first real blow.
+// He kneels in the rain over the bones. Then he gets up and goes to the castle. (Who it was, the tower tells him later.)
 //
 // Same rules as villain-cut.js: every frame is a pure function of t, drawn with the shared toolkit (cine.js),
 // so it plays live in the game and exports as a Short or a 16:9 video (tools/export-film.mjs).
 import { Px, RAMP, OUTLINE, hash } from "./painter.js";
 import { rnd, srnd, clamp, ease, easeOut, lerp, memo, canvas, silhouette, draw, bolt, glow, ring, speedLines, sweep, fog, grass, dust, text, cover, makeFilm, loadArt, synth, VI } from "./cine.js";
 import { wizardHD } from "./hd-wizard.js";
+import { loadHeroRig, drawHero, heroReady, heroRig, FRAME, FEET, OLD } from "./hero-rig.js";
 import { theme } from "./theme.js";
 
 export const DURATION = 36.5;
@@ -18,16 +20,37 @@ const GOLD = "#ffd27a";
 // his colour, as a 9-step effect ramp (dark -> white): whatever colour the player picked (green by default)
 export const mine = () => [...theme.spell, "#ffffff"];
 
-// ---------- the hero: a copy of each pose (wizardHD redraws one shared canvas) ----------
+// ---------- the hero ----------
+// The painted rig (hero-rig.js), drawn fresh into one canvas each call (use it at once): before his rage his eyes are
+// dark and the crystal dim. Until the paintings have loaded (or without them), the old pixel wizard, a copy per pose.
+const HP = 8;                                  // film pixels per rig unit he's rendered at
+let heroCv = null, NOW = 0;                    // NOW: the film's time (his cloak moves)
 export function hero(o = {}) {
   const p = { dir: o.dir || "down", moving: !!o.walk, walk: o.walk || 0, melee: o.melee || 0, cast: o.cast || 0, aim: o.aim || { x: 1, y: 0 }, staffLv: 1 };
+  if (heroReady()) {
+    heroCv ||= canvas(FRAME * HP, FRAME * HP);
+    drawHero(heroCv.getContext("2d"), p, { ppu: HP, t: o.t ?? NOW, eyes: o.eyes ?? 0, glow: o.glow ?? 0.45, kneel: !!o.kneel });
+    heroCv.live = true; heroCv.k = HP / OLD; heroCv.pad = (FRAME - FEET) * OLD - 3;   // sized and stood where the 64 px wizard stood
+    if (o.kneel) { heroCv.k *= 1.15; heroCv.pad = (heroCv.pad - 6) / 1.15; }          // (the old kneeling sprite was drawn 6 lower and 1.15 bigger)
+    return heroCv;
+  }
   const key = `hero:${theme.id}:${p.dir}:${p.moving ? Math.floor(p.walk * 0.9) % 4 : 0}:${p.melee.toFixed(2)}:${p.cast.toFixed(2)}:${p.aim.x.toFixed(1)},${p.aim.y.toFixed(1)}`;
   return memo(key, () => { const src = wizardHD(p), c = canvas(64, 64); c.getContext("2d").drawImage(src, 0, 0); return c; });
 }
 // eye positions on the 64x64 hero (facing down), for tears and the glow when he gets angry
 const HERO_EYES = [[29.5, 21], [34.5, 21]];
-// kneeling: the top of him, sunk into a pool of robe
+// where his face is on screen when he's drawn facing you at (x, y), scale s: each eye, the mouth, the size of a feature,
+// and how far above the anchor his eyes are (for framing a close-up)
+function face(x, y, s) {
+  const R = heroRig();
+  if (!R) return { eyes: HERO_EYES.map(([ex, ey]) => [x + (ex - 32) * s, y - (64 - ey) * s]), mouth: [x, y - 39 * s], f: s };
+  const u = OLD * s, fy = y - 3 * s;
+  return { eyes: R.front.eyes.map(([ex, eh]) => [x + ex * u, fy - eh * u]), mouth: [x + R.front.mouth[0] * u, fy - R.front.mouth[1] * u], f: u * 0.42 };
+}
+const EYE_UP = () => (heroReady() ? 3 + heroRig().front.eyes[0][1] * OLD : 43), ZOOM = () => (heroReady() ? 1.7 : 1);   // (his face is smaller on the taller figure: close-ups go in closer)
+// kneeling: on his knees in the pool of his robes, holding himself up by his staff
 export function kneel() {
+  if (heroReady()) return hero({ dir: "down", kneel: true });
   return memo(`kneel:${theme.id}`, () => {
     const src = hero({ dir: "down" }), c = canvas(64, 64), g = c.getContext("2d");
     g.fillStyle = RAMP.robe[3]; g.beginPath(); g.ellipse(32, 60, 17, 4.5, 0, 0, Math.PI * 2); g.fill();
@@ -79,38 +102,39 @@ export function elowen(pose = "walk", frame = 0, freed = false) {
     return px.canvas();
   });
 }
-// ---------- Pip, risen: a little dog's bones, the old red collar still on, violet eyes. Side view, facing right ----------
-export function pip(pose = "run", frame = 0) {
-  const f = frame % 4;
-  return memo(`pip:${pose}:${f}`, () => {
-    const px = new Px(34, 24), ph = f * Math.PI / 2, leap = pose === "lunge";
-    const bone = (x0, y0, x1, y1, w = 1.4) => px.line(x0, y0, x1, y1, w, (x, y, k) => Px.pick("bone", 2, 5.2, 0.5 + 0.4 * Math.sin(k * Math.PI), x, y), 1);
-    bone(7, 11, 22, 10 + (leap ? -1 : 0), 1.6); // spine
-    for (let i = 0; i < 5; i++) bone(12 + i * 2, 10.5, 11.5 + i * 2, 15 - Math.abs(i - 2) * 0.4, 1); // ribs
-    bone(7, 11, 2, leap ? 9 : 7 + Math.sin(ph) * 1.5, 1); // tail
-    const legs = leap ? [[9, 17, 4, 13], [11, 17, 6, 15], [20, 15, 27, 12], [22, 15, 29, 14]] : [[9, 19, 9 + Math.sin(ph) * 3, 22], [11, 19, 11 - Math.sin(ph) * 3, 22], [20, 19, 20 - Math.sin(ph) * 3, 22], [22, 19, 22 + Math.sin(ph) * 3, 22]];
-    for (const [x0, , x1, y1] of legs) bone(x0, 12, x1, y1, 1.2);
-    // skull: snout forward, ears gone
-    px.ellipse(25, 8 + (leap ? -1 : 0), 4, 3.4, "bone", 2, 5.4, 2); px.poly([[27, 7], [33, 8.5], [33, 10.5], [27, 11]], (x, y) => Px.pick("bone", 2, 5, 0.6, x, y), 2.1);
-    px.set(26, 7 + (leap ? -1 : 0), OUTLINE, 3); px.set(27, 7 + (leap ? -1 : 0), VI[6], 3.1); // the socket, lit
-    if (leap || pose === "growl") for (let x = 28; x <= 32; x += 2) px.set(x, 11, BONE[5], 3); // teeth bared
-    // the collar
-    px.line(21, 9, 22, 13, 1.6, "#b8332e", 3); px.set(22, 14, GOLD, 3.2);
-    px.outline();
+// ---------- the risen one: a skeleton climbed out of the grave, violet light in its sockets. A scrap of pale cloth
+//            still on it, and, if you look, a little pink wildflower caught behind the skull ----------
+export function risen(pose = "walk", frame = 0) {
+  const f = frame % 2;
+  return memo(`risen:${pose}:${f}`, () => {
+    const px = new Px(36, 58);
+    const bone = (x0, y0, x1, y1, w = 1.4, z = 1) => px.line(x0, y0, x1, y1, w, (x, y, k) => Px.pick("bone", 2, 5.2, 0.5 + 0.4 * Math.sin(k * Math.PI), x, y), z);
+    const lunge = pose === "lunge", wind = pose === "wind";
+    // legs
+    const st = pose === "walk" ? (f ? 1.5 : -1.5) : lunge ? 2.5 : 0;
+    bone(15, 37, 14 - st * 0.5, 46, 1.6); bone(14 - st * 0.5, 46, 13 - st, 56, 1.4); bone(21, 37, 22 + st * 0.5, 46, 1.6); bone(22 + st * 0.5, 46, 23 + st, 56, 1.4);
+    px.line(11 - st, 56.5, 15 - st, 56.5, 1.2, BONE[3], 1); px.line(21 + st, 56.5, 25 + st, 56.5, 1.2, BONE[3], 1);
+    // spine, ribs, pelvis
+    bone(18, 18, 18, 36, 1.6, 1.5);
+    for (let i = 0; i < 5; i++) { const y = 21 + i * 2.6, w = 6 - Math.abs(i - 1.5) * 0.8; bone(18, y, 18 - w, y + 1.6, 1, 2); bone(18, y, 18 + w, y + 1.6, 1, 2); }
+    px.ellipse(18, 36.5, 5.5, 2.6, "bone", 2, 5, 2);
+    // the rag of a pale dress, torn, earth-stained
+    px.poly([[13, 34], [23, 34], [24, 40], [21, 43], [18, 40], [15, 44], [12, 39]], (x, y) => (hash(x, y, 31) < 0.25 ? "#3a2c22" : Px.pick("bone", 1.2, 3.4, 0.4, x, y)), 1.2);
+    // arms: hanging and swinging; both reaching out to grab; or one raised high, claws out, for the big blow
+    const sw = pose === "walk" ? (f ? 2 : -2) : 0;
+    const L = lunge ? [[12, 22], [7, 24], [3, 22]] : wind ? [[12, 22], [9, 29], [8, 35]] : [[12, 22], [10 + sw, 29], [10 + sw, 35]];
+    const R = lunge ? [[24, 22], [29, 24], [33, 22]] : wind ? [[24, 22], [29, 14], [30, 4]] : [[24, 22], [26 - sw, 29], [26 - sw, 35]];
+    for (const [a, b, c] of [L, R]) { bone(a[0], a[1], b[0], b[1], 1.3, 3); bone(b[0], b[1], c[0], c[1], 1.2, 3); for (const d of [-1, 0, 1]) px.line(c[0], c[1], c[0] + d * 1.2 + (c[0] - b[0]) * 0.3, c[1] + (c[1] - b[1]) * 0.3 + 1.5, 0.8, BONE[4], 3.2); }
+    // skull: sockets lit violet, jaw hanging (wide open when it lunges)
+    px.ellipse(18, 10, 5.2, 6, "bone", 2, 5.6, 4);
+    px.poly([[14, 15], [22, 15], [21, lunge ? 20 : 18], [15, lunge ? 20 : 18]], (x, y) => Px.pick("bone", 2, 5, 0.5, x, y), 4);
+    for (const x of [15, 16, 20, 21]) { px.set(x, 9, OUTLINE, 4.5); px.set(x, 10, OUTLINE, 4.5); }
+    px.set(16, 10, VI[6], 4.6); px.set(20, 10, VI[6], 4.6); px.set(18, 13, OUTLINE, 4.5);
+    for (let x = 15; x <= 21; x += 2) px.set(x, 16, OUTLINE, 4.6); // teeth
+    // the wildflower, caught behind where an ear would be
+    px.set(23, 6, "#f0a0c8", 4.8); px.set(24, 6, "#f8c8dc", 4.8); px.set(23, 5, "#f0a0c8", 4.8); px.set(24, 7, "#ffe08a", 4.9);
+    px.outline(); px.creases(OUTLINE, 1.4);
     return px.canvas();
-  });
-}
-
-// Pip as he was: a scruffy little terrier sitting between them, seen from behind against the sunset
-function pipAlive() {
-  return memo("pipAlive", () => {
-    const px = new Px(16, 16), dark = "#1c130d";
-    px.ellipse(8, 11, 4.5, 4, "wood", 0, 0.5, 1, () => dark); px.ellipse(8, 5.5, 3, 3, "wood", 0, 0.5, 2, () => dark);
-    px.poly([[5, 4], [6.5, 0.5], [7.5, 4]], dark, 3); px.poly([[8.5, 4], [9.5, 0.5], [11, 4]], dark, 3); // ears up
-    px.line(12, 13, 15, 9, 1.2, dark, 1); // tail
-    const cv = px.canvas(), g = cv.getContext("2d"), d = g.getImageData(0, 0, 16, 16), a = d.data;
-    for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) { const i = (y * 16 + x) * 4; if (a[i + 3]) { a[i] = 0xff; a[i + 1] = 0xcf; a[i + 2] = 0x8a; break; } } // sun on the top edge
-    g.putImageData(d, 0, 0); return cv;
   });
 }
 
@@ -122,27 +146,21 @@ function flower(g, x, y, s, wilt, hue) { // a stem and a bloom; wilt 0..1 bends 
   g.fillStyle = wilt > 0.6 ? "#4a3f55" : live; g.fillRect(Math.round(tx - s), Math.round(ty - s), Math.round(2 * s), Math.round(2 * s));
   if (wilt < 0.6) { g.fillStyle = "#ffffff"; g.globalAlpha = 0.6; g.fillRect(Math.round(tx - s * 0.5), Math.round(ty - s * 0.5), Math.max(1, Math.round(s * 0.6)), Math.max(1, Math.round(s * 0.6))); g.globalAlpha = 1; }
 }
-export function graves(g, cx, gy, s, t, corrupt, open = [0, 0]) { // Elowen's wooden cross and Pip's little stone, with flowers round them
-  const ex = cx - 26 * s, px0 = cx + 24 * s;
-  // the mounds (they crack and heave as they open)
-  for (const [x, w, o] of [[ex, 20, open[0]], [px0, 12, open[1]]]) {
+export function graves(g, cx, gy, s, t, corrupt, open = [0, 0], named = true) { // her wooden cross (her name on it only when the story's ready to say it), with flowers round it
+  const ex = cx;
+  // the mound (it cracks and heaves as it opens)
+  { const x = ex, w = 20, o = open[0];
     g.fillStyle = "#2c2118"; g.beginPath(); g.ellipse(x, gy, w * s, 4 * s, 0, Math.PI, 0); g.fill();
     if (corrupt > 0) for (let i = 0; i < 5; i++) { g.strokeStyle = VI[5]; g.globalAlpha = corrupt * (0.5 + 0.5 * Math.sin(t * 6 + i)); g.lineWidth = 1; g.beginPath(); g.moveTo(x + srnd(i, 200 + w) * w * s * 0.8, gy); g.lineTo(x + srnd(i, 201 + w) * w * s * 0.5, gy - 3 * s * rnd(i, 202)); g.stroke(); }
     g.globalAlpha = 1;
-    if (o > 0) { glow(g, x, gy - 2 * s, w * s * 1.4, VI[4], o); g.fillStyle = "#0d0812"; g.beginPath(); g.ellipse(x, gy - s, w * s * 0.6 * o, 2.5 * s * o, 0, 0, Math.PI * 2); g.fill(); }
-  }
-  // Elowen's cross
-  const cw = WOOD[3], cd = WOOD[1];
-  g.fillStyle = cd; g.fillRect(ex - 2.5 * s, gy - 30 * s, 5 * s, 30 * s); g.fillRect(ex - 12 * s, gy - 24 * s, 24 * s, 5 * s);
-  g.fillStyle = cw; g.fillRect(ex - 2 * s, gy - 30 * s, 4 * s, 29 * s); g.fillRect(ex - 11.5 * s, gy - 23.5 * s, 23 * s, 4 * s);
-  text(g, "ELOWEN", ex, gy - 21.5 * s, Math.max(7, Math.round(3.4 * s)), { col: [WOOD[0], WOOD[0]], weight: "bold" });
-  // Pip's stone, with his old collar hung on it... until he needs it again
-  g.fillStyle = "#5e5e6e"; g.beginPath(); g.ellipse(px0, gy - 6 * s, 7 * s, 8 * s, 0, Math.PI, 0); g.fill(); g.fillRect(px0 - 7 * s, gy - 6 * s, 14 * s, 6 * s);
-  g.fillStyle = "#7c7c8c"; g.fillRect(px0 - 6 * s, gy - 11 * s, 2 * s, 9 * s);
-  text(g, "PIP", px0, gy - 7 * s, Math.max(7, Math.round(3.2 * s)), { col: ["#22222a", "#22222a"] });
-  if (open[1] <= 0) { g.strokeStyle = "#b8332e"; g.lineWidth = Math.max(1, 1.2 * s); g.beginPath(); g.arc(px0, gy - 13 * s, 4 * s, 0.2, Math.PI - 0.2); g.stroke(); g.fillStyle = GOLD; g.fillRect(px0 - s, gy - 10 * s, 2 * s, 2 * s); }
+    if (o > 0) { glow(g, x, gy - 2 * s, w * s * 1.4, VI[4], o); g.fillStyle = "#0d0812"; g.beginPath(); g.ellipse(x, gy - s, w * s * 0.6 * o, 2.5 * s * o, 0, 0, Math.PI * 2); g.fill(); } }
+  // the cross
+  const cw = WOOD[3], cd = WOOD[1], cxx = ex - 14 * s;
+  g.fillStyle = cd; g.fillRect(cxx - 2.5 * s, gy - 30 * s, 5 * s, 30 * s); g.fillRect(cxx - 12 * s, gy - 24 * s, 24 * s, 5 * s);
+  g.fillStyle = cw; g.fillRect(cxx - 2 * s, gy - 30 * s, 4 * s, 29 * s); g.fillRect(cxx - 11.5 * s, gy - 23.5 * s, 23 * s, 4 * s);
+  if (named) text(g, "ELOWEN", cxx, gy - 21.5 * s, Math.max(7, Math.round(3.4 * s)), { col: [WOOD[0], WOOD[0]], weight: "bold" });
   // wildflowers, wilting as the violet gets in
-  for (let i = 0; i < 18; i++) { const fx = cx + srnd(i, 210) * 50 * s, fy = gy + rnd(i, 211) * 6 * s; flower(g, fx, fy, Math.max(1, s * 0.7), clamp(corrupt * 1.3 - rnd(i, 212) * 0.3), i); }
+  for (let i = 0; i < 18; i++) { const fx = cx + srnd(i, 210) * 40 * s, fy = gy + rnd(i, 211) * 6 * s; flower(g, fx, fy, Math.max(1, s * 0.7), clamp(corrupt * 1.3 - rnd(i, 212) * 0.3), i); }
 }
 export function tint(g, W, H, k, col = "#2a0a4a") { // the warm wood going cold and violet
   if (k <= 0) return;
@@ -185,11 +203,11 @@ const SHOTS = [
     cover(g, A.home, W, H, 0.5, 0.35, 1.6);
     if (boom > -0.1) { glow(g, W * 0.8, H * 0.1, W * (0.4 + Math.max(0, boom)), VI[6], boom < 0 ? (boom + 0.1) * 8 : Math.exp(-boom * 1.5)); tint(g, W, H, clamp(boom * 0.8) * 0.4); }
     for (let i = 0; i < 24; i++) if (boom > 0) { const bx = W * (0.1 + rnd(i, 260) * 0.8) + boom * 60 * srnd(i, 261), by = H * (0.3 + rnd(i, 262) * 0.2) - boom * (90 + rnd(i, 263) * 80); g.fillStyle = "#0d0a14"; const wing = Math.sin(t * 30 + i) > 0 ? 1 : 0; g.fillRect(Math.round(bx - 2), Math.round(by), 5, 1); g.fillRect(Math.round(bx - 2 + wing * 3), Math.round(by - 1), 1, 1); }
-    const s = S(V, 10, 8), x = W / 2, y = H * 0.42 + 44 * s;
+    const s = S(V, 10, 8) * ZOOM(), x = W / 2, y = H * 0.42 + (EYE_UP() + 1) * s;
     draw(g, hero({ dir: "down" }), x, y, s);
-    const ey = y - (64 - 21) * s;
-    if (boom < 0) { g.fillStyle = RAMP.skin[1]; g.fillRect(x - 2 * s, ey + 4 * s, 4 * s, s); g.fillRect(x - 3 * s, ey + 3 * s, s, s); g.fillRect(x + 2 * s, ey + 3 * s, s, s); } // a small smile
-    else for (const [ex] of HERO_EYES) { g.fillStyle = "#ffffff"; g.fillRect(Math.round(x + (ex - 32.5) * s), Math.round(ey - s * 0.5), s, s); } // eyes wide
+    const F = face(x, y, s), f = F.f, [mx, my] = F.mouth;
+    if (boom < 0) { const h = heroReady() ? f * 0.55 : f; g.fillStyle = heroReady() ? "#8a6672" : RAMP.skin[1]; g.fillRect(mx - 2 * f, my, 4 * f, h); g.fillRect(mx - 3 * f, my - h, f, h); g.fillRect(mx + 2 * f, my - h, f, h); } // a small smile
+    else for (const [ex, ey] of F.eyes) { g.fillStyle = "#ffffff"; g.fillRect(Math.round(ex - f * 0.5), Math.round(ey - f * 0.5), Math.ceil(f), Math.ceil(f)); } // eyes wide, in the shadow of his hat
   }],
   // 3. the pulse rolls through the wood: leaves torn loose, the lanterns gutter, the gold drains away
   [5.6, 7.6, (g, W, H, t, lt, k, A) => {
@@ -202,117 +220,105 @@ const SHOTS = [
     draw(g, hero({ dir: lt < 0.9 ? "down" : "left" }), x, gy, s);
     fog(g, W, H, t, H * 0.6, 0.5, lt);
   }],
-  // 4. under the willow: Elowen and Pip. The violet seeps into their graves; the flowers wilt.
-  //    For a heartbeat he's somewhere else: a golden evening, the two of them in the long grass
+  // 4. under the willow: a grave with no name, the flowers he keeps on it. The violet seeps in; the flowers wilt
   [7.6, 10.4, (g, W, H, t, lt, k, A) => {
     const V = H > W;
-    if (lt > 1.35 && lt < 2.25) { // the memory
-      const mk = (lt - 1.35) / 0.9;
-      g.save(); g.filter = "sepia(.45) brightness(1.08) saturate(1.2)"; cover(g, A.memory, W, H, 0.5, 0.5, 1.05 + mk * 0.05); g.restore();
-      draw(g, pipAlive(), W * S(V, 0.6, 0.41), H * S(V, 0.93, 0.92), S(V, 2, 1.5));
-      glow(g, W * 0.5, H * 0.4, Math.max(W, H) * 0.6, GOLD, 0.25);
-      g.fillStyle = "#fff8e8"; g.globalAlpha = clamp(1 - mk * 5) * 0.8 + clamp((mk - 0.85) * 6) * 0.9; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
-      return;
-    }
     cover(g, A.graves, W, H, 0.5, 0.55, 1.15 + k * 0.1);
     tint(g, W, H, 0.6 + k * 0.25);
     const s = S(V, 3.4, 2.4), cx = W / 2, gy = H * S(V, 0.62, 0.9);
-    graves(g, cx, gy, s, t, clamp(lt / 2.4), [0, 0]);
-    for (let i = 0; i < 26; i++) { const life = clamp((lt - rnd(i, 280) * 1.2) / 0.9); if (life <= 0 || life >= 1) continue; glow(g, lerp(rnd(i, 281) * W, cx + srnd(i, 282) * 40 * s, life), lerp(-10, gy, easeOut(life)), 4, VI[5], 1 - life * 0.5); } // tendrils pouring into the ground
+    graves(g, cx, gy, s, t, clamp(lt / 2.4), [0, 0], false);
+    for (let i = 0; i < 26; i++) { const life = clamp((lt - rnd(i, 280) * 1.2) / 0.9); if (life <= 0 || life >= 1) continue; glow(g, lerp(rnd(i, 281) * W, cx + srnd(i, 282) * 30 * s, life), lerp(-10, gy, easeOut(life)), 4, VI[5], 1 - life * 0.5); } // tendrils pouring into the ground
   }],
-  // 5. the earth breaks. A hand. Then the little dog digs its way out, and she stands up
+  // 5. the earth breaks. A hand of bones; then the whole of it climbs out, and its sockets light violet
   [10.4, 13.6, (g, W, H, t, lt, k, A) => {
     const V = H > W;
     cover(g, A.graves, W, H, 0.5, 0.55, 1.25); tint(g, W, H, 0.9);
-    const s = S(V, 3.4, 2.4), cx = W / 2, gy = H * S(V, 0.62, 0.9), ex = cx - 26 * s, px0 = cx + 24 * s;
-    const o1 = clamp((lt - 0.4) * 2), o2 = clamp((lt - 1.1) * 2);
-    graves(g, cx, gy, s, t, 1, [o1, o2]);
-    const rise = easeOut(clamp((lt - 0.4) / 1.6)), dogUp = easeOut(clamp((lt - 1.1) / 0.6));
+    const s = S(V, 3.4, 2.4), cx = W / 2, gy = H * S(V, 0.62, 0.9), rx = cx + 2 * s;
+    const o1 = clamp((lt - 0.4) * 2);
+    graves(g, cx, gy, s, t, 1, [o1, 0], false);
+    const rise = easeOut(clamp((lt - 0.4) / 1.8));
     g.save(); g.beginPath(); g.rect(0, 0, W, gy - 1); g.clip();
-    draw(g, elowen(rise > 0.95 ? "lunge" : "walk", 0), ex + 8 * s, gy + (1 - rise) * 58 * s, s * 0.95);
-    draw(g, pip(dogUp > 0.95 ? "growl" : "run", 0), px0, gy + (1 - dogUp) * 26 * s, s * 0.95, true);
+    draw(g, risen(rise > 0.97 ? "lunge" : "walk", Math.floor(lt * 3)), rx, gy + (1 - rise) * 60 * s, s * 0.95);
     g.restore();
-    if (lt > 1.9) { eyesGlowV(g, ex + 8 * s - 2 * s, gy - 43 * s * 0.95, s, clamp((lt - 1.9) * 4), clamp(2.6 - lt)); eyesGlowV(g, ex + 8 * s + 2 * s, gy - 43 * s * 0.95, s, clamp((lt - 1.9) * 4), clamp(2.6 - lt)); }
-    if (lt > 1.6) eyesGlowV(g, px0 - 9.5 * s * 0.95, gy - 17 * s * 0.95, s * 0.8, clamp((lt - 1.6) * 4), clamp(2.2 - lt));
-    dust(g, ex, gy, clamp((lt - 0.4) * 1.2), 40, 30 * s, ["#3a2c22", "#5a4433", VI[4]], 0.9);
-    dust(g, px0, gy, clamp((lt - 1.1) * 1.4), 30, 20 * s, ["#3a2c22", "#5a4433", VI[4]], 0.9);
-    // him, at the edge of the frame, stepping back
-    draw(g, hero({ dir: "left" }), W * S(V, 0.9, 0.88) + lt * 4, H * S(V, 0.84, 1.02), S(V, 2.6, 1.8));
-    sub(g, W, H, "...Elowen?", clamp((lt - 2.3) * 3) * clamp((3.2 - lt) * 4));
+    if (lt > 2.0) for (const dx of [-2, 2]) eyesGlowV(g, rx + dx * s * 0.95, gy - 48 * s * 0.95, s, clamp((lt - 2.0) * 4), clamp(2.7 - lt));
+    dust(g, cx, gy, clamp((lt - 0.4) * 1.2), 40, 30 * s, ["#3a2c22", "#5a4433", VI[4]], 0.9);
+    // him, at the edge of the frame: a step back, then the staff comes up
+    draw(g, hero({ dir: "left", melee: lt > 2.4 ? 0.24 : 0, aim: { x: -1, y: -0.3 } }), W * S(V, 0.9, 0.88) + Math.min(lt, 1.5) * 4, H * S(V, 0.84, 1.02), S(V, 2.6, 1.8));
   }],
-  // 6. they come for him. Pip first: a leap, the staff up to block. Then her, shrieking. He won't strike back
+  // 6. BATTLE. The bars come up: his, short and bright; its, long and violet and four deep. It lunges and he blocks;
+  //    it winds back and lunges again, and this time it gets through
   [13.6, 16.6, (g, W, H, t, lt, k, A) => {
     const V = H > W;
     cover(g, A.graves, W, H, 0.3, 0.6, 1.4); tint(g, W, H, 0.95);
-    const s = S(V, 3, 2.2), gy = H * S(V, 0.66, 0.95), hx = W * S(V, 0.62, 0.62) + Math.min(lt, 0.5) * 30 * (lt > 0.35 ? 1 : 0) + Math.max(0, lt - 1.4) * 12;
-    const block = lt > 0.3 && lt < 0.9;
+    const s = S(V, 3, 2.2), gy = H * S(V, 0.66, 0.95), hx = W * S(V, 0.7, 0.68) + (lt > 1.8 && lt < 2.3 ? (lt - 1.8) * 40 : lt >= 2.3 ? 20 : 0);
+    const block = lt > 0.25 && lt < 0.7, hurt = lt > 1.8 && lt < 2.1;
     draw(g, hero({ dir: "left", melee: block ? 0.24 : 0, aim: { x: -1, y: -0.3 } }), hx, gy, s);
-    if (lt < 0.95) { // Pip's leap
-      const jk = clamp(lt / 0.35), dx = lerp(W * 0.05, hx - 22 * s, jk), dy = gy - Math.sin(jk * Math.PI * 0.7) * 30 * s - (lt > 0.35 ? -((lt - 0.35) * 200) : 0);
-      draw(g, pip("lunge", 0), lt > 0.35 ? dx - (lt - 0.35) * 260 : dx, Math.min(gy, dy), s * 0.9);
-      if (lt < 0.35) speedLines(g, W, H, hx, gy - 30 * s, t, 40, 0.35);
-    }
-    if (lt > 0.33 && lt < 0.45) ring(g, hx - 16 * s, gy - 34 * s, (lt - 0.33) * 300, (lt - 0.33) * 300, 3, mine()[6], 1);
-    // Elowen: closing in, then the shriek and the lunge
-    const ek = clamp((lt - 1.0) / 1.6), ex = lerp(W * S(V, 0.0, 0.1), hx - 26 * s, easeOut(ek));
-    draw(g, elowen(lt > 1.8 ? "lunge" : "walk", Math.floor(t * 6)), ex, gy, s * 0.95);
-    if (lt > 1.8 && lt < 2.4) { for (let i = 0; i < 4; i++) ring(g, ex, gy - 40 * s, (lt - 1.8 + i * 0.08) * 160, (lt - 1.8 + i * 0.08) * 160, 1, VI[6], 0.6 - (lt - 1.8)); }
-    sub(g, W, H, "Pip — no!", clamp((lt - 0.5) * 4) * clamp((1.5 - lt) * 4));
+    if (hurt && Math.floor(lt * 20) % 2) { g.save(); g.globalAlpha = 0.55; draw(g, silhouette(hero({ dir: "left" }), "#ff6a6a"), hx, gy, s); g.restore(); }
+    const near = hx - 24 * s, back = W * S(V, 0.26, 0.3);
+    let sx, pose = "walk";
+    if (lt < 0.35) { sx = lerp(back, near, easeOut(lt / 0.35)); pose = "lunge"; }
+    else if (lt < 0.9) sx = lerp(near, back, easeOut((lt - 0.35) / 0.55));
+    else if (lt < 1.5) { sx = back; pose = "wind"; }
+    else if (lt < 1.8) { sx = lerp(back, near + 6 * s, easeOut((lt - 1.5) / 0.3)); pose = "lunge"; }
+    else { sx = lerp(near + 6 * s, back + 20 * s, easeOut(clamp((lt - 1.8) / 0.8))); pose = lt < 2.2 ? "lunge" : "walk"; }
+    draw(g, risen(pose, Math.floor(t * 6)), sx, gy, s * 0.95);
+    for (const dx of [-2, 2]) eyesGlowV(g, sx + dx * s * 0.95, gy - 48 * s * 0.95, s * 0.8, 1, pose === "lunge" ? 0.4 : 0);
+    if (lt < 0.35 || (lt > 1.5 && lt < 1.8)) speedLines(g, W, H, hx, gy - 30 * s, t, 40, 0.35);
+    if (lt > 0.33 && lt < 0.5) { ring(g, hx - 16 * s, gy - 34 * s, (lt - 0.33) * 300, (lt - 0.33) * 300, 3, mine()[6], 1); dmg(g, hx, gy - S(V, 56, 70) * s, "BLOCK", lt - 0.35, mine()[6]); }
+    else if (lt > 0.5 && lt < 1.3) dmg(g, hx, gy - S(V, 56, 70) * s, "BLOCK", lt - 0.35, mine()[6]);
+    if (lt > 1.8) dmg(g, hx, gy - S(V, 56, 70) * s, "-3", lt - 1.8, "#ff6a6a");
+    battleHud(g, W, H, t, clamp(lt * 3));
+    if (lt < 1.1) { const a = clamp(lt * 5) * clamp((1.1 - lt) * 4), o = { col: [VI[7], VI[5]], glow: VI[4], spacing: 2, alpha: a, scale: 1 + Math.max(0, 0.15 - lt) * 3 };
+      if (V) { text(g, "A RISEN ONE", W / 2, H * 0.16, 14, o); text(g, "BLOCKS YOUR WAY", W / 2, H * 0.16 + 18, 12, o); } else text(g, "A RISEN ONE BLOCKS YOUR WAY", W / 2, H * 0.21, 16, o); }
   }],
-  // 7. her hands on his staff, her face an inch from his. Violet eyes where hers used to be. "Forgive me."
+  // 7. it rears up, both arms high, the violet gathering in its claws; the big blow lands and he goes down on one
+  //    knee, the bar nearly gone. Then his own colour comes up around him
   [16.6, 19.2, (g, W, H, t, lt, k, A) => {
-    const V = H > W;
-    g.fillStyle = "#0b0712"; g.fillRect(0, 0, W, H); glow(g, W / 2, H / 2, Math.max(W, H) * 0.6, VI[2], 0.6);
-    const s = S(V, 6, 5), y = H * S(V, 0.95, 1.5);
-    draw(g, elowen("grab", 0), W * 0.3 - lt * 2, y + 10 * s, s * 1.05);
-    eyesGlowV(g, W * 0.3 - lt * 2 - 2 * s * 1.05, y + 10 * s - 43 * s * 1.05, s * 0.6, 1, 0.2); eyesGlowV(g, W * 0.3 - lt * 2 + 2 * s * 1.05, y + 10 * s - 43 * s * 1.05, s * 0.6, 1, 0.2);
-    const hx = W * 0.74 + lt * 2, h = hero({ dir: "left" });
-    draw(g, h, hx, y, s);
-    if (lt > 0.9) { g.fillStyle = "#a8d0ff"; const tx = hx + (29 - 32) * s, ty = y - (64 - 22) * s + (lt - 0.9) * 10 * s; g.fillRect(Math.round(tx), Math.round(ty), Math.max(1, s * 0.6), Math.max(1, s)); } // a tear
-    if (lt > 2.0) { const M = mine(); glow(g, hx - 20 * s, y - 30 * s, (lt - 2.0) * 160, M[5], (lt - 2.0) * 1.4); }
-    sub(g, W, H, "Forgive me.", clamp((lt - 1.1) * 3) * clamp((2.4 - lt) * 5));
+    const V = H > W, M = mine();
+    cover(g, A.graves, W, H, 0.35, 0.6, 1.5 + k * 0.1); tint(g, W, H, 0.95);
+    const s = S(V, 3.4, 2.6), gy = H * S(V, 0.68, 0.97), hx = W * S(V, 0.68, 0.64), sx = W * S(V, 0.3, 0.34);
+    const charge = clamp(lt / 0.8), struck = lt > 0.8 && lt < 1.15;
+    if (lt < 0.8) { glow(g, sx + 10 * s, gy - 56 * s, (8 + charge * 18) * s, VI[5], 0.4 + charge * 0.5); for (let i = 0; i < 12; i++) { const a = rnd(i, 330) * 6.28 + t * 3, r = (1 - ((t * 2 + rnd(i, 331)) % 1)) * 40 * s; glow(g, sx + 10 * s + Math.cos(a) * r, gy - 56 * s + Math.sin(a) * r, 2 * s, VI[6], 0.8); } }
+    draw(g, risen(lt < 0.8 ? "wind" : lt < 1.3 ? "lunge" : "walk", Math.floor(t * 4)), lt > 0.8 && lt < 1.3 ? lerp(sx, hx - 26 * s, easeOut(clamp((lt - 0.8) / 0.15))) : sx, gy, s * 0.95);
+    for (const dx of [-2, 2]) eyesGlowV(g, sx + dx * s * 0.95, gy - 48 * s * 0.95, s * 0.8, 1, 0.3);
+    if (struck) { ring(g, hx - 10 * s, gy - 30 * s, (lt - 0.8) * 500, (lt - 0.8) * 400, 6, VI[6], 1.2 - (lt - 0.8) * 3); g.fillStyle = "#ff3a3a"; g.globalAlpha = 0.25 * (1.15 - lt) * 3; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    const down = lt > 0.85 && lt < 1.9;
+    const power = clamp((lt - 1.6) / 0.9);
+    if (power > 0) heroAura(g, hx, gy, s, t, power * 1.2);
+    draw(g, down ? kneel() : hero({ dir: "left", melee: power > 0.6 ? 0.3 : 0, aim: { x: -1, y: -0.2 } }), hx, gy + (down ? 6 * s : 0), down ? s * 1.15 : s);
+    if (lt > 0.82) dmg(g, hx, gy - S(V, 56, 70) * s, "-4", lt - 0.82, "#ff6a6a");
+    battleHud(g, W, H, t, 1);
   }],
-  // 8. he lets go of holding back. A burst of his own light throws her clear; Pip leaps once more and the staff
-  //    sweeps him into light; a beam finds her, the violet goes out of her eyes, and she's at peace, and gone
+  // 8. ONE BLOW. The staff comes round in his colour; the bar, all four of them, empties at once. It stands a moment,
+  //    white, and then it simply comes apart: bones in the air, bones on the ground. The bars go away. Quiet.
   [19.2, 23.0, (g, W, H, t, lt, k, A) => {
     const V = H > W, M = mine();
-    cover(g, A.graves, W, H, 0.5, 0.6, 1.2); tint(g, W, H, 0.9 - clamp(lt - 2.5) * 0.4);
-    const s = S(V, 3, 2.2), gy = H * S(V, 0.66, 0.95), hx = W * S(V, 0.68, 0.64);
-    heroAura(g, hx, gy, s, t, 1);
-    const beam = lt > 1.5 && lt < 2.6;
-    draw(g, hero({ dir: "left", melee: lt > 0.7 && lt < 1.1 ? 0.3 - (lt - 0.7) * 0.7 : 0, cast: beam ? 0.2 : 0, aim: { x: -1, y: -0.1 } }), hx, gy, s);
-    if (lt < 0.5) { ring(g, hx - 10 * s, gy - 30 * s, lt * 400, lt * 300, 5, M[6], 1 - lt * 2); ring(g, hx - 10 * s, gy - 30 * s, lt * 300, lt * 220, 2, "#ffffff", 1 - lt * 2); }
-    // Pip: one more leap, and the staff
-    if (lt > 0.4 && lt < 1.6) {
-      const jk = clamp((lt - 0.4) / 0.4), dx = lerp(W * 0.1, hx - 20 * s, jk), dy = gy - Math.sin(jk * Math.PI * 0.7) * 34 * s;
-      if (lt < 0.85) draw(g, pip("lunge", 0), dx, dy, s * 0.9);
-      if (lt > 0.7 && lt < 1.0) sweep(g, hx, gy - 36 * s, 26 * s, -0.4, -Math.PI + 0.3 - (lt - 0.7) * 2, 6 * s, 0.9);
-      if (lt > 0.85) { const e = lt - 0.85; dust(g, hx - 20 * s, gy - 34 * s, clamp(e * 1.4), 70, 50 * s, [SPIRIT, GOLD, M[6]], 1); glow(g, hx - 20 * s, gy - 34 * s - e * 40, 10 * s, SPIRIT, 1 - e); }
-    }
-    // Elowen: thrown back, then the beam; the violet leaves her, she's herself, and she goes to light
-    const ex = W * S(V, 0.18, 0.24), freeK = clamp((lt - 2.2) / 0.5), gone = clamp((lt - 2.8) / 0.9);
-    if (gone < 1) {
-      g.save(); g.globalAlpha = 1 - gone;
-      if (freeK > 0.3) glow(g, ex, gy - 30 * s, 40 * s, SPIRIT, 0.6 * (1 - gone));
-      draw(g, freeK > 0.3 ? elowen("walk", 0, true) : elowen("lunge", 0), ex, gy - gone * 20, s * 0.95);
-      if (freeK > 0.3 && freeK < 0.55) { g.globalAlpha = (1 - gone) * (0.55 - freeK) * 4; draw(g, silhouette(elowen("walk", 0, true), "#ffffff"), ex, gy, s * 0.95); g.globalAlpha = 1 - gone; }
-      g.restore();
-      if (freeK < 0.3) { eyesGlowV(g, ex - 2 * s, gy - 43 * s * 0.95, s * 0.8, 1, 0); eyesGlowV(g, ex + 2 * s, gy - 43 * s * 0.95, s * 0.8, 1, 0); }
-    }
-    if (gone > 0) dust(g, ex, gy - 30 * s, gone, 90, 40 * s, [SPIRIT, GOLD, "#ffffff"], 1);
-    if (beam) { g.save(); g.globalCompositeOperation = "lighter"; const by = gy - 34 * s, bw = (6 + Math.sin(t * 40) * 1.5) * s; g.fillStyle = M[5]; g.globalAlpha = 0.6; g.fillRect(ex, by - bw, hx - 12 * s - ex, bw * 2); g.fillStyle = "#ffffff"; g.globalAlpha = 0.9; g.fillRect(ex, by - bw * 0.35, hx - 12 * s - ex, bw * 0.7); g.restore(); glow(g, ex, by, 26 * s, M[6], 1); }
+    cover(g, A.graves, W, H, 0.5, 0.6, 1.2); tint(g, W, H, 0.9);
+    const s = S(V, 3, 2.2), gy = H * S(V, 0.66, 0.95), hx = W * S(V, 0.62, 0.6), sx = W * S(V, 0.36, 0.38);
+    heroAura(g, hx, gy, s, t, clamp(1.2 - lt * 0.5));
+    draw(g, hero({ dir: "left", melee: lt < 0.4 ? 0.3 - lt * 0.7 : 0, aim: { x: -1, y: -0.1 } }), hx, gy, s);
+    if (lt < 0.35) sweep(g, hx, gy - 36 * s, 34 * s, -0.4, -Math.PI + 0.3 - lt * 4, 8 * s, 1);
+    if (lt < 0.2) { g.fillStyle = "#ffffff"; g.globalAlpha = (0.2 - lt) * 4; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    if (lt < 0.55) { // it stands a moment, struck white
+      draw(g, lt > 0.1 && Math.floor(lt * 30) % 2 ? silhouette(risen("lunge", 0), "#ffffff") : risen("lunge", 0), sx + (Math.random() - 0.5) * 3 * s * clamp(lt * 4), gy, s * 0.95);
+    } else shatter(g, sx, gy, s, lt - 0.55);
+    if (lt > 0.05 && lt < 1.4) { const a = clamp((lt - 0.05) * 8) * clamp((1.4 - lt) * 3); text(g, "CRITICAL", sx, gy - 78 * s, S(V, 22, 26), { col: ["#ffffff", M[6]], glow: M[5], spacing: 3, alpha: a, scale: 1 + Math.max(0, 0.15 - lt) * 4 }); }
+    battleHud(g, W, H, t, clamp((2.6 - lt) * 1.5));
+    if (lt > 1.0 && lt < 2.6) text(g, "DEFEATED", W * (V ? 0.75 : 0.78), H * (V ? 0.125 : 0.135), S(V, 9, 11), { col: [VI[7], VI[5]], spacing: 3, alpha: clamp((lt - 1.0) * 4) * clamp((2.6 - lt) * 3) });
   }],
-  // 9. rain. He kneels between the two graves. Two little lights circle him once, and rise
+  // 9. rain. He kneels by the open grave among the bones. In the bones, a little pink wildflower, like the one he grew
   [23.0, 27.0, (g, W, H, t, lt, k, A) => {
     const V = H > W;
     cover(g, A.graves, W, H, 0.5, 0.55, 1.2 + k * 0.08); tint(g, W, H, 0.85);
     const s = S(V, 3.4, 2.4), cx = W / 2, gy = H * S(V, 0.62, 0.9);
-    graves(g, cx, gy, s, t, 0.6, [1, 1]);
-    draw(g, kneel(), cx, gy + 6 * s, s * 1.15);
-    for (const [i, r, sz] of [[0, 22, 7], [1, 14, 4]]) { // her light, and his
-      const a = lt * 2.2 + i * Math.PI, rise = clamp((lt - 1.6) / 2.2), wx = cx + Math.cos(a) * r * s * (1 - rise * 0.5), wy = gy - 26 * s + Math.sin(a) * 6 * s - rise * H * 0.7;
-      glow(g, wx, wy, sz * s * 1.6, SPIRIT, 0.8); glow(g, wx, wy, sz * s * 0.5, "#ffffff", 1);
-    }
+    graves(g, cx, gy, s, t, 0.6, [1, 0], false);
+    shatter(g, cx - 4 * s, gy, s, 9);
+    const fx = cx - 10 * s, fy = gy + 1.5 * s;
+    glow(g, fx, fy - 2 * s, 5 * s, "#f0a0c8", 0.25 + 0.1 * Math.sin(t * 2));
+    g.fillStyle = "#3f7a35"; g.fillRect(Math.round(fx - 5 * s), Math.round(fy - 0.5 * s), Math.round(5 * s), Math.max(1, Math.round(0.6 * s)));
+    g.fillStyle = "#f0a0c8"; for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.fillRect(Math.round(fx + dx * 1.4 * s - s * 0.7), Math.round(fy - 1.5 * s + dy * 1.4 * s - s * 0.7), Math.round(1.4 * s), Math.round(1.4 * s));
+    g.fillStyle = GOLD; g.fillRect(Math.round(fx - s * 0.6), Math.round(fy - 1.5 * s - s * 0.6), Math.round(1.2 * s), Math.round(1.2 * s));
+    draw(g, kneel(), cx + 16 * s, gy + 6 * s, s * 1.15);
     rain(g, W, H, t, 0.45);
   }],
   // 10. his hand tightens on the staff. His eyes open, burning. The ground answers. "Morvane."
@@ -320,14 +326,14 @@ const SHOTS = [
     const V = H > W, M = mine();
     cover(g, A.graves, W, H, 0.5, 0.5, 1.5); tint(g, W, H, 0.95);
     g.fillStyle = "rgba(5,3,10,.45)"; g.fillRect(0, 0, W, H);
-    const power = clamp((lt - 1.0) / 1.5), s = S(V, 9, 7) - power * 3, x = W / 2, y = H * 0.44 + 44 * s;
+    const power = clamp((lt - 1.0) / 1.5), s = (S(V, 9, 7) - power * 3) * ZOOM(), x = W / 2, y = H * 0.44 + (EYE_UP() + 1) * s;
     for (let i = 0; i < 9; i++) if (power > 0) { g.strokeStyle = M[5]; g.globalAlpha = power; g.lineWidth = 1.5; g.beginPath(); let px0 = x, py0 = H * 0.98; g.moveTo(px0, py0); for (let j = 0; j < 6; j++) { px0 += srnd(i * 7 + j, 290) * 14 + (i - 4) * 6; py0 -= rnd(i * 7 + j, 291) * 5; g.lineTo(px0, py0); } g.stroke(); } // the ground cracking with his light
     g.globalAlpha = 1;
     heroAura(g, x, y, s, t, power * 1.4);
     for (let i = 0; i < 20; i++) if (power > 0) { const life = (t * 0.6 + rnd(i, 292)) % 1; g.fillStyle = "#2a2230"; const rx = x + srnd(i, 293) * W * 0.45, ry = H - life * H * 0.9; g.fillRect(Math.round(rx), Math.round(ry), 3, 2); } // stones lifting
-    draw(g, hero({ dir: "down" }), x, y, s);
-    const ey = y - (64 - 21) * s;
-    if (lt > 0.9) for (const [ex] of HERO_EYES) { const X = x + (ex - 32) * s, k2 = clamp((lt - 0.9) * 5); glow(g, X, ey, 5 * s * k2, M[5], k2); g.fillStyle = "#ffffff"; g.fillRect(Math.round(X - s * 0.5), Math.round(ey - s * 0.5), Math.round(s), Math.round(s)); }
+    draw(g, hero({ dir: "down", glow: 0.45 + power }), x, y, s);
+    const F = face(x, y, s), f = F.f;
+    if (lt > 0.9) for (const [X, ey] of F.eyes) { const k2 = clamp((lt - 0.9) * 5); glow(g, X, ey, 5 * f * k2, M[5], k2); g.fillStyle = "#ffffff"; g.fillRect(Math.round(X - f * 0.5), Math.round(ey - f * 0.5), Math.ceil(f), Math.ceil(f)); }
     if (lt > 1.2) for (let i = 0; i < 3; i++) if (Math.floor(t * 8 + i) % 5 === 0) bolt(g, x + srnd(i + Math.floor(t * 8), 294) * W * 0.4, -10, x + srnd(i, 295) * 30, y - 30 * s, i + Math.floor(t * 20), 1, 0.8);
     if (lt > 2.6) { const sc = 1 + Math.max(0, 0.12 - (lt - 2.6)) * 10; text(g, "MORVANE.", W / 2, H * S(V, 0.22, 0.2), S(V, 24, 32), { scale: sc, glow: M[4], col: [M[7], M[5]], spacing: 3, alpha: clamp((4.0 - lt) * 4) }); }
   }],
@@ -338,7 +344,7 @@ const SHOTS = [
     for (const ts of [31.7, 33.1, 34.6]) if (t > ts && t < ts + 0.12) { g.fillStyle = VI[5]; g.globalAlpha = 0.25; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
     const s = S(V, 3.4, 2.6) - k * 0.8, x = W / 2, y = H * S(V, 0.7, 1.0) - k * 14;
     heroAura(g, x, y, s, t, 0.6);
-    draw(g, hero({ dir: "up", walk: t * 9 }), x, y, s);
+    draw(g, hero({ dir: "up", walk: t * 9, glow: 1 }), x, y, s);
     for (let i = 0; i < 40; i++) { g.fillStyle = "#9a9aa8"; g.globalAlpha = 0.4; g.fillRect((rnd(i, 300) * W + t * 140) % W, (rnd(i, 301) * H + t * 20) % H, 2, 1); }
     g.globalAlpha = 1;
     const tl = t - 33.4;
@@ -350,20 +356,68 @@ const SHOTS = [
     }
   }],
 ];
+// ---------- the battle: health bars, damage numbers, the bones coming apart ----------
+const heroHP = (t) => (t < 15.4 ? 1 : t < 17.42 ? 0.7 : 0.15);
+const foeHP = (t) => (t < 19.25 ? 1 : clamp(1 - (t - 19.25) / 0.35));
+function bar(g, x, y, w, h, k, chip, col, hi, align = 1) {
+  g.fillStyle = "#05030a"; g.fillRect(x - 2, y - 2, w + 4, h + 4);
+  g.fillStyle = "#2a1f3d"; g.fillRect(x, y, w, h);
+  const fw = Math.round(w * clamp(k)), cw = Math.round(w * clamp(chip));
+  if (cw > fw) { g.fillStyle = "#ffffff"; g.fillRect(align > 0 ? x + fw : x + w - cw, y, cw - fw, h); }
+  g.fillStyle = col; g.fillRect(align > 0 ? x : x + w - fw, y, fw, h);
+  g.fillStyle = hi; g.fillRect(align > 0 ? x : x + w - fw, y, fw, Math.max(1, Math.round(h * 0.3)));
+}
+function battleHud(g, W, H, t, a) {
+  if (a <= 0) return;
+  const V = H > W, M = mine(), bw = Math.round(W * (V ? 0.4 : 0.34)), bh = Math.max(5, Math.round(H * (V ? 0.012 : 0.024))), y = Math.round(H * (V ? 0.09 : 0.08)), pad = Math.round(W * 0.05), fs = V ? 9 : 11;
+  g.save(); g.globalAlpha = clamp(a);
+  // yours, top left (the white is the bit you've just lost)
+  const hk = heroHP(t), chip = Math.max(hk, heroHP(t - 0.5));
+  bar(g, pad, y, bw, bh, hk, chip, hk < 0.3 && Math.floor(t * 6) % 2 ? "#ff6a6a" : M[5], M[7]);
+  text(g, "YOU", pad + 14, y - bh - 4, fs, { col: [M[7], M[5]], spacing: 2 });
+  // its, top right: four bars deep, and the number says so
+  const fk = foeHP(t) * 4, layers = Math.ceil(fk - 0.001), top = fk - Math.floor(fk - 0.001);
+  const fx = W - pad - bw;
+  if (layers > 1) bar(g, fx, y, bw, bh, 1, 1, VI[3], VI[4], -1);
+  bar(g, fx, y, bw, bh, layers > 0 ? top : 0, layers > 0 ? top : 0, VI[5], VI[7], -1);
+  text(g, "THE RISEN ONE", fx + bw - 40, y - bh - 4, fs, { col: [VI[7], VI[5]], spacing: 2 });
+  if (layers > 0) text(g, "x" + layers, fx - 14, y + bh / 2, fs, { col: ["#ffffff", VI[6]] });
+  g.restore();
+}
+function dmg(g, x, y, str, dt, col) { // a number (or a word) that pops up and floats away
+  if (dt < 0 || dt > 0.9) return;
+  text(g, str, x, y - dt * 14, 14, { col: ["#ffffff", col], glow: col, alpha: clamp((0.9 - dt) * 3), scale: 1 + Math.max(0, 0.12 - dt) * 4 });
+}
+function shatter(g, x, gy, s, dt) { // the risen one coming apart: bones flung up, then lying where they fell
+  for (let i = 0; i < 16; i++) {
+    const vx = srnd(i, 340) * 70 * s / 2.2, vy = -(30 + rnd(i, 341) * 60) * s / 2.2, T = Math.min(dt, 1.6);
+    const sx = x + srnd(i, 342) * 6 * s, sy = gy - (10 + rnd(i, 343) * 40) * s;
+    let px = sx + vx * T, py = sy + vy * T + 220 * s / 2.2 * T * T;
+    const rest = py >= gy - 1.2 * s; if (rest) py = gy - 1.2 * s - rnd(i, 345) * 2 * s;
+    const len = (2.5 + rnd(i, 344) * 4) * s, ang = rest ? srnd(i, 346) * 0.5 : T * 12 * srnd(i, 347);
+    g.save(); g.translate(px, py); g.rotate(ang); g.fillStyle = BONE[3]; g.fillRect(-len / 2, -0.8 * s, len, 1.6 * s); g.fillStyle = BONE[5]; g.fillRect(-len / 2, -0.8 * s, len, 0.6 * s);
+    g.fillStyle = BONE[3]; g.fillRect(-len / 2 - 0.6 * s, -1.2 * s, 1.2 * s, 2.4 * s); g.fillRect(len / 2 - 0.6 * s, -1.2 * s, 1.2 * s, 2.4 * s); g.restore();
+  }
+  // the skull, last, rolling to a stop
+  const T = Math.min(dt, 1.2), kx = x + 10 * s * Math.min(1, T * 1.4), ky = Math.min(gy - 3 * s, gy - 40 * s + 180 * s / 2.2 * T * T);
+  g.fillStyle = BONE[4]; g.beginPath(); g.ellipse(kx, ky, 3.4 * s, 3 * s, T * 4, 0, Math.PI * 2); g.fill();
+  g.fillStyle = OUTLINE; g.fillRect(kx - 1.6 * s, ky - 0.8 * s, 1 * s, 1 * s); g.fillRect(kx + 0.6 * s, ky - 0.8 * s, 1 * s, 1 * s);
+}
 function eyesGlowV(g, x, y, r, a, streak = 0) { // violet eyes on the risen
   glow(g, x, y, r * 3, VI[4], a * 0.6); glow(g, x, y, r * 1.4, VI[6], a);
   if (streak > 0) { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = streak; g.fillStyle = VI[6]; g.fillRect(x - r * 8 * streak, y - 0.5, r * 16 * streak, 1); g.restore(); }
 }
 
+for (const sh of SHOTS) { const fn = sh[2]; sh[2] = (g, W, H, t, ...rest) => { NOW = t; return fn(g, W, H, t, ...rest); }; }   // the hero's cloak moves with the film's clock
 const FILM = {
   duration: DURATION, shots: SHOTS,
-  hits: { 4.9: [4, VI[6], 0.5], 5.6: [3, VI[5], 0.3], 10.8: [4, null, 0], 11.5: [3, null, 0], 12.3: [2, VI[6], 0.3], 13.95: [7, "#ffffff", 0.8], 15.4: [5, VI[6], 0.4],
-    19.2: [9, "#ffffff", 0.9], 19.9: [6, "#ffffff", 0.7], 20.7: [7, "#ffffff", 0.6], 21.4: [4, "#fff3d6", 0.5], 28.0: [3, null, 0], 29.6: [8, "#ffffff", 0.7], 33.4: [6, null, 0] },
-  impacts: [[13.95, 0.07], [19.2, 0.1], [19.95, 0.06], [20.7, 0.08]],
+  hits: { 4.9: [4, VI[6], 0.5], 5.6: [3, VI[5], 0.3], 10.8: [4, null, 0], 11.5: [3, null, 0], 12.3: [2, VI[6], 0.3], 13.95: [7, "#ffffff", 0.8], 15.4: [6, "#ff3a3a", 0.5],
+    17.42: [9, "#ff3a3a", 0.7], 19.2: [12, "#ffffff", 1], 19.75: [5, null, 0], 28.0: [3, null, 0], 29.6: [8, "#ffffff", 0.7], 33.4: [6, null, 0] },
+  impacts: [[13.95, 0.07], [15.4, 0.08], [17.42, 0.12], [19.2, 0.16]],
   shake: (t) => (t > 28 && t < 29.6 ? (t - 28) * 2 : 0),
 };
 export function createHeroCut(W, H, assets) { FILM.palette = mine(); return makeFilm(FILM, W, H, assets); }
-export const loadHeroAssets = (base = "", vertical = false) => loadArt(`${base}art/hero/`, ["home", "graves", "memory", "road"], vertical);
+export const loadHeroAssets = async (base = "", vertical = false) => { await loadHeroRig(`${base}art/hero-rig/`); return loadArt(`${base}art/hero/`, ["home", "graves", "memory", "road"], vertical); };
 
 // ---------- the sound: a music box and birdsong; the boom; dread; a fight; a piano in the rain; drums; the road ----------
 export function scheduleHeroAudio(ac, out, at = 0, from = 0) {
@@ -374,12 +428,12 @@ export function scheduleHeroAudio(ac, out, at = 0, from = 0) {
   [48, 55, 52, 53].forEach((m, i) => { const t = 0.2 + i * 1.2; if (t < 4.85) pad(t, Math.min(1.3, 4.85 - t), [hz(m), hz(m + 7)], 0.02, 900, "triangle"); });
   for (let i = 0; i < 12; i++) chirp(0.3 + i * 0.37 + (i % 3) * 0.05, 2800 + (i % 4) * 400);
   boom(4.9, 1.2); whoosh(4.85, 1.4, false); for (let i = 0; i < 16; i++) noise(4.95 + i * 0.04, 0.05, "bandpass", 1800, 1600, 0.05, 3); // wings
-  // 3-4: dread: a low drone, wind, a sad little chime for the memory
+  // 3-4: dread: a low drone, wind, a sad little chime at the grave
   tone(5.6, 4.8, "sawtooth", 55, 52, 0.08, 1.2); noise(5.6, 4.5, "bandpass", 400, 900, 0.12, 0.7);
   for (const [t, m] of [[8.95, 76], [9.25, 79], [9.55, 84]]) pluck(t, m, 0.08, 1.4);
   // 5: the earth breaks
   crack(10.8); noise(10.8, 0.6, "lowpass", 1400, 200, 0.5); crack(11.5); noise(11.5, 0.4, "lowpass", 1400, 200, 0.4); tone(12.3, 0.8, "sine", 600, 1400, 0.1, 0.3);
-  tone(12.4, 1.2, "sawtooth", 70, 60, 0.12, 0.1); noise(12.4, 1.2, "lowpass", 300, 200, 0.2); // Pip's growl
+  for (let i = 0; i < 10; i++) noise(12.3 + i * 0.07 + (i % 3) * 0.02, 0.04, "bandpass", 2200 + (i % 4) * 500, 1800, 0.18, 4); // its bones rattling as it stands
   // 6-8: the fight, 132 bpm, D minor, with a choir that turns from dread to grief
   const B = 60 / 132;
   for (let b = 0; 13.6 + b * B < 23.0; b++) {
@@ -389,10 +443,11 @@ export function scheduleHeroAudio(ac, out, at = 0, from = 0) {
     if (!calm) noise(t + B / 2, 0.03, "highpass", 8000, 8000, 0.07);
   }
   [[50, 53, 57], [46, 50, 53], [48, 52, 55], [45, 49, 52]].forEach((c, i) => { for (let k = 0; k < 2; k++) pad(13.6 + (i + k * 4) * B * 4, B * 4, c.map(hz), 0.028); });
-  hit(13.95); whoosh(13.7, 0.3); tone(15.4, 0.7, "sawtooth", 900, 1400, 0.1, 0.05); noise(15.4, 0.7, "bandpass", 3000, 1500, 0.2, 2); // her shriek
-  for (const [t, m] of [[17.0, 62], [17.6, 65], [18.2, 69], [18.8, 74]]) pluck(t, m, 0.08, 1.4);
-  boom(19.2, 1.2); hit(19.2); whoosh(19.8, 0.25); hit(19.95); tone(20.7, 1.2, "sawtooth", 300, 1200, 0.18, 0.05); hit(20.7);
-  pad(21.4, 1.6, [hz(62), hz(66), hz(69)], 0.04, 2000, "triangle"); for (let i = 0; i < 6; i++) tone(21.4 + i * 0.12, 0.6, "sine", hz(74 + i * 2), hz(74 + i * 2), 0.05, 0.01); // freed: a bright chord
+  hit(13.95); whoosh(13.7, 0.3); whoosh(15.1, 0.3); hit(15.4); tone(15.4, 0.7, "sawtooth", 900, 1400, 0.1, 0.05); noise(15.4, 0.7, "bandpass", 3000, 1500, 0.2, 2); // its screech
+  tone(16.6, 0.8, "sawtooth", 80, 400, 0.12, 0.3); noise(16.6, 0.8, "bandpass", 300, 2500, 0.2, 1.2); boom(17.42, 1.0); hit(17.42); tone(17.42, 0.9, "square", 180, 50, 0.12, 0.1); // the wind-up and the big blow
+  tone(18.2, 1.0, "sawtooth", 60, 500, 0.1, 0.8); noise(18.2, 1.0, "bandpass", 200, 3000, 0.18, 1.2); // his colour rising
+  boom(19.2, 1.6); hit(19.2); whoosh(19.15, 0.25); for (let i = 0; i < 18; i++) noise(19.75 + i * 0.06 + (i % 4) * 0.03, 0.05, "bandpass", 2000 + (i % 5) * 600, 1500, 0.22 - i * 0.008, 4); // it comes apart
+  tone(20.6, 2.2, "sine", hz(38), hz(37), 0.06, 0.8); // and then nothing much
   // 9: rain and a piano
   noise(23.0, 4.0, "highpass", 3000, 2500, 0.1, 0.5);
   for (const [t, m] of [[23.2, 57], [23.8, 60], [24.4, 64], [25.2, 62], [25.8, 57], [26.4, 55]]) pluck(t, m, 0.1, 1.8);

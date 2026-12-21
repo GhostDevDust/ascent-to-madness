@@ -32,18 +32,47 @@ export const EFFECTS = {
 };
 export const PLAN_EFFECTS = ["stairs", "winter", "mobius", "side"]; // at most one of these per floor (they're whole floor plans)
 
-// what happens on this floor. demo: force one effect (and a madness level) for the demo menu
-export function rollMadness(floor, seed, demo = null) {
+// The tower, floor by floor. Every floor has one way of being seen (its view: you don't get to change it) and one thing
+// wrong with it (its plan), and the wrongness grows as you climb: first the rooms won't stay put, then the stairs won't
+// end, then there are a thousand of everything, then the throne; past it the castle comes back in winter, other yous walk
+// beside you, the floor turns over, the tower turns on its side, and at the top your eyes stop listening to you.
+//   view: "hd" explore · "fp" first person · "top" the old handheld map · "side" the castle side-on · "painted" the ink-print platformer
+export const LADDER = {
+  1: { view: "hd", plan: null, effects: [] },                                              // the castle: torches, the wyrm, the key
+  2: { view: "fp", plan: "shift", effects: ["narrate"] },                                  // rooms change behind your back
+  3: { view: "fp", plan: "stair", effects: ["narrate", "flicker"] },                       // the stair without end: the only way on is off
+  4: { view: "hd", plan: "mirror", effects: ["narrate", "flicker"] },                      // a thousand pillars, a hundred yous, one liar
+  5: { view: "hd", plan: "throne", effects: ["narrate"] },                                 // Morvane
+  6: { view: "top", plan: "winter", effects: ["narrate", "maplies", "flicker"] },          // the castle again, years later, seen like an old handheld game
+  7: { view: "side", plan: null, effects: ["narrate", "doubles", "garble", "flicker"] },   // side-on, and you're not the only you
+  8: { view: "fp", plan: "mobius", effects: ["narrate", "garble", "style", "flicker"] },   // a corridor with one side
+  9: { view: "painted", plan: "side", effects: ["narrate", "garble"] },                    // the tower turns on its side
+  10: { view: "hd", plan: "shed", effects: ["narrate", "acid", "slip", "doubles", "garble"] }, // bigger inside, melting, and your eyes slip
+  11: { view: "fp", plan: "deep", effects: [] },                                           // everything at once
+};
+const RANDOM_PLANS = [["shift", "fp"], ["stair", "fp"], ["mirror", "hd"], ["mirror", "fp"], ["winter", "top"], ["mobius", "fp"], ["side", "painted"], ["shed", "hd"], [null, "side"], [null, "top"], [null, "hd"], [null, "fp"]];
+// floors past the ladder: a plan and a view picked by the floor's seed, and the usual rolls on top
+export function ladderStep(floor, seed) {
+  if (LADDER[floor]) return LADDER[floor];
+  const r = rng(seed ^ 0x1add3), [plan, view] = RANDOM_PLANS[Math.floor(r() * RANDOM_PLANS.length)];
+  return { view, plan, effects: null };
+}
+const PLAN_ON = { stair: "stairs", winter: "winter", mobius: "mobius", side: "side", shed: "bigger" };
+
+// what happens on this floor. demo: force one effect (and a madness level) for the demo menu; step: the floor's
+// place on the ladder (its effects are fixed; past the ladder they're rolled)
+export function rollMadness(floor, seed, demo = null, step = null) {
   const m = demo ? Math.max(madnessOf(floor), 0.75) : madnessOf(floor), r = rng(seed ^ 0x5eed);
   const on = {};
   if (demo) on[demo] = true;
+  else if (step?.plan === "deep") { for (const e of Object.keys(EFFECTS)) if (!["stairs", "winter", "mobius", "ceiling", "side", "bigger", "slip", "names"].includes(e)) on[e] = true; }
+  else if (step?.effects) { for (const e of step.effects) on[e] = true; if (PLAN_ON[step.plan]) on[PLAN_ON[step.plan]] = true; }
   else if (floor > 1) {
-    for (const [k, e] of Object.entries(EFFECTS)) if (!PLAN_EFFECTS.includes(k) && floor >= e.from && r() < e.p(m)) on[k] = true;
-    // one floor plan, maybe (never on Morvane's floor)
-    const plans = PLAN_EFFECTS.filter((k) => floor >= EFFECTS[k].from && floor !== 5);
-    for (const k of plans) if (r() < EFFECTS[k].p(m) / plans.length * 1.6) { on[k] = true; break; }
+    for (const [k, e] of Object.entries(EFFECTS)) if (!PLAN_EFFECTS.includes(k) && k !== "bigger" && k !== "names" && floor >= e.from && r() < e.p(m)) on[k] = true;
+    if (step && PLAN_ON[step.plan]) on[PLAN_ON[step.plan]] = true;
     if (floor === 5) { delete on.ceiling; delete on.slip; delete on.doubles; } // the boss fight stays readable
   }
+  if (["shift", "stair", "mirror"].includes(step?.plan)) { delete on.slip; delete on.ceiling; } // those tricks need your eyes where they are
   const styles = STYLES.filter((s) => s !== "acid" || on.acid);
   const style = on.style ? styles[1 + Math.floor(r() * (styles.length - 1))] : on.acid ? "acid" : "hd";
   return { m, floor, seed, on, style, styleSchedule: on.style && m > 0.55 ? styles : null, demo };
@@ -118,7 +147,8 @@ const LINES = {
     "The stairs went on. I have said that I remember everything; I do not remember the top.",
     "I counted the steps. Then I counted them again, because the first number was too large to be true.",
     "Somewhere above me, someone was coming down. Their footsteps matched mine exactly.",
-    "Close your eyes, the tower said, in my voice. The map does not lie.",
+    "Up, the tower said, in my voice. Up is the only way it knows how to lie.",
+    "On either side of the stair there was nothing at all, and the nothing was patient.",
   ],
   winter: ["It was winter. It had been autumn on the stairs a moment before. I remember the snow as warm.", "I had been here before: the road, the gate, the graves. It was the first night. It was years later."],
   side: ["The tower lay down on its side, and I walked along it like a man walking along a painting.", "Two suns. I remember there being two suns, and that neither of them was the moon.", "Everything was red, and I was not, and the dead were the colour of the sea."],
