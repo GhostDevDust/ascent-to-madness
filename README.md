@@ -18,7 +18,7 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 | Satchel | 7 8 9 0 use the item in that slot (controller: R3 / L3 the first two) |
 | Opening | plays the first time you start; I on the title screen plays it again, Esc skips |
 | First person | ← → turn, PgUp / PgDn look up and down (Home levels out), A D strafe, click the view for mouse look (left = staff, right = spell button 1, middle = spell button 2) |
-| Xbox controller | A staff · X / RT / RB the three spell buttons · LT cast rite · View next rite · B potion · Y explore/combat · LB map · left stick move · right stick look (swings the camera in HD-2D) · d-pad moves · Menu pause and spell builder. Rumbles when you're hit. |
+| Xbox controller | A staff · X / RT / RB the three spell buttons · LT cast rite · View next rite · B potion · left stick move · right stick look (swings the camera in HD-2D) · d-pad moves · Menu pause and spell builder. Rumbles when you're hit. |
 | HD-2D | Q / E swing the camera, T tilt-shift on/off |
 | Pixelate | P (per view) |
 | Pause / spell builder / music | Esc / Esc / M |

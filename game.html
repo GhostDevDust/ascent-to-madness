@@ -154,7 +154,7 @@
 <div class="overlay" id="ov">
   <h1>Ascent to Madness</h1>
   <p class="sub">Level 1 · The Lower Halls</p>
-  <p>Morvane the Mad Archmage rules the Vale of Ashmere from his enchanted castle. You are the last wizard of the order. The road ends at the castle gate. Find the way in, and down through its lower halls. Switch views any time: you stay right where you are, facing the same way.</p>
+  <p>Morvane the Mad Archmage rules the Vale of Ashmere from his enchanted castle. You are the last wizard of the order. The road ends at the castle gate. Find the way in, through its lower halls, and up his tower. Every floor is seen its own way, and the higher you climb, the less the tower can be trusted.</p>
   <table>
     <tr><td>Move</td><td>Arrows / WASD</td></tr>
     <tr><td>Staff strike</td><td>Space / J</td></tr>
@@ -164,7 +164,7 @@
     <tr><td>Drink a potion</td><td>R</td></tr>
     <tr><td>Views</td><td>each floor has its own: explore, first person, side-on, the old handheld map or the ink-print platformer</td></tr>
     <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right / middle: spell buttons 1 and 2)</td></tr>
-    <tr><td>Xbox controller</td><td>A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause &amp; spell builder</td></tr>
+    <tr><td>Xbox controller</td><td>A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Menu pause &amp; spell builder</td></tr>
     <tr><td>Pause · music</td><td>Esc · M</td></tr>
   </table>
   <p class="go">Press any key</p>
@@ -1014,7 +1014,7 @@ function renderPause() {
     <div class="presets levels">${Array.from({ length: NFLOORS }, (_, i) => i + 1).map((n) => `<button type="button" data-floor="${n}" class="${pauseSel === NFLOOR0() + n - 1 ? "sel" : ""}${s.floor === n ? " cur" : ""}" title="${n === 1 ? "the castle" : n === THRONE ? "Morvane's throne" : "floor " + n}">${n === THRONE ? n + " ♛" : n}</button>`).join("")}</div>
     <div class="presets levels">${LEVEL_DEMOS().map(([k, i], j) => `<button type="button" data-jdemo="${i}" class="${pauseSel === NDEMO0() + j ? "sel" : ""}" title="${DEMO_LIST[i][1]}">${k}</button>`).join("")}</div>
     <p class="hint">↑ ↓ choose · ← → change · Enter picks a preset or a level${pad.gp ? " · controller: d-pad / stick, A" : ""} · or click the arrows${locked.length ? ` · still to find: ${locked.join(", ")} (scrolls in the castle)` : ""}</p>
-    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Y explore/combat · LB map · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
+    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
     <p class="go">Esc / Menu to carry on</p>`;
   madPause();
 }
