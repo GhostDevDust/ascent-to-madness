@@ -28,7 +28,7 @@ export function createTopView(cv) {
     // cracked walls and the passages behind them look like solid wall until they're broken open
     const isWall = (x, y) => {
       const c = m.cells[y]?.[x] ?? "#";
-      if (c === "#" || c === "T") return true;
+      if (c === "#" || c === "T" || c === "j") return true;
       if (c === "S") return !s.secrets[`${x},${y}`].open;
       if (c === "H") return !s.secrets[s.hidden[`${x},${y}`]]?.open;
       return false;
@@ -39,7 +39,7 @@ export function createTopView(cv) {
       let tile;
       if (isWall(x, y)) tile = isWall(x, y + 1) ? wallTop(seed) : wallFace(seed);
       else if (c === "|") tile = pillarTile(seed);
-      else if (c === "b") tile = shelfTile(seed);
+      else if (c === "b" || c === "K") tile = shelfTile(seed);
       else if (c === "r") tile = rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) });
       else if (OUT_TILE[c]) tile = outdoorTile(OUT_TILE[c], "wk".includes(c) ? 5 : seed); // the lost wood is the same everywhere
       else tile = floorTile(seed);
@@ -59,7 +59,7 @@ export function createTopView(cv) {
         if (!south || (south.h ?? 0) < st.h) { bg.drawImage(wallFace(seed), 0, 0, 16, 16, x * T, y * T + T - lift, T, lift); bg.fillStyle = "rgba(14,10,22,.35)"; bg.fillRect(x * T, y * T + T - lift, T, lift); }
       } else {
         for (let i = 0; i < 4; i++) { // four steps, each lifted by its height
-          const y0 = y * T + T - (i + 1) * 4, hh = surfaces(s, x + 0.5, y + 1 - (i + 0.5) * 0.25)[0], lift = Math.round(hh * HP);
+          const y0 = y * T + T - (i + 1) * 4, hh = Math.max(...surfaces(s, x + 0.5, y + 1 - (i + 0.5) * 0.25)), lift = Math.round(hh * HP);
           bg.fillStyle = PAL["6"]; bg.fillRect(x * T, y0 - lift, T, 4);
           bg.fillStyle = PAL["7"]; bg.fillRect(x * T, y0 - lift, T, 1);
           bg.fillStyle = PAL["5"]; bg.fillRect(x * T, y0 - lift + 4, T, lift > 0 ? Math.min(lift, 4) : 0);
@@ -131,7 +131,7 @@ export function createTopView(cv) {
   function draw(s, dt, mapping = false) {
     const m = s.m, p = s.p;
     if (!base || lastS !== s || lastOpen !== openCount(s)) buildBase(s);
-    const isWall = (x, y) => "#T".includes(m.cells[y]?.[x] ?? "#");
+    const isWall = (x, y) => "#Tj".includes(m.cells[y]?.[x] ?? "#");
     shake = Math.max(0, shake - dt * 6);
     const sx = shake ? Math.round((Math.random() - 0.5) * shake * 4) : 0, sy = shake ? Math.round((Math.random() - 0.5) * shake * 4) : 0;
     // follow the wizard; in the boss fight lean toward the dragon so both stay on screen
@@ -157,7 +157,9 @@ export function createTopView(cv) {
       else if (c === "L") { const f = Math.floor(s.time * 8 + x * 3) % 3; px("a", x * T + 6, y * T - 3 - (f === 1 ? 1 : 0), 4, 4); px("9", x * T + 7, y * T - 4 - f % 2, 2, 4); px("8", x * T + 7, y * T - 1, 2, 1); }
       else if (c === "X") g.drawImage(exitTile(s.time), x * T, y * T);
       else if (c === "D") g.drawImage(doorTile(s.doors[`${x},${y}`].open), x * T, y * T);
-      else if (c === "G" || c === "B") g.drawImage(gateTile(s.doors[`${x},${y}`].t > 0.5), x * T, y * T);
+      else if (c === "G" || c === "B" || c === "J") g.drawImage(gateTile(s.doors[`${x},${y}`].t > 0.5), x * T, y * T);
+      else if (c === "j" && !isWall(x, y + 1)) { const on = !s.buttons[`${x},${y}`]?.pressed; px("1", x * T + 5, y * T + 9, 6, 6); px(on ? "9" : "b", x * T + 6, y * T + 10, 4, 4); } // a button on the wall
+      else if (c === "." && s.shelves?.[`${x},${y}`]?.moved) { /* the doorway a bookcase used to hide */ }
       else if (c === "T" && !isWall(x, y + 1)) {
         // a black stick torch on a bracket, its charred head up top
         px("1", x * T + 5, y * T + 12, 6, 2);                 // the bracket

@@ -20,12 +20,14 @@
 .views button b { color: #4b3a6b; margin-right: 6px; }
 .views button[aria-pressed="true"] { background: #4b3a6b; color: #d8d8e0; }
 .views button[aria-pressed="true"] b { color: #39ff6a; }
-.toast { position: fixed; left: 50%; top: 104px; transform: translateX(-50%); padding: 8px 16px; background: rgba(14,10,22,.88); border: 2px solid #39ff6a; color: #d8d8e0; font-weight: bold; letter-spacing: .03em; z-index: 4; pointer-events: none; transition: opacity .4s; text-align: center; max-width: 90vw; }
+.toast { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); padding: 11px 30px; background: linear-gradient(180deg, rgba(36,26,58,.94), rgba(14,10,22,.94)); border: 1px solid #7a64a3; box-shadow: 0 0 0 1px #0e0a16, 0 0 0 4px rgba(75,58,107,.45), 0 10px 30px rgba(0,0,0,.55); color: #ece6f6; font: 1.02rem/1.45 Georgia, "Times New Roman", serif; letter-spacing: .02em; z-index: 4; pointer-events: none; transition: opacity .4s; text-align: center; max-width: min(760px, 90vw); text-shadow: 0 1px 0 #0e0a16; }
+.toast::before, .toast::after { content: ""; position: absolute; top: 50%; width: 7px; height: 7px; margin-top: -4px; background: var(--spell, #39ff6a); transform: rotate(45deg); box-shadow: 0 0 8px var(--spell, #39ff6a); }
+.toast::before { left: 10px; } .toast::after { right: 10px; }
 .toast[hidden] { display: block !important; opacity: 0; }
 .banner { position: fixed; left: 0; right: 0; top: 24vh; text-align: center; z-index: 3; pointer-events: none; transition: opacity .8s; }
 .banner[hidden] { display: block !important; opacity: 0; }
-.banner small { display: block; color: #7a64a3; letter-spacing: .4em; text-transform: uppercase; font-size: .8rem; margin-bottom: 6px; }
-.banner span { font-size: clamp(1.8rem, 5vw, 3rem); letter-spacing: .14em; text-transform: uppercase; color: #d8d8e0; text-shadow: 0 0 18px rgba(57,255,106,.5), 3px 3px 0 #2a1f3d; }
+.banner small { display: block; color: #9a86c4; letter-spacing: .45em; text-transform: uppercase; font: italic .85rem Georgia, serif; margin-bottom: 8px; text-shadow: 0 2px 0 #0e0a16; }
+.banner span { display: inline-block; font: clamp(2rem, 5.4vw, 3.4rem) Georgia, "Times New Roman", serif; letter-spacing: .2em; text-transform: uppercase; color: #f2eefa; text-shadow: 0 0 22px rgba(154,134,196,.55), 0 3px 0 #0e0a16; padding: 4px 28px; border-top: 1px solid rgba(154,134,196,.45); border-bottom: 1px solid rgba(154,134,196,.45); }
 .banner.boss span { color: #39ff6a; }
 .hud { flex-wrap: wrap; max-width: 60vw; }
 .hud .row { display: flex; gap: 4px; align-items: center; }
@@ -47,7 +49,7 @@
 .perks button.sel, .perks button:hover { border-color: var(--spell, #39ff6a); box-shadow: 0 0 18px var(--spell, #39ff6a); transform: translateY(-3px); }
 .bossbar { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(520px, 70vw); z-index: 3; pointer-events: none; text-align: center; }
 .bossbar[hidden] { display: none; }
-.bossbar b { display: block; letter-spacing: .3em; text-transform: uppercase; font-size: .8rem; color: #39ff6a; margin-bottom: 4px; text-shadow: 2px 2px 0 #0e0a16; }
+.bossbar b { display: block; letter-spacing: .35em; text-transform: uppercase; font: .9rem Georgia, serif; color: #f2eefa; margin-bottom: 6px; text-shadow: 0 2px 0 #0e0a16, 0 0 12px rgba(57,255,106,.45); }
 .bossbar div { height: 10px; background: #2a1f3d; border: 2px solid #0e0a16; box-shadow: 0 0 0 2px #4b3a6b; }
 .bossbar i { display: block; height: 100%; background: #39ff6a; box-shadow: 0 0 12px #39ff6a; transition: width .15s; }
 .spells { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 3; pointer-events: none; align-items: flex-end; }
@@ -119,8 +121,8 @@
 .overlay .hint { font-size: .78rem; color: #7a64a3; margin-top: 8px; max-width: 80ch; }
 .overlay details { margin-top: 10px; color: #9a9aa8; font-size: .8rem; }
 .overlay summary { cursor: pointer; color: #7a64a3; letter-spacing: .15em; text-transform: uppercase; }
-.floor { position: fixed; left: 16px; top: 14px; z-index: 3; pointer-events: none; color: #7a64a3; letter-spacing: .25em; text-transform: uppercase; font-size: .8rem; text-shadow: 2px 2px 0 #0e0a16; }
-.floor b { color: #d8d8e0; font-size: 1rem; }
+.floor { position: fixed; left: 18px; top: 14px; z-index: 3; pointer-events: none; color: #9a86c4; letter-spacing: .3em; text-transform: uppercase; font: .8rem Georgia, serif; text-shadow: 0 2px 0 #0e0a16, 0 0 10px #0e0a16; }
+.floor b { color: #f2eefa; font-size: 1.15rem; letter-spacing: .1em; }
 .colors { display: flex; gap: 8px; justify-content: center; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .colors button { width: 34px; height: 34px; border: 2px solid #2a1f3d; cursor: pointer; padding: 0; }
 .colors button.sel { outline: 2px solid #d8d8e0; outline-offset: 2px; }
@@ -130,6 +132,40 @@
 .overlay table { margin: 10px auto 0; border-collapse: collapse; color: #9a9aa8; }
 .overlay td { padding: 2px 12px; text-align: left; }
 .overlay td + td { color: #d8d8e0; text-align: right; }
+
+/* ---- the title and the menus: gothic serif over the castle, pixel HUD stays as it is ---- */
+.overlay { background: radial-gradient(ellipse at 50% 42%, rgba(14,10,22,.5), rgba(7,5,12,.93) 75%); }
+.overlay h1 { font-family: Georgia, "Times New Roman", serif; font-weight: normal; letter-spacing: .22em; color: #f2eefa; text-shadow: 0 0 28px rgba(154,134,196,.6), 0 4px 0 #0e0a16; }
+.overlay .sub { font: italic .95rem Georgia, serif; letter-spacing: .16em; color: #9a86c4; max-width: none; }
+body:has(#ov:not([hidden])) .toast { opacity: 0 !important; } /* (messages wait behind the menus) */
+.overlay .logo + .orn { margin-top: 10px; }
+.overlay p { font: 1rem/1.6 Georgia, serif; color: #bcb6cc; }
+.overlay .go { font: .95rem "Courier New", monospace; letter-spacing: .3em; text-transform: uppercase; color: var(--spell, #39ff6a); text-shadow: 0 0 12px var(--spell, #39ff6a); margin-top: 18px; }
+.overlay .hint { font-family: "Courier New", monospace; }
+.overlay.title { gap: 4px; }
+.overlay .logo { display: grid; justify-items: center; line-height: .95; margin: 2px 0; font-size: clamp(2.6rem, 8.5vw, 6rem); letter-spacing: .16em;
+  background: linear-gradient(180deg, #ffffff 0%, #d8ccf4 45%, #8f7ac0 70%, #4b3a6b 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 4px 0 #0e0a16) drop-shadow(0 0 22px rgba(122,100,163,.55)); }
+.overlay .logo em { font-size: .36em; font-style: italic; letter-spacing: .5em; margin: 6px 0 2px .5em; background: linear-gradient(#cdfde0, var(--spell, #39ff6a)); -webkit-background-clip: text; background-clip: text; }
+.orn { display: flex; align-items: center; gap: 12px; width: min(440px, 70vw); }
+.orn::before, .orn::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #7a64a3 40%, #9a86c4); }
+.orn::after { background: linear-gradient(270deg, transparent, #7a64a3 40%, #9a86c4); }
+.orn i { width: 9px; height: 9px; transform: rotate(45deg); background: var(--spell, #39ff6a); box-shadow: 0 0 10px var(--spell, #39ff6a); }
+.overlay.title > p:not(.sub):not(.go):not(.hint) { max-width: 58ch; font-style: italic; color: #c9c2d8; margin-top: 10px; }
+.keys { display: grid; grid-template-columns: repeat(3, minmax(220px, auto)); gap: 6px 26px; margin: 18px auto 0; padding: 14px 20px; background: rgba(14,10,22,.55); border: 1px solid rgba(122,100,163,.4); text-align: left; max-width: 92vw; }
+.keys div { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: .8rem; color: #9a9aa8; }
+.keys span { color: #9a86c4; font: italic .85rem Georgia, serif; min-width: 92px; }
+.keys kbd { font: bold .72rem "Courier New", monospace; color: #f2eefa; background: linear-gradient(#3a2b55, #241a38); border: 1px solid #614c8a; border-bottom-width: 3px; border-radius: 3px; padding: 1px 6px; }
+.keys small { color: #7c7c8c; font-size: .72rem; }
+.pausebtn { position: fixed; right: 16px; top: 12px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 7px 10px; background: rgba(14,10,22,.7); border: 1px solid #4b3a6b; cursor: pointer; }
+.pausebtn[hidden] { display: none; }
+.pausebtn i { width: 4px; height: 14px; background: #9a86c4; }
+.pausebtn span { margin-left: 6px; font: .7rem "Courier New", monospace; letter-spacing: .1em; color: #7a64a3; }
+.pausebtn:hover { border-color: var(--spell, #39ff6a); } .pausebtn:hover i { background: var(--spell, #39ff6a); }
+.perks button { background: linear-gradient(180deg, #2a1f3d, #140e22); border: 1px solid #614c8a; box-shadow: 0 0 0 1px #0e0a16, 0 10px 26px rgba(0,0,0,.5); font: .9rem/1.45 Georgia, serif; color: #c9c2d8; width: 220px; padding: 16px 16px 12px; }
+.perks button b { font: 1.25rem Georgia, serif; letter-spacing: .03em; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid rgba(154,134,196,.3); }
+.perks button small { font: .72rem "Courier New", monospace; letter-spacing: .1em; }
+@media (max-width: 900px) { .keys { grid-template-columns: repeat(2, minmax(200px, auto)); } }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
@@ -148,25 +184,27 @@
 <div class="banner" id="banner" hidden><small id="banner-sub"></small><span id="banner-t"></span></div>
 <div class="bossbar" id="bossbar" hidden><b id="bossname">Vorthrax, the Gloom Wyrm</b><div><i id="bosshp"></i></div></div>
 <div class="toast" id="toast" hidden></div>
+<button type="button" class="pausebtn" id="pausebtn" title="Pause (Esc)" hidden><i></i><i></i><span>Esc</span></button>
 <div id="narr"></div>
 <canvas id="snow"></canvas>
 <div id="cut" hidden><div class="frame"><div class="shade"></div><div class="words" id="cutwords"></div><div class="ttl" id="cutttl"><h2>ASCENT TO MADNESS</h2><p>the last wizard of the order</p></div><span class="skip" id="cutskip"></span></div></div>
-<div class="overlay" id="ov">
-  <h1>Ascent to Madness</h1>
-  <p class="sub">Level 1 · The Lower Halls</p>
-  <p>Morvane the Mad Archmage rules the Vale of Ashmere from his enchanted castle. You are the last wizard of the order. The road ends at the castle gate. Find the way in, through its lower halls, and up his tower. Every floor is seen its own way, and the higher you climb, the less the tower can be trusted.</p>
-  <table>
-    <tr><td>Move</td><td>Arrows / WASD</td></tr>
-    <tr><td>Staff strike</td><td>Space / J</td></tr>
-    <tr><td>Spell buttons</td><td>K · L · ; (or X · C · V) · each holds an element + shape: build them in the pause menu (Esc)</td></tr>
-    <tr><td>Rites</td><td>F casts · 4 Heal · 5 Disenchant · 6 Enchant · G next</td></tr>
-    <tr><td>Satchel</td><td>7 8 9 0 use what you carry · level up to choose a new gift</td></tr>
-    <tr><td>Drink a potion</td><td>R</td></tr>
-    <tr><td>Views</td><td>each floor has its own: explore, first person, side-on, the old handheld map or the ink-print platformer</td></tr>
-    <tr><td>First person</td><td>← → turn · PgUp PgDn look up/down · A D strafe · click for mouse look (left staff, right / middle: spell buttons 1 and 2)</td></tr>
-    <tr><td>Xbox controller</td><td>A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Menu pause &amp; spell builder</td></tr>
-    <tr><td>Pause · music</td><td>Esc · M</td></tr>
-  </table>
+<div class="overlay title" id="ov">
+  <div class="orn"><i></i></div>
+  <h1 class="logo"><span>Ascent</span><em>to</em><span>Madness</span></h1>
+  <div class="orn"><i></i></div>
+  <p class="sub">the last wizard of the order</p>
+  <p>Morvane the Mad Archmage rules the Vale of Ashmere from his castle, and the dead will not stay buried. You are the last wizard of the Order. Many have gone up the road to his gate. The few who came back were never the same.</p>
+  <div class="keys">
+    <div><span>Move</span><kbd>W A S D</kbd><kbd>arrows</kbd></div>
+    <div><span>Staff</span><kbd>Space</kbd><kbd>J</kbd></div>
+    <div><span>Spells</span><kbd>K</kbd><kbd>L</kbd><kbd>;</kbd><small>build them in the pause menu</small></div>
+    <div><span>Rites</span><kbd>F</kbd><small>4 heal · 5 disenchant · 6 enchant</small></div>
+    <div><span>Potion</span><kbd>R</kbd></div>
+    <div><span>Satchel</span><kbd>7</kbd><kbd>8</kbd><kbd>9</kbd><kbd>0</kbd></div>
+    <div><span>First person</span><small>← → turn · PgUp PgDn look · click for mouse look</small></div>
+    <div><span>Controller</span><small>A staff · X RT RB spells · LT rite · B potion</small></div>
+    <div><span>Pause · music</span><kbd>Esc</kbd><kbd>M</kbd></div>
+  </div>
   <p class="go">Press any key</p>
   <p class="hint">I: watch the opening again · N: madness demos</p>
 </div>
@@ -185,17 +223,19 @@ loadHeroRig();
 import { COLORS, theme, setTheme, swatch } from "./shared/theme.js";
 import { createVillainCut, loadVillainAssets, scheduleVillainAudio, DURATION as VILLAIN_LEN } from "./shared/villain-cut.js";
 import { createHeroCut, loadHeroAssets, scheduleHeroAudio, DURATION as HERO_LEN } from "./shared/hero-cut.js";
+import { createStoryCut, loadStoryAssets, scheduleStoryAudio, DURATION as STORY_LEN, FW as STORY_W, FH as STORY_H } from "./shared/story-cut.js";
 import { createMemoryCut, loadMemoryAssets, scheduleMemoryAudio, memoryLength } from "./shared/memory-cut.js";
 import { makeFloor } from "./shared/madfloors.js";
 import * as LEVEL1 from "./shared/level1.js";
 import { THRONE } from "./shared/floorgen.js";
 import { createSide } from "./shared/sidescroll.js";
 import { createSideView } from "./shared/sideview.js";
-import { EFFECTS, STYLES, STYLE_NAMES, garble, wrongWord, rant, line, driftName } from "./shared/madness.js";
+import { EFFECTS, STYLES, STYLE_NAMES, LADDER, garble, wrongWord, rant, line, driftName } from "./shared/madness.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
 import { createFpStaff } from "./shared/fp-staff3d.js";
 import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, PERKS, perkChoices, takePerk, ITEMS, xpToNext, SATCHEL } from "./shared/game.js";
 import { buildWorld, Post } from "./shared/world3d.js";
+import { createCombatFx, COMBAT_FX_CSS } from "./shared/combat-fx.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
 
 const TOP = 0, HD = 1, FP = 2, SIDE = 3; // SIDE: the castle side-on (sideview.js), a camera on the same game
@@ -211,8 +251,14 @@ document.body.prepend(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 80);
 const fpRig = createFpStaff(THREE); camera.add(fpRig.root); fpRig.root.visible = false; // your hand and staff in first person (in 3D)
 const headV = new THREE.Vector3();
-const post = new Post(renderer, { tilt: 1, focus: 0.47, band: 0.07, bloom: 1.1, thr: 0.5, vig: 0.7 });
+const post = new Post(renderer, { tilt: 1, focus: 0.47, band: 0.08, bloom: 0.8, thr: 0.6, vig: 0.62 });
 const pixelFor = { [HD]: 1, [FP]: 2 };
+// combat feedback: damage numbers and health bars over the 3D views, and the hit-pause (the world holds still for a
+// few frames when a strike lands, longer for a kill or a shatter) and the slow-motion when a boss falls
+const cfx = createCombatFx(THREE); document.head.appendChild(Object.assign(document.createElement("style"), { textContent: COMBAT_FX_CSS }));
+let hitStop = 0, slowT = 0, blackT = 0; // blackT: 1 while a room's last light is out (the screen goes to black), 0 to come back
+const stopFor = (t) => { hitStop = Math.max(hitStop, t); };
+const numAt = (e) => e.hh ?? ((e.ent?.h || 0) + ({ spider: 0.55, slime: 0.5, bat: 0.45, gargoyle: 0.9 }[e.ent?.type] ?? 1.35));
 let tiltOn = true;
 const topCv = $("top"), top = createTopView(topCv);
 const sideVCv = $("sidev"), sideView = createSideView(sideVCv);
@@ -221,6 +267,16 @@ const kb = keyboard();
 // ---------- game + 3D world ----------
 let s, Wd, wizTex, lantern, runStart = 0;
 const HERO_PPU = 4, wizCv = document.createElement("canvas"); wizCv.width = wizCv.height = HERO_FRAME * HERO_PPU; const wizG = wizCv.getContext("2d");
+// the rim: his silhouette, filled pale violet, drawn a couple of pixels out on every side behind him (then he's drawn
+// back over it), so only a thin edge of light shows round him
+const rimCv = document.createElement("canvas"); rimCv.width = rimCv.height = wizCv.width; const rimG = rimCv.getContext("2d");
+function rimLight() {
+  rimG.globalCompositeOperation = "copy"; rimG.drawImage(wizCv, 0, 0);
+  rimG.globalCompositeOperation = "source-in"; rimG.fillStyle = "rgba(200,184,255,0.32)"; rimG.fillRect(0, 0, rimCv.width, rimCv.height);
+  wizG.save(); wizG.globalCompositeOperation = "destination-over";
+  for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) wizG.drawImage(rimCv, dx, dy);
+  wizG.restore();
+}
 function start() {
   s = newGame();
   loadLoadout(s.p);
@@ -236,19 +292,8 @@ function start() {
 // down the stairs to a freshly made floor: the same wizard (and everything they carry) in a new world
 let deepest = 1; try { deepest = +localStorage.getItem("dc-deepest") || 1; } catch {}
 // what's wrong with this floor, said once as you arrive (the floor's gimmick; madness.js LADDER)
-function arrivalLine() {
-  const pl = s.plan;
-  if (pl.shifts) return "The rooms on this floor don't stay where you leave them. Keep an eye on the door behind you. Or don't.";
-  if (pl.loopStair && pl.void) return "A stair. It goes up. It keeps going up.";
-  if (pl.mirror) return "No door. Pillars, and pillars, and you, and you, and you. One of you isn't.";
-  if (pl.winter) return "The stairs came out somewhere you've been. It's winter, and it looks like a game you played as a child.";
-  if (pl.mobius) return "A corridor with only one side. Go all the way round.";
-  if (pl.side) return "The tower turns on its side.";
-  if (pl.portals) return "Everything's bigger on the inside here, and your eyes don't always do what you tell them.";
-  if (s.mad?.on?.doubles && !pl.mirror) return "You're not the only you on this floor.";
-  if (s.floor === 5) return "His floor.";
-  return "";
-}
+// what's said as you arrive on a floor: nothing. The floors don't announce their tricks (they used to, and it spoiled them)
+function arrivalLine() { return ""; }
 // up the stairs to a freshly made floor of the tower (madfloors.js decides how strange it is)
 function descend(level = null) {
   const prevTier = s.tier, n = level ? level.floor : s.floor + 1;
@@ -257,12 +302,14 @@ function descend(level = null) {
   Wd = buildWorld(s, { wallH: s.plan.wallH || 3.6, torchLight: 5.5 });
   Wd.scene.add(camera);
   Wd.scene.add(lantern); Wd.blend(fpBlend);
-  top.reset(); spellKey = ""; hudKey = ""; loopTurn = 0; pitch = 0;
+  top.reset(); spellKey = ""; hudKey = ""; loopTurn = 0; pitch = 0; cfx.clear(); hitStop = slowT = 0; blackT = 0; post.o.black = 0;
   if (!s.plan.side) forceView(floorView()); // the floor's own view
   const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look);
   if (n > deepest) { deepest = n; try { localStorage.setItem("dc-deepest", n); } catch {} }
   floorLabel();
-  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.tier > prevTier ? "The dead grow stronger" : ""), 300);
+  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.plan.memory || s.plan.winter ? "remembered" : s.tier > prevTier ? "The dead grow stronger" : ""), 300);
+  // a memory is a copy, one step removed: the colour goes out of it a little (the old handheld one has its own look)
+  post.o.grade = s.plan.memory ? [1.2, 1.08, 0.45, 1] : [1.3, 1.22, 1.12, 1];
   const say = arrivalLine(); if (say) setTimeout(() => toast(garble(say, Math.max(0, madK() - 0.7) * 0.5, n), 5), 3200);
   sfx("door");
   if (s.plan.side) enterSide();
@@ -272,6 +319,7 @@ function descend(level = null) {
 let side = null;
 const sideCv = $("side");
 function enterSide() {
+  cfx.clear();
   side = createSide(sideCv, s, { toast, hint, narrate, onExit: () => descend() });
   sideCv.hidden = false; $("views").style.visibility = "hidden"; tipEl.textContent = "";
   document.exitPointerLock?.();
@@ -299,7 +347,7 @@ function loadLoadout(p) {
 }
 const saveLoadout = () => { try { localStorage.setItem("dc-loadout", JSON.stringify(s.p.loadout)); } catch {} };
 start();
-window.dc = () => ({ s, side, SIDE, sideView, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, paused, perkWait, picking, startDemo, DEMO_LIST, showPause, setView, post }); // for tests
+window.dc = () => ({ s, side, SIDE, sideView, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, jumpFloor, once, paused, perkWait, picking, startDemo, DEMO_LIST, showPause, setView, post }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -352,7 +400,7 @@ function setView(v) {
 }
 // Every floor has one view, set by the tower (madness.js LADDER): you can't change it. Only the madness can (slip).
 const VIEW_OF = { hd: HD, fp: FP, top: TOP, side: SIDE };
-const floorView = () => VIEW_OF[s?.plan?.view] ?? HD;
+const floorView = () => VIEW_OF[s?.plan?.view ?? LADDER[s?.floor]?.view] ?? HD;
 function forceView(v) {
   from = view = v; tT = 1;
   if (v === SIDE) sideView.reset();
@@ -474,8 +522,8 @@ const hint = (id, msg, secs) => { if (once.has(id)) return false; once.add(id); 
 const tipEl = $("tip");
 let sideFace = 1;
 function tip() {
-  if (view === SIDE) { tipEl.textContent = "← → along the row · ↑ ↓ into and out of the room · Space hop · J staff"; return; }
-  tipEl.textContent = view === TOP ? "" : view === HD ? `tilt-shift ${tiltOn ? "on" : "off"} (T) · pixelate ${pixelFor[HD] > 1 ? "on" : "off"} (P) · Q/E camera` : `pixelate ${pixelFor[FP] > 1 ? "on" : "off"} (P)`;
+  if (view === SIDE) { tipEl.textContent = "← → along the row · ↑ ↓ into and out of the room · Space hop · J staff · Esc pause"; return; }
+  tipEl.textContent = view === TOP ? "Esc pause" : view === HD ? `tilt-shift ${tiltOn ? "on" : "off"} (T) · pixelate ${pixelFor[HD] > 1 ? "on" : "off"} (P) · Q/E camera · Esc pause` : `pixelate ${pixelFor[FP] > 1 ? "on" : "off"} (P) · Esc pause`;
 }
 
 // ---------- HUD (3D views) ----------
@@ -501,7 +549,7 @@ function drawHud() {
     if (p.cloakT > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "EMBER" }));
     // level and experience
     const xp = document.createElement("div"); xp.className = "xp"; h.appendChild(xp);
-    xp.innerHTML = `<span>Lv ${p.lvl}</span><span class="xpbar"><i style="width:${Math.round(100 * p.xp / xpToNext(p.lvl))}%"></i></span>` + (p.familiar ? `<span class="fam">familiar Lv ${p.familiar.lvl}</span>` : "");
+    xp.innerHTML = `<span>Lv ${p.lvl}</span><span class="xpbar"><i style="width:${Math.min(100, Math.round(100 * p.xp / xpToNext(p.lvl)))}%"></i></span>` + (p.familiar ? `<span class="fam">familiar Lv ${p.familiar.lvl}</span>` : "");
     // the satchel
     const bag = document.createElement("div"); bag.className = "bag"; h.appendChild(bag);
     const keys = pad.gp ? ["R3", "L3", "", ""] : ["7", "8", "9", "0"];
@@ -567,7 +615,11 @@ function onEvents() {
         else Wd.burst(e.x, e.y, 18, e.kind === "hollow" ? ["4", "3", "9", "2"] : ["7", "8", "6", "9"], 0.7, 1);
         top.burst(e.x, e.y, 16, e.kind === "hollow" ? ["4", "3", "9"] : ["7", "8", "9"]);
         break;
-      case "hit": Wd.burst(e.x, e.y, 6, ["8", "9"], 0.6, 0.8); top.burst(e.x, e.y, 6, ["8", "9"]); break;
+      case "hit": Wd.burst(e.x, e.y, 6, ["8", "9"], 0.6, 0.8); top.burst(e.x, e.y, 6, ["8", "9"]);
+        if (e.dmg) cfx.number(e.hx, e.hy, numAt(e), e.dmg, e.crit ? "crit" : e.src === "staff" ? "" : "spell");
+        if (e.src === "staff") { stopFor(e.crit ? 0.12 : 0.055); Wd.burst(e.hx ?? e.x, e.hy ?? e.y, 5, ["8", "W"], numAt(e) - 0.3, 1.4, 0.05); }
+        break;
+      case "lethal": cfx.number(e.hx, e.hy, numAt(e), e.dmg, e.crit ? "crit" : e.src === "staff" ? "" : "spell"); stopFor(e.src === "staff" ? (e.crit ? 0.14 : 0.09) : 0.035); break;
       case "collapse": Wd.burst(e.x, e.y, 14, ["7", "8", "6"], 0.5); top.burst(e.x, e.y, 10, ["7", "8"]); hint("bones", "It fell apart… but the bones are twitching. Burn them with fire or lightning before it rises!", 4.5); break;
       case "rise": hint("rose", "Skeletons get back up unless their bones are burned.", 3.5); break;
       case "burn": Wd.burst(e.x, e.y, 20, ["9", "a", "b", "8"], 0.4, 1.2); top.burst(e.x, e.y, 18, ["9", "a", "b"]); break;
@@ -579,7 +631,7 @@ function onEvents() {
         if (!e.hits && !e.quiet) hint("bolt-miss", "Chain Lightning finds the nearest enemy in front of you.", 3);
         break;
       }
-      case "heal": Wd.burst(s.p.x, s.p.y, 22, ["S", "8", "U"], 0.3, 0.8, 0.07); top.burst(s.p.x, s.p.y, 16, ["S", "8"]); toast("Heal: +1 heart", 1.6); break;
+      case "heal": Wd.burst(s.p.x, s.p.y, 22, ["S", "8", "U"], 0.3, 0.8, 0.07); top.burst(s.p.x, s.p.y, 16, ["S", "8"]); toast("Heal: +1 heart", 1.6); if (view !== FP) cfx.number(s.p.x, s.p.y, (s.p.h || 0) + 2.2, 1, "heal"); break;
       case "raise": hint("raise", "The scattered stones float up and lock together. Cross before they fall!", 3.5) || toast("The stones rise.", 1.5); break;
       case "raisewarn": toast("The floating stones are trembling…", 1.5); break;
       case "raiseend": toast("The stones drop away.", 1.5); break;
@@ -618,7 +670,7 @@ function onEvents() {
       case "wardend": toast("Your ice armor melts away.", 1.4); break;
       case "wispout": Wd.burst(e.x, e.y, 8, ["9", "a"], 1.4, 0.6, 0.05); break;
       case "thud": hint("thud", "The cracked wall doesn't budge. It's held together by a spell. Disenchant it (rite 5, cast with F).", 4); break;
-      case "dispel": Wd.dispelWave(s.p.x, s.p.y, e.aimX, e.aimY, (s.p.h || 0) + 0.9); top.burst(e.x, e.y, 14, ["4", "8"], 1.4); if (!e.found) hint("dispel", "Disenchant unmakes magic in front of you: hidden doors, spirits, conjured stone.", 3.5); break;
+      case "dispel": Wd.dispelWave(s.p.x, s.p.y, e.aimX, e.aimY, (s.p.h || 0) + 0.9); top.burst(e.x, e.y, 14, ["4", "8"], 1.4); if (e.snuffed) hint("snuffed", "The green fire is his magic too: Disenchant puts torches out.", 3.5); else if (!e.found) hint("dispel", "Disenchant unmakes magic in front of you: hidden doors, spirits, conjured stone, torches.", 3.5); break;
       case "conjure": if (e.plate) hint("plate", "The stone settles on the plate… something grinds open.", 3); else if (e.kind === "wall") hint("conjure", "Conjured stone: it blocks enemies and their fire for 10 seconds. Over slime it lays a path.", 4); break;
       case "conjurefail": toast("No room to conjure there.", 1.4); break;
       case "conjurewarn": hint("conjwarn", "Your conjured stone is fading…", 2); break;
@@ -626,6 +678,15 @@ function onEvents() {
       case "platedown": hint("platedown", "Click. The plate sinks, and the bars rise.", 3); break;
       case "plateup": toast("The plate rises. The bars drop.", 1.6); break;
       case "mapfade": setView(mapReturn); toast("Your mana is spent. The map fades.", 2); break;
+      case "button": Wd.burst(e.x, e.y, 10, ["9", "a", "8"], 1.15, 0.6, 0.05); shake = Math.max(shake, 0.2); rumble(0.3, 0.3, 200);
+        for (const [gx, gy] of e.gates) Wd.burst(gx, gy, 14, ["6", "7", "5"], 0.3, 0.9); toast(e.gates.length ? "Somewhere close, iron grinds upward." : "Click. Nothing you can see.", 2.4); break;
+      case "shelf": Wd.burst(e.x, e.y, 24, ["4", "8", "W"], 1.0, 1.1, 0.06); shake = Math.max(shake, 0.25); toast("The bookcase lifts and slides away into the wall.", 2.6); break;
+      case "nearshelf": hint("nearshelf", "Scrape marks on the floor in front of this bookcase. It's been moved before… Levitate might shift it.", 4.5); break;
+      case "nearbutton": hint("nearbutton", "A rune-stone set into the wall. Strike it with your staff, or hit it with a spell.", 4); break;
+      case "snuff": Wd.burst(e.x, e.y, 10, ["5", "6", "2"], 1.75, 0.5, 0.06); top.burst(e.x, e.y, 6, ["5", "6"]); sfx("fizzle"); break;
+      case "blackout": blackT = 1; rumble(0.3, 0.2, 500); if (!once.has("blackout")) { once.add("blackout"); setTimeout(() => narrate("The last of the green went out, and the dark was not the dark of a room. It had no walls in it."), 300); } break;
+      case "lightsup": blackT = 0; Wd.snap?.(); { const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look); }
+        if (!once.has("lightsup")) { once.add("lightsup"); setTimeout(() => narrate("When there was light again, it came from a room I had never walked to."), 700); } break;
       case "torch": Wd.burst(e.x, e.y, 14, ["9", "a", "8"], 1.6, 0.8, 0.06); top.burst(e.x, e.y, 10, ["9", "a"]); hint("torchlit", "The torch catches. Light them all to see the room.", 3); break;
       case "torchon": hint("torchon", "You hold up a flame. It lights your way, and any torch you touch. (It slowly uses mana.)", 4); break;
       case "illusion": toast("The walkway was never there…", 2); rumble(0.3, 0.2, 150); break;
@@ -642,7 +703,7 @@ function onEvents() {
       case "slam": rumble(0.5, 0.3, 160); Wd.burst(e.x, e.y, 16, ["6", "7", "5"], 0.1, 1.2); shake = Math.max(shake, 0.5); top.kick(0.8); break;
       case "urn": Wd.burst(e.x, e.y, 12, ["6", "7", "3", "4"], 0.4); top.burst(e.x, e.y, 10, ["6", "7", "4"]); break;
       case "chest": Wd.burst(e.x, e.y, 20, ["9", "8", "a"], 0.6, 1.2); top.burst(e.x, e.y, 16, ["9", "8"]); break;
-      case "hurt": rumble(0.7, 0.5, 220); post.o.hurt = 1; shake = Math.max(shake, 0.25); top.kick(0.5); break;
+      case "hurt": rumble(0.7, 0.5, 220); post.o.hurt = 1; shake = Math.max(shake, 0.25); top.kick(0.5); stopFor(0.06); if (view !== FP) cfx.number(s.p.x, s.p.y, (s.p.h || 0) + 2.2, e.dmg || 1, "hurt"); break;
       case "secret": Wd.burst(e.x, e.y, 30, ["6", "7", "5", "9"], 0.9, 1.2); top.burst(e.x, e.y, 24, ["6", "7", "9"]); toast("The cracked wall crumbles! Something lies behind it…"); shake = Math.max(shake, 0.3);
         if (e.n === 1) setTimeout(() => toast("Cracked walls carry a rune you only see up close. Is there another?", 4), 3000);
         break;
@@ -667,11 +728,11 @@ function onEvents() {
       case "morvanerage": banner("Morvane", "“Enough!”", true); shake = 0.7; rumble(0.8, 0.8, 400); Wd.burst(e.x, e.y, 50, ["9", "a", "8", "3"], 1.2, 2, 0.08); break;
       case "sealed": toast("A green seal burns across the stairs. Not while Morvane lives.", 2.6); break;
       case "morvanedown":
-        banner("Morvane Falls", "The green light in the spire goes out", true); shake = 1; rumble(1, 1, 900);
+        banner("Morvane Falls", "The green light in the spire goes out", true); shake = 1; rumble(1, 1, 900); slowT = 1.8;
         Wd.burst(e.x, e.y, 90, ["9", "a", "8", "3", "4"], 1.3, 2.6, 0.09); top.burst(e.x, e.y, 40, ["9", "a", "8"], 2);
         setTimeout(showVictory, 3800);
         break;
-      case "bossdown": banner("The Wyrm Falls", "The portcullis rises", true); shake = 0.9; rumble(1, 1, 600); setTimeout(() => toast("Something glints where it fell: a key."), 2200); break;
+      case "bossdown": banner("The Wyrm Falls", "The portcullis rises", true); shake = 0.9; slowT = 1.4; rumble(1, 1, 600); setTimeout(() => toast("Something glints where it fell: a key."), 2200); break;
       case "potion": hint("potion", "Potion stored. Press R to drink it (+2 hearts).", 3.5) || toast("Potion stored."); break;
       case "drink": toast("You drink the potion. +2 hearts"); break;
       case "fullhp": toast("You're already at full health.", 1.6); break;
@@ -752,20 +813,21 @@ const SCENES = [
 const cutEl = $("cut"), cutWords = $("cutwords");
 const cutImgs = SCENES.map((sc) => { const im = new Image(); im.src = `art/cutscene/${sc.img}.png`; im.alt = ""; cutEl.querySelector(".frame").prepend(im); return im; });
 let cut = null; // { i, chars, t, typed, done, onEnd }
-// The opening films (the same ones exported as Shorts): Morvane's entrance (shared/villain-cut.js), then the hero's
-// story (shared/hero-cut.js), which ends with him on the road to the castle... where the game begins
+// The opening: the hero's story in five painted, layered panels (shared/story-cut.js), told by him, ending on the
+// castle... where the game begins. The older films (Morvane's entrance, the hero film) stay playable as demos/Shorts.
 let villain = null; // the film playing now (named for the first one; any film)
 const FILMS = {
   villain: { make: createVillainCut, assets: loadVillainAssets("", innerHeight > innerWidth), audio: scheduleVillainAudio, len: VILLAIN_LEN },
   hero: { make: createHeroCut, assets: loadHeroAssets("", innerHeight > innerWidth), audio: scheduleHeroAudio, len: HERO_LEN },
+  story: { make: createStoryCut, assets: loadStoryAssets(""), audio: scheduleStoryAudio, len: STORY_LEN, W: STORY_W, H: STORY_H, smooth: true },
 };
-const playVillain = (onEnd) => playFilm("villain", () => playFilm("hero", onEnd));
+const playOpening = (onEnd) => playFilm("story", onEnd);
 async function playFilm(name, onEnd) {
   const F = FILMS[name], VILLAIN_LEN = F.len, scheduleVillainAudio = F.audio;
-  const vertical = innerHeight > innerWidth, W = vertical ? 270 : 480, H = vertical ? 480 : 270;
+  const vertical = innerHeight > innerWidth, W = F.W || (vertical ? 270 : 480), H = F.H || (vertical ? 480 : 270);
   const vc = F.make(W, H, await F.assets), cv = vc.canvas;
-  Object.assign(cv.style, { position: "fixed", inset: "0", margin: "auto", zIndex: 60, imageRendering: "pixelated", background: "#000" });
-  const k = Math.max(1, Math.min(innerWidth / W, innerHeight / H)); cv.style.width = W * k + "px"; cv.style.height = H * k + "px";
+  Object.assign(cv.style, { position: "fixed", inset: "0", margin: "auto", zIndex: 60, imageRendering: F.smooth ? "auto" : "pixelated", background: "#000" });
+  const k = F.smooth ? Math.min(innerWidth / W, innerHeight / H) : Math.max(1, Math.min(innerWidth / W, innerHeight / H)); cv.style.width = W * k + "px"; cv.style.height = H * k + "px";
   const back = Object.assign(document.createElement("div"), { style: "position:fixed;inset:0;background:#000;z-index:59" });
   const skip = Object.assign(document.createElement("span"), { textContent: pad.gp ? "Menu: skip" : "Esc: skip", style: "position:fixed;right:2%;top:2%;z-index:61;color:#7a64a3;font-size:.8rem;letter-spacing:.15em;text-transform:uppercase" });
   document.body.append(back, cv, skip); $("ov").hidden = true;
@@ -874,10 +936,10 @@ function narrate(text) { if (!text) return; const el = $("narr"); el.textContent
 function arriveMad() {
   const md = s.mad; styleT = 0; styleIdx = 0; slipT = 25 + Math.random() * 15; roomVisits.clear();
   if (!md) return;
-  if (md.on.narrate || md.demo) setTimeout(() => narrate(line(s.plan.side ? "side" : s.plan.winter ? "winter" : s.plan.loopStair ? "stairs" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 2600);
+  if ((md.on.narrate && Math.random() < 0.6) || md.demo) setTimeout(() => narrate(line(s.plan.side ? "side" : s.plan.winter ? "winter" : s.plan.memory ? "memory" : s.plan.loopStair ? "stairs" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 4000); // (not every floor: it says little)
   if (md.demo) setTimeout(() => toast(`Demo: ${EFFECTS[md.demo]?.desc || md.demo}`, 5), 900);
   // the tower's memories: an alternative telling at the foot of the tower, and a second when you're far up it
-  const ch = s.floor === 6 ? 1 : s.floor === 10 ? 2 : 0; // after Morvane, and high up (the opening keeps who the skeleton was to itself)
+  const ch = s.floor === 11 ? 1 : s.floor === 13 ? 2 : 0; // only after Morvane: until then he's what the opening says he is
   if (ch && !once.has("memory" + ch) && !md.demo) { once.add("memory" + ch); setTimeout(() => playMemory(ch), 1200); }
 }
 function madTick(dt) {
@@ -892,7 +954,8 @@ function madTick(dt) {
     // a flicker: for a frame or two, another look shows through
     if (md.on.flicker) { if ((flickT -= dt) <= 0) { flickT = 6 - m * 4 + Math.random() * 6; flickStyle = 1 + Math.floor(Math.random() * 3); } if (flickT > (md.demo === "flicker" ? 1.2 : 0) && flickT < 0.09 + m * 0.1) sid = flickStyle; }
     if (md.demo === "flicker" && flickT > 1.2) flickT = Math.min(flickT, 1.6);
-    if (style === "acid" || md.on.acid) { const a = md.demo === "acid" ? 1 : Math.min(1, m); warp = a; hue = Math.sin(T * 0.4) * 1.4 * a + T * 0.25 * a; chroma = 0.8 * a; trail = 0.82 * a; kalei = m > 0.9 ? 0.25 + 0.25 * Math.sin(T * 0.3) : 0; cssTop = `hue-rotate(${Math.round(hue * 57)}deg) saturate(1.6)`; }
+    // melting colours: they drift and leave faint trails, but nothing bends (the swimming and the kaleidoscope made it unplayable)
+    if (style === "acid" || md.on.acid) { const a = md.demo === "acid" ? 1 : Math.min(1, m); warp = 0; hue = Math.sin(T * 0.4) * 1.1 * a + T * 0.2 * a; chroma = 0.25 * a; trail = 0.55 * a; kalei = 0; cssTop = `hue-rotate(${Math.round(hue * 57)}deg) saturate(1.4)`; }
     if (s.plan.winter && sid === 0) sid = 5;
     style = sid;
     // the view slips by itself
@@ -929,7 +992,7 @@ function showDemos() {
 function startDemo(i) {
   const [k] = DEMO_LIST[i]; demoOpen = false;
   if (k === "memory") { playMemory(1, () => playMemory(2, () => { mode = "title"; location.reload(); })); return; }
-  introSeen = true; mode = "play"; started = true; ov.hidden = true; music("explore");
+  introSeen = true; mode = "play"; started = true; ov.hidden = true; ov.classList.remove("title"); music("explore");
   const floorN = k === "deep" ? 12 : Math.max(EFFECTS[k]?.from || 3, 8);
   const level = makeFloor(floorN, s.p, k === "deep" ? null : k);
   if (k === "deep") { for (const e of Object.keys(EFFECTS)) if (!["stairs", "winter", "mobius", "ceiling", "slip"].includes(e)) level.mad.on[e] = true; level.mad.m = 1; level.mad.styleSchedule = STYLES; }
@@ -1099,15 +1162,20 @@ function handleKey(code) {
   if (endT > 0) return;
   if (mode === "title" && demoOpen) { if (code === "ArrowDown" || code === "KeyS") demoSel = (demoSel + 1) % DEMO_LIST.length; else if (code === "ArrowUp" || code === "KeyW") demoSel = (demoSel + DEMO_LIST.length - 1) % DEMO_LIST.length; else if (code === "Enter" || code === "Space") return startDemo(demoSel); else if (code === "Escape") { demoOpen = false; location.reload(); return; } showDemos(); return; }
   if (mode === "title" && code === "KeyN") { if (!s) return; showDemos(); return; }
-  if (mode === "title" && (!introSeen || code === "KeyI")) { introSeen = true; playVillain(() => { try { localStorage.setItem("dc-intro", "1"); } catch {} music("explore"); handleKey("Enter"); }); return; }
+  if (mode === "title" && (!introSeen || code === "KeyI")) { introSeen = true; playOpening(() => { try { localStorage.setItem("dc-intro", "1"); } catch {} music("explore"); handleKey("Enter"); }); return; }
   music("explore");
   if (mode === "won") descend();
   else if (mode === "dead") { if (side) side.respawn(); else respawn(s); }
   else if (mode === "victory") music("explore");
-  else setTimeout(() => toast("Space: staff strike · K / L / ; your three spells · Q / E swing the camera · Esc: spell builder", 5.5), 2800);
-  mode = "play"; started = true; ov.hidden = true;
+  else setTimeout(() => toast("Space: staff strike · K / L / ; your three spells · F your rite · Esc: pause and spell builder", 5.5), 3600);
+  mode = "play"; started = true; ov.hidden = true; ov.classList.remove("title");
+  if (view !== floorView()) setView(floorView()); // from the title's long view, down into his eyes
 }
-document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && view === FP && !paused) { /* Esc in the browser just frees the mouse */ } });
+const pauseBtn = $("pausebtn");
+pauseBtn.addEventListener("click", (e) => { e.stopPropagation(); if (started && !paused && !picking) showPause(); pauseBtn.blur(); });
+// In first person with mouse look on, the browser takes the first Esc to free the mouse and the game never sees it:
+// so when the mouse is freed during play (not by us), pause, and one Esc always pauses.
+document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && !paused && !picking && !side && !cut && !villain && mode === "play" && !s.dead) showPause(); });
 syncViewUi();
 
 // ---------- loop ----------
@@ -1115,6 +1183,7 @@ let last = performance.now(), T = 0;
 function loop(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   pollPad(); padMenus();
+  { const hide = !(started && !paused && !picking && !villain && !cut); if (pauseBtn.hidden !== hide) pauseBtn.hidden = hide; }
   if (!paused) T += dt;
   endT = Math.max(0, endT - dt);
   cutTick(dt);
@@ -1127,12 +1196,17 @@ function loop(now) {
   const switching = tT < 1;
   if (switching) tT = Math.min(1, tT + dt / tLen);
   if (side) { if (started && !paused) { s.events = []; side.update(dt, sideInput()); onEvents(); } }
-  else if (started && !switching && !paused) { update(s, dt, readInput(dt)); onEvents(); }
+  else if (started && !switching && !paused) {
+    const simDt = hitStop > 0 ? 0 : slowT > 0 ? dt * 0.3 : dt; // the world holds still for a hit, and slows when a boss falls
+    hitStop = Math.max(0, hitStop - dt); slowT = Math.max(0, slowT - dt);
+    update(s, simDt, readInput(dt)); onEvents();
+  }
   if (started && !paused && s.p.pendingPerks > 0 && !s.dead && (perkWait -= dt) <= 0) showPerks(); // a moment after the level-up flourish
   else if (!started) s.time += dt;
   mouseMelee = mouseFire = mouseMid = wheelSpell = false;
   if (s.p.moving && view === FP && !paused) bobT += dt * 9;
   post.o.hurt = Math.max(0, post.o.hurt - dt * 2.5);
+  post.o.black += (blackT - post.o.black) * Math.min(1, dt * (blackT ? 3.5 : 1.4));
   shake = Math.max(0, shake - dt * 1.5);
   if (side) { // the painted floor draws itself; the 3D views sleep
     madTick(dt); hand.style.opacity = 0; $("cross").style.opacity = 0; $("wardglow").style.opacity = 0;
@@ -1165,9 +1239,10 @@ function loop(now) {
   else { camera.up.set(0, 1, 0); camera.lookAt(camLook); }
   madTick(dt);
   post.o.tilt = tiltOn ? 1 - fpBlend : 0;
+  post.o.band += ((s.boss === "fight" ? 0.3 : 0.08) - post.o.band) * Math.min(1, dt * 2); // in a boss fight the focus opens up, so the boss isn't lost in the blur
   // deep in the lost wood the dark closes in around you
   const lost = Wd.lostK();
-  post.o.vig = 0.7 + lost * (0.25 - fpBlend * 0.1); post.o.vr = 0.95 - lost * (0.45 - fpBlend * 0.25);
+  post.o.vig = 0.62 + lost * (0.33 - fpBlend * 0.1); post.o.vr = 0.95 - lost * (0.45 - fpBlend * 0.25);
   if (lost > 0.6 && started) hint("lostwood", "The trees close in behind you…", 3);
   lantern.intensity = fpBlend * (1.0 + Math.sin(T * 5) * 0.05);
   lantern.position.set(s.p.x - Math.cos(s.p.face) * 0.2, EYE - 0.2, s.p.y - Math.sin(s.p.face) * 0.2);
@@ -1179,6 +1254,7 @@ function loop(now) {
   const kk = Math.round(relFace / (Math.PI / 2));
   const wp = { ...s.p, dir: ["right", "down", "left", "up"][((kk % 4) + 4) % 4], aim: { x: aim.x * ca - aim.y * sa, y: aim.x * sa + aim.y * ca } };
   const hero = drawHero(wizG, globalThis.__heroPose ? { ...wp, ...globalThis.__heroPose } : wp, { ppu: HERO_PPU, t: T }); // (__heroPose: tests freeze a pose)
+  if (hero) rimLight(); // a faint cold rim round his silhouette, so he reads against dark stone
   if (hero) wizTex.userData = { size: HERO_SIZE, lift: HERO_LIFT, soft: true, orb: [hero.orb[0] * HERO_UNIT, hero.orb[1] * HERO_UNIT], glow: hero.glow }; // (the world sizes his billboard and lights his crystal from this)
   else { wizG.clearRect(0, 0, wizCv.width, wizCv.height); wizG.imageSmoothingEnabled = false; wizG.drawImage(wizardHD(wp), 0, 0, wizCv.width, wizCv.height); wizTex.userData = {}; }
   wizTex.needsUpdate = true;
@@ -1201,7 +1277,8 @@ function loop(now) {
     if (on && !b.wasOn && b.st.view === "top" && Math.hypot(s.p.x - b.x, s.p.y - b.y) < 6) hint("topalign", "From above, the walkway lines up.", 3);
     b.wasOn = on;
   }
-  Wd.tick(T, dt, camera, wizTex, camYaw);
+  Wd.tick(T, hitStop > 0 ? dt * 0.1 : dt, camera, wizTex, camYaw);
+  cfx.tick(paused ? 0 : dt, camera, s, started && !paused && !switching && (view === HD || view === FP));
   drawHud(); drawSpells();
   if (!((view === TOP || view === SIDE) && !switching)) post.render(Wd.scene, camera, T);
   if (view === SIDE || (switching && from === SIDE)) sideView.draw(s, dt, T);

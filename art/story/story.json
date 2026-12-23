@@ -1,0 +1,235 @@
+{
+ "garden": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "sky",
+    "depth": 0.0,
+    "file": "garden/0-sky.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "garden",
+    "depth": 0.45,
+    "file": "garden/1-garden.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "couple",
+    "depth": 0.8,
+    "file": "garden/2-couple.webp",
+    "x": 249,
+    "y": 242,
+    "w": 249,
+    "h": 253
+   },
+   {
+    "name": "flowers",
+    "depth": 1.25,
+    "file": "garden/3-flowers.webp",
+    "x": 0,
+    "y": 450,
+    "w": 1024,
+    "h": 126
+   }
+  ]
+ },
+ "bedside": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "room",
+    "depth": 0.0,
+    "file": "bedside/0-room.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "bed",
+    "depth": 0.42,
+    "file": "bedside/1-bed.webp",
+    "x": 433,
+    "y": 86,
+    "w": 591,
+    "h": 490
+   },
+   {
+    "name": "him",
+    "depth": 0.75,
+    "file": "bedside/2-him.webp",
+    "x": 206,
+    "y": 205,
+    "w": 389,
+    "h": 371
+   },
+   {
+    "name": "drape",
+    "depth": 1.25,
+    "file": "bedside/3-drape.webp",
+    "x": 0,
+    "y": 0,
+    "w": 75,
+    "h": 576
+   }
+  ]
+ },
+ "grave": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "sky",
+    "depth": 0.0,
+    "file": "grave/0-sky.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "oak",
+    "depth": 0.45,
+    "file": "grave/1-oak.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "him",
+    "depth": 0.78,
+    "file": "grave/2-him.webp",
+    "x": 424,
+    "y": 357,
+    "w": 134,
+    "h": 130
+   },
+   {
+    "name": "weeds",
+    "depth": 1.25,
+    "file": "grave/3-weeds.webp",
+    "x": 0,
+    "y": 461,
+    "w": 1011,
+    "h": 115
+   }
+  ]
+ },
+ "workshop": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "wall",
+    "depth": 0.0,
+    "file": "workshop/0-wall.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "shadow",
+    "depth": 0.02,
+    "file": "workshop/1-shadow.webp",
+    "x": 131,
+    "y": 0,
+    "w": 564,
+    "h": 576,
+    "live": "shadow",
+    "light": [
+     683,
+     372
+    ]
+   },
+   {
+    "name": "bench",
+    "depth": 0.42,
+    "file": "workshop/2-bench.webp",
+    "x": 0,
+    "y": 257,
+    "w": 1024,
+    "h": 319
+   },
+   {
+    "name": "him",
+    "depth": 0.75,
+    "file": "workshop/3-him.webp",
+    "x": 386,
+    "y": 41,
+    "w": 302,
+    "h": 417
+   },
+   {
+    "name": "herbs",
+    "depth": 1.25,
+    "file": "workshop/4-herbs.webp",
+    "x": 2,
+    "y": 0,
+    "w": 1022,
+    "h": 179
+   }
+  ]
+ },
+ "castle": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "sky",
+    "depth": 0.0,
+    "file": "castle/0-sky.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "forest",
+    "depth": 0.35,
+    "file": "castle/1-forest.webp",
+    "x": 0,
+    "y": 296,
+    "w": 1024,
+    "h": 280
+   },
+   {
+    "name": "pines",
+    "depth": 0.6,
+    "file": "castle/2-pines.webp",
+    "x": 0,
+    "y": 360,
+    "w": 1024,
+    "h": 216
+   },
+   {
+    "name": "him",
+    "depth": 0.82,
+    "file": "castle/3-him.webp",
+    "x": 108,
+    "y": 221,
+    "w": 321,
+    "h": 355
+   },
+   {
+    "name": "boughs",
+    "depth": 1.3,
+    "file": "castle/4-boughs.webp",
+    "x": 0,
+    "y": 0,
+    "w": 311,
+    "h": 167
+   }
+  ]
+ }
+}

@@ -19,3 +19,18 @@ screenshots/floors/
 screenshots/fx/
 screenshots/film/
 screenshots/hero/
+screenshots/look/
+screenshots/tour/
+screenshots/fight/
+screenshots/side-polish/
+screenshots/tour-after/
+screenshots/tour-v3/
+screenshots/puzzles/
+screenshots/stair/
+screenshots/snuff/
+screenshots/mirrors/
+# the opening's raw SD paintings and code-drawn sources (tools/sd_story.py remakes them), and its test stills
+art/story/raw/
+art/story/src/
+screenshots/story/
+screenshots/tour7/

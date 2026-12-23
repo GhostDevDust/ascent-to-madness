@@ -1,7 +1,7 @@
 // The castle in 3D for the HD-2D and first-person views: map x -> X, map y -> Z, floor at Y = 0, 1 tile = 1 unit.
 // Pixel-art sprites stand in the world as lit billboards; a small post pipeline adds tilt-shift, bloom and a vignette.
 import * as THREE from "three";
-import { structAt, surfaces, topAt, bridgeActive } from "./game.js";
+import { structAt, surfaces, topAt, bridgeActive, FLOAT_CLEAR, FLOAT_THICK } from "./game.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
 import { buildOutdoors } from "./outdoors.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, archmageSprite } from "./creatures.js";
@@ -15,6 +15,9 @@ import { createDragon3D } from "./dragon3d.js";
 import { loadSdSprites, sdCanvas } from "./sd-sprites.js";
 loadSdSprites();
 import { theme } from "./theme.js";
+import { addDecor } from "./decor.js";
+import { RAMP } from "./painter.js";
+const RAMP_WOOD = RAMP.wood;
 import { dragonBody, dragonBodyFacing, neckSegment, dragonHead, BODY_W, BODY_H, NECK_SOCKET, SOCKET_FRONT } from "./dragon-art.js";
 
 const nearest = (tex) => { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapNearestFilter; tex.colorSpace = THREE.SRGBColorSpace; return tex; };
@@ -69,9 +72,10 @@ export function spriteTex(canvas) {
 }
 
 // view blend: 0 = HD-2D (low near walls, bright, light fog), 1 = first person (full walls, darker, thick fog)
-const HD = { ambient: 1.0, fog: 0.022, mote: 0.05 }, FP = { ambient: 0.32, fog: 0.085, mote: 0.012 };
+// (explore also has a soft cool key light from the north-west, so walls have a lit side and a shadowed side)
+const HD = { ambient: 0.55, key: 0.7, fog: 0.022, mote: 0.05 }, FP = { ambient: 0.32, key: 0, fog: 0.085, mote: 0.012 };
 // outdoors: moonlit, a thinner violet mist so the castle looms out of it
-const OUT_HD = { ambient: 0.9, fog: 0.014 }, OUT_FP = { ambient: 0.6, fog: 0.027 };
+const OUT_HD = { ambient: 0.5, fog: 0.014 }, OUT_FP = { ambient: 0.45, fog: 0.027 };
 // deep in the lost wood: fog so thick that every spot looks like every other (that's how the loop hides its seams)
 const LOST_FP_FOG = 0.15, LOST_HD_FOG = 0.02, FOG_LOST = new (THREE.Color)(0x3b3156); // a pale violet haze: trunks loom out of it dark
 const FOG_IN = new (THREE.Color)(0x0e0a16), FOG_OUT = new (THREE.Color)(0x181330), SKY_IN = new (THREE.Color)(0x9a84c8), SKY_OUT = new (THREE.Color)(0x8a86c8);
@@ -86,9 +90,11 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   scene.fog = new THREE.FogExp2(0x0e0a16, HD.fog);
   const hemi = new THREE.HemisphereLight(0x9a84c8, 0x2a1f3d, HD.ambient);
   scene.add(hemi);
+  const keyLight = new THREE.DirectionalLight(0xc4b8ec, HD.key);
+  keyLight.position.set(-0.55, 1, -0.35); scene.add(keyLight); scene.add(keyLight.target); // a direction only: no shadows
   const cell = (x, y) => m.cells[y]?.[x];
-  const isWall = (x, y) => "#TS".includes(cell(x, y) ?? "#");
-  const open = (x, y) => { const c = cell(x, y); return c !== undefined && !"#TSb^O".includes(c); };
+  const isWall = (x, y) => "#TSj".includes(cell(x, y) ?? "#");
+  const open = (x, y) => { const c = cell(x, y); return c !== undefined && !"#TSb^OjK".includes(c); };
   const ext = (x, y) => x === m.ox && isWall(x, y); // the castle's outer west wall: always full height
 
   // ---- floor: one plane with the whole map's flagstones and carpets baked in
@@ -96,17 +102,51 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const fg = fc.getContext("2d");
   const rug = (x, y) => cell(x, y) === "r";
   const OUT_TILE = { ",": "grass", t: "grass", "+": "grass", f: "grass", L: "grass", "=": "path", "^": "forest", O: "tower", w: "forest", k: "forest" };
+  // Plain stone floor is a separate world-space flagstone material (below); this canvas only holds what's painted on
+  // top of it (carpets, the grounds outside, the void), with the plain cells left clear.
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     const seed = x * 31 + y * 17;
     const out = OUT_TILE[cell(x, y)];
-    if (cell(x, y) === "Z") { fg.drawImage(voidTile(seed), x * 16, y * 16); continue; } // the void under the endless stair
-    fg.drawImage(out ? outdoorTile(out, "wk".includes(cell(x, y)) ? 5 : seed) : rug(x, y) ? rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) }) : floorTile(seed), x * 16, y * 16);
+    if (cell(x, y) === "Z" || (s.plan.void && s.struct[`${x},${y}`]?.float)) { fg.drawImage(voidTile(seed), x * 16, y * 16); continue; } // the void under the endless stair (and under the stair itself)
+    if (out) fg.drawImage(outdoorTile(out, "wk".includes(cell(x, y)) ? 5 : seed), x * 16, y * 16);
+    else if (rug(x, y)) fg.drawImage(rugTile(seed, { n: !rug(x, y - 1), s: !rug(x, y + 1), w: !rug(x - 1, y), e: !rug(x + 1, y) }), x * 16, y * 16);
   }
   const floorTex = nearest(new THREE.CanvasTexture(fc)); floorTex.anisotropy = 8;
   const floorBump = new THREE.CanvasTexture(fc); floorBump.colorSpace = THREE.NoColorSpace;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: floorTex, bumpMap: floorBump, bumpScale: 1.2 }));
-  floor.rotation.x = -Math.PI / 2; floor.position.set(m.w / 2, 0, m.h / 2);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: floorTex, bumpMap: floorBump, bumpScale: 1.2, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(m.w / 2, 0.001, m.h / 2);
   scene.add(floor);
+  // flagstones: big worn slabs in one seamless 10 x 10 tile laid in world space (like the walls' masonry), bump-mapped,
+  // so the floor has the same hand-laid stone as the walls instead of a repeating 16 px tile
+  const FLAG = 10, FLAG_PPU = 48;
+  const flag = stoneWall(23, { mossy: 0.05, w: FLAG * FLAG_PPU, h: FLAG * FLAG_PPU, rowMin: 22, rowVar: 16, wMin: 28, wVar: 40, base: 2.5, spread: 1.9, purple: 0.42, gap: 3, bevel: 4 });
+  const flagTex = nearest(new THREE.CanvasTexture(flag.color)); flagTex.wrapS = flagTex.wrapT = THREE.RepeatWrapping; flagTex.anisotropy = 8;
+  flagTex.minFilter = THREE.LinearMipmapLinearFilter;
+  const flagBump = new THREE.CanvasTexture(flag.height); flagBump.wrapS = flagBump.wrapT = THREE.RepeatWrapping; flagBump.colorSpace = THREE.NoColorSpace;
+  flagTex.repeat.set(1 / FLAG, 1 / FLAG); flagBump.repeat.set(1 / FLAG, 1 / FLAG);
+  const flagMat = worldUV(new THREE.MeshLambertMaterial({ map: flagTex, bumpMap: flagBump, bumpScale: 1.6 }));
+  const flagFloor = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), flagMat);
+  flagFloor.rotation.x = -Math.PI / 2; flagFloor.position.set(m.w / 2, 0, m.h / 2);
+  scene.add(flagFloor);
+  // ambient occlusion, baked once: the floor darkens softly where it meets walls, pillars and shelves (and most in
+  // corners), multiplied over everything on the floor. It's what makes the rooms read as solid from above.
+  { const AOP = 8, ac = document.createElement("canvas"); ac.width = m.w * AOP; ac.height = m.h * AOP;
+    const occ = document.createElement("canvas"); occ.width = ac.width; occ.height = ac.height;
+    const og = occ.getContext("2d"); og.fillStyle = "rgba(8,4,16,0.92)";
+    for (let y = 0; y < m.h; y++) for (let x = Math.max(0, m.ox - 1); x < m.w; x++) {
+      const c = cell(x, y);
+      if (c === undefined || "wk".includes(c)) continue;
+      if ("#TSbjK".includes(c)) og.fillRect(x * AOP, y * AOP, AOP, AOP);
+      else if (c === "|") { og.beginPath(); og.arc((x + 0.5) * AOP, (y + 0.5) * AOP, AOP * 0.42, 0, Math.PI * 2); og.fill(); }
+    }
+    const ag = ac.getContext("2d"); ag.fillStyle = "#fff"; ag.fillRect(0, 0, ac.width, ac.height);
+    ag.filter = `blur(${AOP * 0.55}px)`; ag.drawImage(occ, 0, 0);
+    ag.filter = `blur(${AOP * 0.18}px)`; ag.globalAlpha = 0.5; ag.drawImage(occ, 0, 0); // a tighter, darker line right at the foot
+    const aoTex = new THREE.CanvasTexture(ac); aoTex.colorSpace = THREE.SRGBColorSpace;
+    const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, blending: THREE.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    const aoPlane = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), aoMat);
+    aoPlane.rotation.x = -Math.PI / 2; aoPlane.position.set(m.w / 2, 0.002, m.h / 2); aoPlane.renderOrder = -1;
+    scene.add(aoPlane); }
 
   // ---- walls and shelves (only the ones that touch an open cell); side UVs repeat the tile up the wall
   const boxGeo = (h) => {
@@ -131,9 +171,16 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const stones = [0, 1, 2, 3].map((i) => stoneWall(i * 97 + 11, { mossy: i === 2 ? 0.3 : 0.1 }));
   const faceTexes = stones.map((st) => rep(st.color)), bumpTexes = stones.map(bumpOf);
   const roundStoneMat = (i) => new THREE.MeshLambertMaterial({ map: faceTexes[i], bumpMap: bumpTexes[i], bumpScale: 2.2 });
-  const topMat = new THREE.MeshLambertMaterial({ map: nearest(new THREE.CanvasTexture(wallTop(5))) });
+  // the tops of the walls (what you look down on where they're cut away): the floor's slabs, darker, in world space
+  const topMat = worldUV(new THREE.MeshLambertMaterial({ map: flagTex, bumpMap: flagBump, bumpScale: 1.2, color: 0x6c6680 }));
   const wallMats = [0, 1, 2, 3].map(() => [masonry, masonry, topMat, topMat, masonry, masonry]);
-  const shelfMats = [0, 1, 2].map((i) => { const side = new THREE.MeshLambertMaterial({ map: rep(shelfTile(i * 41)) }); return [side, side, topMat, topMat, side, side]; });
+  // the top of a bookcase: dark oak boards (not stone)
+  const plankTop = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"), W = RAMP_WOOD;
+    for (let y = 0; y < 32; y += 8) { g.fillStyle = W[2 + ((y / 8) % 2)]; g.fillRect(0, y, 32, 8); g.fillStyle = W[0]; g.fillRect(0, y + 7, 32, 1); g.fillStyle = W[4]; g.fillRect(0, y, 32, 1);
+      for (let i = 0; i < 6; i++) { g.fillStyle = W[1]; g.fillRect((i * 11 + y * 3) % 32, y + 2 + (i % 4), 5, 1); } g.fillStyle = W[0]; g.fillRect((y * 5 + 9) % 32, y, 1, 7); }
+    return nearest(new THREE.CanvasTexture(c)); })();
+  const plankMat = new THREE.MeshLambertMaterial({ map: plankTop });
+  const shelfMats = [0, 1, 2].map((i) => { const side = new THREE.MeshLambertMaterial({ map: rep(shelfTile(i * 41)) }); return [side, side, plankMat, plankMat, side, side]; });
   // walls and shelves are drawn as instanced batches (one draw per material) to keep the frame cheap
   const wallSlots = [[], [], [], []], shelfSlots = [[], [], []];
   const secretWalls = [];
@@ -145,7 +192,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     if (c === "S") { const w = new THREE.Mesh(wallGeo, wallMats[(x * 7 + y * 3) % 4]); w.position.set(x + 0.5, wallH / 2, y + 0.5); scene.add(w); secretWalls.push({ w, sec: s.secrets[`${x},${y}`], low: open(x, y - 1) }); continue; }
     // cutaway: in HD-2D, walls with an open cell to the north sink into the floor so the camera can see into the room
     const behind = Math.max(0, ...[[0, 1], [1, 0], [-1, 0]].map(([dx, dy]) => { const st = structAt(s, x + dx + 0.5, y + dy + 0.5); return st ? st.h || st.to || 0 : 0; }));
-    wallSlots[(x * 7 + y * 3) % 4].push({ x, y, ext: ext(x, y), low: c !== "T" && open(x, y - 1) && !behind, minTop: behind ? behind + 0.8 : 0 });
+    wallSlots[(x * 7 + y * 3) % 4].push({ x, y, ext: ext(x, y), low: open(x, y - 1) && !behind, minTop: behind ? behind + 0.8 : 0 });
   }
   const M4 = new THREE.Matrix4();
   const batch = (geo, mat, slots, yOf) => {
@@ -156,15 +203,33 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     return im;
   };
   const wallBatches = wallSlots.map((slots, i) => ({ slots, im: batch(wallGeo, wallMats[i], slots, () => wallH / 2) }));
+  const wallSlotAt = new Map(wallSlots.flat().map((sl) => [`${sl.x},${sl.y}`, sl]));
+  // set dressing: litter, candles, banners, moonlight (decor.js; only to look at)
+  const decor = addDecor(THREE, scene, s, { cell, open, wallSunk: (x, y) => (wallSlotAt.get(`${x},${y}`)?.near || 0) > 0.5 });
+  const ZERO_M4 = new THREE.Matrix4().makeScale(0, 0, 0);
   shelfSlots.forEach((slots, i) => batch(shelfGeo, shelfMats[i], slots, () => 0.75));
   // sink walls into the floor for HD-2D (f = 0) and raise them to full height for first person (f = 1)
   const sinkFor = (top, f) => -(wallH - top) * (1 - f);
-  const lowWalls = { set(f) {
+  // In explore, walls between the camera and you sink low too (not just the south walls of rooms), each easing down
+  // or back up on its own, so a corridor wall or a thick block in front of you never hides you. near() is set per
+  // frame from where you stand and where the camera is.
+  let nearFn = () => false;
+  const placeWalls = (f, dt) => {
     for (const { slots, im } of wallBatches) {
       if (!im) continue;
-      slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(sl.ext && extFull ? wallH : Math.max(sl.low ? cutLow : HD_WALL, sl.minTop), f), sl.y + 0.5)));
-      im.instanceMatrix.needsUpdate = true;
+      let dirty = dt == null;
+      slots.forEach((sl, i) => {
+        const want = nearFn(sl) ? 1 : 0, was = sl.near ?? want;
+        sl.near = dt == null ? want : was + Math.sign(want - was) * Math.min(Math.abs(want - was), dt * 5);
+        if (dt != null && sl.near === was) return;
+        const k = sl.near * sl.near * (3 - 2 * sl.near), hi = sl.ext && extFull ? wallH : Math.max(sl.low ? cutLow : HD_WALL, sl.minTop), lo = sl.ext && extFull ? wallH : cutLow; // (a wall in front of you sinks all the way, even one kept tall for a balcony on its far side)
+        im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(hi + (lo - hi) * k, f), sl.y + 0.5)); dirty = true;
+      });
+      if (dirty) im.instanceMatrix.needsUpdate = true;
     }
+  };
+  const lowWalls = { set(f) {
+    placeWalls(f);
     if (pillarIm) { pillarSpots.forEach((sl, i) => pillarIm.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(HD_WALL, f), sl.y + 0.5))); pillarIm.instanceMatrix.needsUpdate = true; }
     if (capIm) { capSpots.forEach((sl, i) => capIm.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, sl.yy > 1 ? sl.yy + sinkFor(HD_WALL, f) : sl.yy, sl.y + 0.5))); capIm.instanceMatrix.needsUpdate = true; }
     doorSink = sinkFor(HD_WALL, f);
@@ -229,10 +294,13 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     return new THREE.SpriteMaterial({ map: spriteTex(c), fog: false });
   });
   const lampMats = flameMats.map((mt) => { const c = mt.clone(); c.fog = true; return c; });
-  const flames = [], torchSpots = [], pillarSpots = [], capSpots = [];
+  const flames = [], torchSpots = [], pillarSpots = [], capSpots = [], torchMeshes = [];
   // a torch on wall (x, y), facing open cell (x + dx, y + dy): builds its parts' matrices, returns where its flame burns
   const TORCH_LEN = 0.62, TORCH_TILT = 0.5, torchParts = [];
   const UP = new THREE.Vector3(0, 1, 0), SC1 = new THREE.Vector3(1, 1, 1);
+  // a torch on a wall that's cut away in explore (any wall with floor to its north) is hidden there: it would float in
+  // the air over the cut wall. Its light still burns, so the room is lit the same.
+  const cutT = (x, y) => open(x, y - 1) && ![[0, 1], [1, 0], [-1, 0]].some(([dx, dy]) => structAt(s, x + dx + 0.5, y + dy + 0.5));
   function torchAt(x, y, dx, dy) {
     const out = new THREE.Vector3(dx, 0, dy), face = new THREE.Vector3(x + 0.5 + dx * 0.5, 0, y + 0.5 + dy * 0.5);
     const dir = UP.clone().multiplyScalar(Math.cos(TORCH_TILT)).addScaledVector(out, Math.sin(TORCH_TILT));
@@ -240,7 +308,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const base = face.clone().addScaledVector(out, 0.05).setY(TORCH_Y - 0.36), tip = base.clone().addScaledVector(dir, TORCH_LEN);
     const mid = base.clone().addScaledVector(dir, TORCH_LEN / 2), head = tip.clone().addScaledVector(dir, -0.03);
     const band = face.clone().addScaledVector(out, 0.1).setY(base.y + 0.18), plate = face.clone().addScaledVector(out, 0.015).setY(base.y + 0.16);
-    torchParts.push({ stick: new THREE.Matrix4().compose(mid, tilt, SC1), head: new THREE.Matrix4().compose(head, tilt, SC1),
+    torchParts.push({ x, y, cut: cutT(x, y), stick: new THREE.Matrix4().compose(mid, tilt, SC1), head: new THREE.Matrix4().compose(head, tilt, SC1),
       band: new THREE.Matrix4().compose(band, flat, SC1), plate: new THREE.Matrix4().compose(plate, flat, SC1) });
     return tip;
   }
@@ -262,7 +330,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         const tip = torchAt(x, y, dx, dy);
         const fl = new THREE.Sprite(flameMats[0]); fl.scale.set(0.42, 0.42, 1);
         fl.position.set(tip.x, tip.y + 0.16, tip.z); scene.add(fl);
-        flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}` });
+        flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}`, cut: cutT(x, y) });
       }
       if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10, key: `${x},${y}` }); }
     } else if (c === "L") { // a lamp post on the road: a green flame in an iron cage
@@ -270,6 +338,18 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}`, mats: lampMats });
       torchSpots.push({ x: x + 0.5, y: 2.5, z: y + 0.5, ph: Math.random() * 10, key: `${x},${y}` });
     }
+  }
+  // the stair over the void: a lamp on an iron post at each landing (always burning; they repeat with the flights)
+  if (s.plan.stairLamps) {
+    const postGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.3, 6), postMat = new THREE.MeshLambertMaterial({ color: 0x14101c });
+    const cageGeo = new THREE.CylinderGeometry(0.09, 0.07, 0.2, 6, 1, true), cageMat = new THREE.MeshLambertMaterial({ color: 0x0c0a12, side: THREE.DoubleSide });
+    s.plan.stairLamps.forEach(([x, z, h], i) => {
+      const post = new THREE.Mesh(postGeo, postMat); post.position.set(x, h - 0.5 + 0.65, z); scene.add(post); // (from under the slab up past the tread)
+      const cage = new THREE.Mesh(cageGeo, cageMat); cage.position.set(x, h + 0.95, z); scene.add(cage);
+      const fl = new THREE.Sprite(lampMats[0]); fl.scale.set(0.34, 0.34, 1); fl.position.set(x, h + 0.98, z); scene.add(fl);
+      flames.push({ fl, ph: i * 0.7, key: "lamp", mats: lampMats, always: true });
+      torchSpots.push({ x, y: h + 1.0, z, ph: i * 0.7, key: "lamp", always: true });
+    });
   }
   pillarIm = batch(pillarGeo, pillarMat, pillarSpots, () => wallH / 2);
   capIm = batch(capGeo, capMat, capSpots, (sl) => sl.yy);
@@ -287,6 +367,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         const im = new THREE.InstancedMesh(geo, mat, n);
         torchParts.forEach((tp, i) => im.setMatrixAt(i, tp[key]));
         im.computeBoundingSphere(); scene.add(im);
+        torchMeshes.push([im, key]);
       }
     } }
 
@@ -298,8 +379,20 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const bridges = [];
   const ghostMat = new THREE.MeshBasicMaterial({ color: 0x39ff6a, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, wireframe: true });
   const deckMat = new THREE.MeshLambertMaterial({ map: rep(wallFace(311)) });
+  // a floating stair (the void floor's): slabs hanging in the dark, each in its own texture (not the world-laid masonry),
+  // so every flight looks exactly like the next and the stair's loop never shows
+  const slabMat = roundStoneMat(1), slabGeo = new THREE.BoxGeometry(1, FLOAT_THICK, 1), stepGeo = new THREE.BoxGeometry(1, FLOAT_THICK, 0.25);
   for (const [k, st] of Object.entries(s.struct)) {
     const [x, y] = k.split(",").map(Number);
+    if (st.float && (st.kind === "block" || st.kind === "stair")) {
+      if (st.kind === "block") { const b = new THREE.Mesh(slabGeo, [slabMat, slabMat, blockTopMat, slabMat, slabMat, slabMat]); b.position.set(x + 0.5, st.h - FLOAT_THICK / 2, y + 0.5); scene.add(b); continue; }
+      for (let i = 0; i < 4; i++) {
+        const y0 = y + 1 - i * 0.25, top = topAt(s, x + 0.5, y0 - 0.125);
+        const step = new THREE.Mesh(stepGeo, slabMat); step.position.set(x + 0.5, top - FLOAT_THICK / 2, y0 - 0.125); scene.add(step);
+        const tread = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 0.27), capMat); tread.position.set(x + 0.5, top, y0 - 0.125); scene.add(tread);
+      }
+      continue;
+    }
     if (st.kind === "block") {
       const side = stoneMat((x + y) % 4);
       const b = new THREE.Mesh(blockGeo(st.h), [side, side, blockTopMat, blockTopMat, side, side]);
@@ -307,7 +400,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     } else if (st.kind === "stair") {
       // four steps per cell, rising toward the stair's high end (north)
       for (let i = 0; i < 4; i++) {
-        const y0 = y + 1 - i * 0.25, top = surfaces(s, x + 0.5, y0 - 0.125)[0];
+        const y0 = y + 1 - i * 0.25, top = topAt(s, x + 0.5, y0 - 0.125);
         const step = new THREE.Mesh(new THREE.BoxGeometry(1, top, 0.25), stoneMat(1));
         step.position.set(x + 0.5, top / 2, y0 - 0.125); scene.add(step);
         const tread = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 0.27), capMat); tread.position.set(x + 0.5, top, y0 - 0.125); scene.add(tread);
@@ -363,7 +456,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const orbGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.25, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(),
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); orbGlow.visible = false; scene.add(orbGlow);
   // a fixed pool of torch lights, moved to the torches nearest the camera each frame (keeps the shader cheap)
-  const torchLights = Array.from({ length: TORCH_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 7, 1.2); scene.add(L); return L; });
+  // torchlight: the flames are bright green, but the light they throw is a paler mint, so lit stone keeps its own greys
+  // and violets (pure green light turned every wall to green glass)
+  const torchLights = Array.from({ length: TORCH_LIGHTS }, () => { const L = new THREE.PointLight(0x9cffb8, 0, 7.5, 1.25); scene.add(L); return L; });
   const shotLights = Array.from({ length: SHOT_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 4, 1.4); scene.add(L); return L; });
   const itemLights = Array.from({ length: ITEM_LIGHTS }, () => { const L = new THREE.PointLight(0x39ff6a, 0, 2.6, 2); scene.add(L); return L; });
 
@@ -399,6 +494,38 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     scene.add(mesh);
     doors.push({ d, mesh });
   }
+  // ---- buttons set into walls: a ring of dark iron round a stone with a green rune; struck, it sinks and goes dim
+  const buttons = [];
+  { const runeC = document.createElement("canvas"); runeC.width = runeC.height = 32; const g = runeC.getContext("2d");
+    g.fillStyle = "#2a2433"; g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.lineCap = "round"; g.beginPath(); g.moveTo(16, 6); g.lineTo(16, 26); g.moveTo(16, 12); g.lineTo(9, 7); g.moveTo(16, 12); g.lineTo(23, 7); g.moveTo(16, 19); g.lineTo(10, 25); g.moveTo(16, 19); g.lineTo(22, 25); g.stroke();
+    const runeTex = new THREE.CanvasTexture(runeC); runeTex.colorSpace = THREE.SRGBColorSpace;
+    const ringGeo2 = new THREE.CylinderGeometry(0.2, 0.22, 0.06, 16), stoneGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.08, 16);
+    const ringMat = new THREE.MeshLambertMaterial({ color: 0x17121f });
+    for (const b of Object.values(s.buttons || {})) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (!open(b.x + dx, b.y + dy)) continue;
+      const g = new THREE.Group(); g.position.set(b.x + 0.5 + dx * 0.5, 1.15, b.y + 0.5 + dy * 0.5); g.rotation.y = Math.atan2(dx, dy);
+      const ring = new THREE.Mesh(ringGeo2, ringMat); ring.rotation.x = Math.PI / 2; ring.position.z = 0.02; g.add(ring);
+      const mat = new THREE.MeshLambertMaterial({ map: runeTex, emissiveMap: runeTex, emissive: 0x39ff6a, emissiveIntensity: 1 });
+      const stone = new THREE.Mesh(stoneGeo, [new THREE.MeshLambertMaterial({ color: 0x2a2433 }), mat, mat]); stone.rotation.x = Math.PI / 2; stone.position.z = 0.06; g.add(stone);
+      const glow = new THREE.PointLight(0x39ff6a, 0.8, 2.2, 1.5); glow.position.z = 0.3; g.add(glow);
+      scene.add(g); buttons.push({ b, g, stone, mat, glow, wx: b.x, wy: b.y });
+    }
+  }
+  // ---- bookcases that hide doorways: a full-height painted case under a stone lintel; Levitate slides it into the wall
+  const movers = [];
+  { const kMat = new THREE.MeshLambertMaterial({ map: rep(shelfTile(7)) });
+    const im = new Image(); im.onload = () => { const t = new THREE.CanvasTexture(im); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; kMat.map = t; kMat.needsUpdate = true; }; im.src = "art/castle-side/bookcase.png";
+    const H = 2.3, caseGeo = new THREE.BoxGeometry(1, H, 0.86);
+    for (const sh of Object.values(s.shelves || {})) {
+      const facesNS = open(sh.x, sh.y - 1) || open(sh.x, sh.y + 1); // a doorway in an east-west wall: it slides east or west
+      const [sx, sy] = facesNS ? (isWall(sh.x + 1, sh.y) ? [1, 0] : [-1, 0]) : (isWall(sh.x, sh.y + 1) ? [0, 1] : [0, -1]);
+      const box = new THREE.Mesh(caseGeo, [plankMat, plankMat, plankMat, plankMat, kMat, kMat]); box.rotation.y = facesNS ? 0 : Math.PI / 2;
+      box.position.set(sh.x + 0.5, H / 2, sh.y + 0.5); scene.add(box);
+      const lintel = new THREE.Mesh(boxGeo(wallH - H), [masonry, masonry, topMat, topMat, masonry, masonry]); lintel.position.set(sh.x + 0.5, H + (wallH - H) / 2, sh.y + 0.5); scene.add(lintel);
+      movers.push({ sh, box, lintel, sx, sy, H });
+    }
+  }
 
   // ---- stairs out
   const ex = m.exit;
@@ -417,6 +544,16 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const exitPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshBasicMaterial({ map: exTex, color: theme.hex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   exitPlane.rotation.x = -Math.PI / 2; exitPlane.position.set(ex.x + 0.5, surfaces(s, ex.x + 0.5, ex.y + 0.5)[0] + 0.013, ex.y + 0.5); scene.add(exitPlane);
   const exitLight = new THREE.PointLight(0x39ff6a, 3, 4, 1.5); exitLight.position.set(ex.x + 0.5, 0.6, ex.y + 0.5); scene.add(exitLight);
+  // the void floor's stairs out: a tall column of light over them, seen across the dark once you're down there
+  // (only then: from the stair above it would give the loop away)
+  const beacon = (() => {
+    if (!s.plan.beacon) return null;
+    const c = document.createElement("canvas"); c.width = 8; c.height = 128; const g = c.getContext("2d"), gr = g.createLinearGradient(0, 128, 0, 0);
+    gr.addColorStop(0, "rgba(255,255,255,.9)"); gr.addColorStop(0.15, "rgba(255,255,255,.45)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 8, 128);
+    const mat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: theme.hex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 16, 16, 1, true), mat); m.position.set(ex.x + 0.5, 8, ex.y + 0.5); m.visible = false; scene.add(m);
+    return m;
+  })();
 
   // ---- a rune on each cracked wall: carved strokes glowing green (shown in every view)
   const runeC = document.createElement("canvas"); runeC.width = runeC.height = 128;
@@ -541,6 +678,10 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
 
   // glowing fireball sprites
   const fireSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("fire", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
+  // Morvane's fire is violet (as it is in every film): the same flame, its hue turned
+  const violetFireMats = [0, 1].map((f) => { const src = sprite("fire", f), c = document.createElement("canvas"); c.width = src.width; c.height = src.height;
+    const g = c.getContext("2d"); g.filter = "hue-rotate(150deg) saturate(1.3) brightness(1.15)"; g.drawImage(src, 0, 0);
+    return new THREE.SpriteMaterial({ map: nearest(new THREE.CanvasTexture(c)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }); });
   const myFireMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: nearest(new THREE.CanvasTexture(sprite("pfire", f))), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
   const fireSprites = new Map();
   const iceSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("ice", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -598,7 +739,8 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     view = f;
     const L = (a, b) => a + (b - a) * f;
     lowWalls.set(f);
-    ceiling.visible = f > 0.9;
+    decor.blend(f);
+    ceiling.visible = f > 0.9 && !s.plan.void; // (over the void there's only dark)
     webs.visible = f > 0.9;
     contact.visible = f > 0.9;
     motes.material.size = L(HD.mote, FP.mote);
@@ -621,17 +763,31 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const { flash } = outdoors ? outdoors.tick(t, dt, camera, fp, outK, s.p, camYaw, lostK) : { flash: 0 };
     const wantFull = s.p.x < m.ox - 0.2;
     if (wantFull !== extFull) { extFull = wantFull; lowWalls.set(view); }
+    // walls on the camera's side of you, close enough to hide you, ease down (explore only)
+    if (view < 0.5) {
+      const ux = cx - s.p.x, uz = cz - s.p.y, ul = Math.hypot(ux, uz) || 1, dx = ux / ul, dz = uz / ul, px = s.p.x, pz = s.p.y;
+      nearFn = (sl) => { const wx = sl.x + 0.5 - px, wz = sl.y + 0.5 - pz, along = wx * dx + wz * dz, side = Math.abs(wx * dz - wz * dx); return along > 0.7 && along < 9 && side < 2.2 + along * 0.55; };
+      placeWalls(view, dt);
+    }
     const mix = (a, b, k) => a + (b - a) * k;
     scene.fog.density = mix(mix(HD.fog, FP.fog, view), mix(mix(OUT_HD.fog, OUT_FP.fog, view), mix(LOST_HD_FOG, LOST_FP_FOG, view), lostK), outK) * (s.plan.fogK || 1); // some floors hide their edges in thicker fog
     hemi.intensity = mix(mix(HD.ambient, FP.ambient, view), mix(OUT_HD.ambient, OUT_FP.ambient, view), outK) + flash * 1.4;
+    keyLight.intensity = mix(HD.key, FP.key, view) * (1 - outK) * (s.plan.haze ? 0.4 : 1);
     scene.fog.color.copy(FOG_IN).lerp(FOG_OUT, outK).lerp(FOG_LOST, outK * lostK * view);
     if (s.plan.haze) { scene.fog.color.setHex(s.plan.haze); hemi.intensity *= s.plan.bright || 1; } // a floor with its own air (the hall of mirrors: pale and silvery)
     scene.background.copy(scene.fog.color);
     hemi.color.copy(SKY_IN).lerp(SKY_OUT, outK);
-    for (const f of flames) { f.fl.visible = s.lit.has(f.key); f.fl.material = (f.mats || flameMats)[Math.floor(t * 9 + f.ph) % 3]; }
+    // a torch on a wall that's sunk out of the way (in explore) goes with it: hidden, though its light still burns
+    const slotAt = (k) => wallSlotAt.get(k);
+    const torchGone = (k, cut) => !fp && (cut || (slotAt(k)?.near || 0) > 0.5);
+    for (const f of flames) { f.fl.visible = (f.always || s.lit.has(f.key)) && !torchGone(f.key, f.cut); f.fl.material = (f.mats || flameMats)[Math.floor(t * 9 + f.ph) % 3]; }
+    let torchDirty = false;
+    torchParts.forEach((tp, i) => { const gone = torchGone(`${tp.x},${tp.y}`, tp.cut); if (gone === tp.gone) return; tp.gone = gone; torchDirty = true;
+      for (const [im, key] of torchMeshes) im.setMatrixAt(i, gone ? ZERO_M4 : tp[key]); });
+    if (torchDirty) for (const [im] of torchMeshes) im.instanceMatrix.needsUpdate = true;
     // the lit torches nearest the point the camera is looking at get the real lights (unlit ones stay dark)
     const fx = fp ? cx : s.p.x, fz = fp ? cz : s.p.y;
-    const litSpots = torchSpots.filter((ts) => s.lit.has(ts.key));
+    const litSpots = torchSpots.filter((ts) => ts.always || s.lit.has(ts.key));
     litSpots.sort((a, b) => Math.hypot(a.x - fx, a.z - fz) - Math.hypot(b.x - fx, b.z - fz));
     torchLights.forEach((L, i) => {
       const ts = litSpots[i];
@@ -648,9 +804,23 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     exitPlane.rotation.z = t * 0.4; exitPlane.material.color.setHex(theme.hex); exitPlane.material.opacity = 0.75 + Math.sin(t * 3) * 0.2;
     if (Math.random() < dt * 30) fireFx.rise(exitPlane.position.x, exitPlane.position.y + 0.02, exitPlane.position.z, 0.45, 1);
     exitLight.intensity = 2.6 + Math.sin(t * 3) * 0.6; exitLight.color.setHex(theme.hex);
+    if (beacon) { const low = Math.max(0, Math.min(1, (3.5 - s.p.h) / 2)); beacon.visible = low > 0; beacon.material.opacity = low * (0.55 + 0.15 * Math.sin(t * 2)); beacon.material.color.setHex(theme.hex); beacon.rotation.y = t * 0.3; exitLight.distance = 4 + low * 6; }
     for (const { d, mesh } of doors) {
       if (d.kind === "D") { d._drop = d.open ? Math.min(wallH - 0.02, (d._drop || 0) + dt * 2.5) : 0; mesh.position.y = wallH / 2 + doorSink - d._drop; }
       else mesh.position.y = wallH / 2 + doorSink + d.t * (wallH - 0.15);
+    }
+    for (const bt of buttons) {
+      const sunk = !fp && (wallSlotAt.get(`${bt.wx},${bt.wy}`)?.near || 0) > 0.5;
+      bt.g.visible = !sunk;
+      bt.stone.position.z += ((bt.b.pressed ? 0.0 : 0.06) - bt.stone.position.z) * Math.min(1, dt * 10);
+      const k = bt.b.pressed ? 0.15 : 0.7 + 0.3 * Math.sin(t * 2.5); bt.mat.emissiveIntensity = k; bt.glow.intensity = bt.b.pressed ? 0.15 : 0.6 + 0.4 * Math.sin(t * 2.5);
+    }
+    for (const mv of movers) { // lifted a little, glowing, it slides away into the wall beside the doorway
+      if (mv.sh.moved) mv.sh.t = Math.min(1.4, (mv.sh.t || 0) + dt);
+      const k = Math.min(1, (mv.sh.t || 0) / 1.4), lift = Math.sin(Math.min(1, k * 1.2) * Math.PI) * 0.12, e = k * k * (3 - 2 * k);
+      mv.box.position.set(mv.sh.x + 0.5 + mv.sx * e * 0.98, mv.H / 2 + lift + (fp ? 0 : doorSink * (mv.H / wallH) * 0), mv.sh.y + 0.5 + mv.sy * e * 0.98);
+      mv.box.material[4].emissive?.setHex?.(mv.sh.moved && k < 1 ? 0x1a3a22 : 0x000000);
+      mv.lintel.position.y = mv.H + (wallH - mv.H) / 2 + doorSink;
     }
     for (const sw of secretWalls) {
       sw.drop = sw.sec.open ? Math.min(wallH, (sw.drop || 0) + dt * 3) : 0;
@@ -663,6 +833,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     mp.needsUpdate = true;
 
     tickBridges(dt, camYaw);
+    decor.tick(t, dt);
     // wisps hover and bob, lighting the room
     while (wispSprites.length < s.wisps.length) { const sp = new THREE.Sprite(myFlameMats[0]); sp.scale.set(0.5, 0.5, 1); scene.add(sp); wispSprites.push(sp); }
     wispSprites.forEach((sp, i) => {
@@ -741,8 +912,17 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       const size = { hollow: 2.0, skeleton: 1.8, spider: 1.3, slime: e.small ? 0.75 : 1.2, archmage: 2.7 }[e.type] || 1.25;
       const b = bbFor(e, size);
       const thread = e.type === "spider" ? threadFor(e) : null;
-      if (!e.alive) { b.hide(true); if (rings.has(e)) rings.get(e).visible = false; if (thread) thread.visible = false; continue; }
-      b.hide(false);
+      if (!e.alive) {
+        if (rings.has(e)) rings.get(e).visible = false; if (thread) thread.visible = false;
+        // dying: a white flash as it squashes down into the floor and is gone (a third of a second; the last pose stays)
+        e._gone = (e._gone || 0) + dt; const k = 1 - e._gone / 0.32;
+        if (e._bot == null) e._bot = b.mesh.position.y - size / 2;
+        if (k > 0 && e._seen) { b.hide(false); b.flash(true, 0xffffff); b.mesh.scale.set(size * (1 + (1 - k) * 0.4), size * k * k, 1); b.mesh.position.y = e._bot + size * k * k / 2; b.sh.scale.setScalar(size * 0.7 * k); }
+        else b.hide(true);
+        continue;
+      }
+      e._seen = true; e._gone = 0; e._bot = null;
+      b.hide(false); b.mesh.scale.set(size, size, 1);
       const flip = !fp && e.face < 0, moving = e.state === "walk" || e.state === "leap";
       let cv, lift = 0;
       const front = (e.type === "hollow" || e.type === "skeleton") && towardYou(e, cx, cz, s.p.x, s.p.y); // coming at you: it faces you
@@ -842,14 +1022,14 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       if (sh.kind === "flame" || sh.kind === "spit" || sh.kind === "fam") {
         let spr = fireSprites.get(sh);
         if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
-        const mats = sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : sh.kind === "fire" || sh.kind === "fam" ? myFireMats : fireSpriteMats;
+        const mats = sh.by === "morvane" ? violetFireMats : sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : sh.kind === "fire" || sh.kind === "fam" ? myFireMats : fireSpriteMats;
         spr.material = mats[Math.floor(sh.t * 14) % 2];
         const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.kind === "fam" ? 0.22 : sh.kind === "ice" ? 0.34 : sh.kind === "lift" ? 0.44 + Math.sin(sh.t * 12) * 0.04 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
         const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : sh.h;
         spr.position.set(sh.x, fy, sh.y);
         const near = Math.hypot(sh.x - cx, sh.y - cz);
         spr.visible = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
-        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(SHOT_COLOR[sh.kind] ?? (sh.kind === "fire" || sh.kind === "fam" ? theme.hex : 0x39ff6a)); if (sh.kind === "fam") L.intensity = 1.6; }
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(sh.by === "morvane" ? 0xa95bff : SHOT_COLOR[sh.kind] ?? (sh.kind === "fire" || sh.kind === "fam" ? theme.hex : 0x39ff6a)); if (sh.kind === "fam") L.intensity = 1.6; }
         if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["U", "S"], fy, 0.25, 0.05);
         if ((sh.kind === "ice" || sh.kind === "lift") && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, sh.kind === "ice" ? ["8", "7"] : ["4", "8"], fy, 0.2, 0.045);
       } else {
@@ -956,7 +1136,11 @@ void main(){ vec3 c = texture2D(tSrc, vUv).rgb * .227;
   gl_FragColor = vec4(c, 1.); }`;
 const BRIGHT = `uniform sampler2D tSrc; uniform float uThr; varying vec2 vUv;
 void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(uThr, uThr + .25, l), 1.); }`;
-const COPY = `uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tSrc, vUv); }`;
+// (the colour-space step only does anything when the target is the screen: the trails pass ends with this copy, and
+// without it the acid floors were shown in linear light, nearly black)
+const COPY = `uniform sampler2D tSrc; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tSrc, vUv);
+  #include <colorspace_fragment>
+}`;
 // madness looks: uStyle 0 as it should be, 1 a handheld long ago (4 greens), 2 four colours (CGA), 3 too real (film),
 // 5 snow light (winter). Plus uWarp (swimming), uHue (colours drifting), uChroma (split), uFlip (upside down),
 // uKalei (mirrored into a kaleidoscope), uTrail (the last frame lingers: tPrev)
@@ -968,7 +1152,7 @@ vec2 madUv(vec2 uv){
   uv += uWarp * vec2(sin(uv.y * 14. + uTime * 2.1), cos(uv.x * 11. + uTime * 1.7)) * .012;
   return uv;
 }`;
-const COMP = `uniform sampler2D tScene, tTilt, tBloom; uniform float uTilt, uFocus, uBand, uBloom, uTime, uVig, uVr, uHurt; uniform vec2 uRes; varying vec2 vUv;
+const COMP = `uniform sampler2D tScene, tTilt, tBloom; uniform float uTilt, uFocus, uBand, uBloom, uTime, uVig, uVr, uHurt, uBlack; uniform vec2 uRes; uniform vec4 uGrade; varying vec2 vUv;
 ` + MAD + `
 void main(){
   vec2 uv = madUv(vUv);
@@ -977,7 +1161,17 @@ void main(){
   float d = smoothstep(uBand, uBand + .32, abs(vUv.y - uFocus));
   c = mix(c, texture2D(tTilt, uv).rgb, d * uTilt);
   c += texture2D(tBloom, uv).rgb * uBloom;
-  if (uHue != 0.) c = hueShift(c, uHue);
+  if (uHue != 0.) { float l0 = dot(c, vec3(.2126, .7152, .0722)); c = max(hueShift(c, uHue), 0.); c *= min(4., l0 / max(dot(c, vec3(.2126, .7152, .0722)), 1e-4)); } // colours drift, brightness stays (green turned violet was going black)
+  // the grade (normal and winter looks only): exposure, contrast about mid-grey (deeper darks, brighter stone where the
+  // light falls), a little more colour, and a soft shoulder so glows don't clip flat
+  if (uGrade.w > 0. && (uStyle < .5 || uStyle > 4.5)) {
+    vec3 g = max(c * uGrade.x, 0.);
+    g = .18 * pow(g / .18, vec3(uGrade.y));
+    float gl = dot(g, vec3(.2126, .7152, .0722));
+    g = max(mix(vec3(gl), g, uGrade.z), 0.);
+    g = g / (1. + max(g - .8, 0.) * .7);
+    c = mix(c, g, uGrade.w);
+  }
   float L = dot(c, vec3(.3, .59, .11)), Lq = clamp(pow(L, .55) * 1.35, 0., .999); // the castle is dark: lift it before cutting it to a few shades
   float dith = (fract((gl_FragCoord.x + gl_FragCoord.y * 2.) * .25) - .375) * .12;
   if (uStyle > .5 && uStyle < 1.5) { vec2 fc = mod(floor(gl_FragCoord.xy / 3.), 2.); float bay = (fc.x * 2. + fc.y * 3.) - floor((fc.x * 2. + fc.y * 3.) / 4.) * 4.; float q = floor(clamp(pow(L, .5) * 1.6 - .3 + (bay / 4. - .375) * .3, 0., .999) * 4.); /* the handheld: stretched, with an ordered dither */ c = q < 1. ? vec3(.06, .22, .06) : q < 2. ? vec3(.19, .38, .19) : q < 3. ? vec3(.55, .67, .06) : vec3(.61, .74, .06); }
@@ -991,6 +1185,7 @@ void main(){
   c = mix(c, vec3(.22, 1., .42), uHurt * smoothstep(.25, .8, r) * .5);
   c += (fract(sin(dot(floor(vUv * uRes) + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * (uStyle > 2.5 && uStyle < 3.5 ? .07 : .012);
   if (uTrail > 0.) c = max(c, texture2D(tPrev, vUv).rgb * uTrail);
+  c *= 1. - uBlack; // the dark that falls when every light in a room is out
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
 }`;
@@ -998,7 +1193,7 @@ void main(){
 export class Post {
   constructor(renderer, opts = {}) {
     this.r = renderer;
-    this.o = Object.assign({ tilt: 0, focus: 0.5, band: 0.1, bloom: 1.0, thr: 0.55, vig: 0.65, vr: 0.95, pixel: 1, hurt: 0 }, opts);
+    this.o = Object.assign({ tilt: 0, focus: 0.5, band: 0.1, bloom: 1.0, thr: 0.55, vig: 0.65, vr: 0.95, pixel: 1, hurt: 0, black: 0, grade: [1.3, 1.22, 1.12, 1] }, opts);
     const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter });
     this.rtScene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
@@ -1006,7 +1201,7 @@ export class Post {
     this.blur = mk(BLUR, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.bright = mk(BRIGHT, { tSrc: { value: null }, uThr: { value: this.o.thr } });
     this.copy = mk(COPY, { tSrc: { value: null } });
-    this.comp = mk(COMP, { tScene: { value: null }, tTilt: { value: null }, tBloom: { value: null }, uTilt: { value: 0 }, uFocus: { value: 0.5 }, uBand: { value: 0.1 }, uBloom: { value: 1 }, uTime: { value: 0 }, uVig: { value: 0.6 }, uVr: { value: 0.95 }, uHurt: { value: 0 }, uRes: { value: new THREE.Vector2() },
+    this.comp = mk(COMP, { tScene: { value: null }, tTilt: { value: null }, tBloom: { value: null }, uTilt: { value: 0 }, uFocus: { value: 0.5 }, uBand: { value: 0.1 }, uBloom: { value: 1 }, uTime: { value: 0 }, uVig: { value: 0.6 }, uVr: { value: 0.95 }, uHurt: { value: 0 }, uRes: { value: new THREE.Vector2() }, uGrade: { value: new THREE.Vector4() }, uBlack: { value: 0 },
       uStyle: { value: 0 }, uWarp: { value: 0 }, uHue: { value: 0 }, uChroma: { value: 0 }, uFlip: { value: 0 }, uKalei: { value: 0 }, uTrail: { value: 0 }, uMad: { value: 0 }, tPrev: { value: null } });
     this.mad = { style: 0, warp: 0, hue: 0, chroma: 0, flip: 0, kalei: 0, trail: 0 };
     this.e = rt(); this.f = rt(); // ping-pong for trails
@@ -1044,7 +1239,7 @@ export class Post {
     this.blurPair(this.c, this.d, 1, 3);
     const u = this.comp.uniforms;
     u.tScene.value = this.rtScene.texture; u.tTilt.value = this.a.texture; u.tBloom.value = this.c.texture;
-    u.uTilt.value = o.tilt; u.uFocus.value = o.focus; u.uBand.value = o.band; u.uBloom.value = o.bloom; u.uTime.value = t % 100; u.uVig.value = o.vig; u.uVr.value = o.vr; u.uHurt.value = o.hurt;
+    u.uTilt.value = o.tilt; u.uFocus.value = o.focus; u.uBand.value = o.band; u.uBloom.value = o.bloom; u.uTime.value = t % 100; u.uVig.value = o.vig; u.uVr.value = o.vr; u.uHurt.value = o.hurt; u.uGrade.value.fromArray(o.grade); u.uBlack.value = o.black;
     const md = this.mad;
     u.uStyle.value = md.style; u.uWarp.value = md.warp; u.uHue.value = md.hue; u.uChroma.value = md.chroma; u.uFlip.value = md.flip; u.uKalei.value = md.kalei; u.uTrail.value = md.trail;
     if (md.trail > 0) { // render into one buffer while reading the last frame from the other, then show it

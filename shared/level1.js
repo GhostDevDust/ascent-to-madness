@@ -66,11 +66,11 @@ const OUTSIDE = [
 
 const CASTLE = [
   "######################################",
-  "##################T###T######T####T###",
-  "################l........###........##",
-  "################......x..###.....X..##",
-  "###############T.bbb.bbb.SF#..rrr...##",
-  "################....s....###..rrr...##",
+  "############T#####T###T######T####T###",
+  "##########.....#l........###........##",
+  "##########.C...K......x..###.....X..##",
+  "##########.....T.bbb.bbb.SF#..rrr...##",
+  "##########...u.#....s....###..rrr...##",
   "################..x......###..rrr...##",
   "###T####T###T###.bbb.bbb.T#####.######",
   "##v...........##.......h.####T#D#T####",
@@ -84,14 +84,14 @@ const CASTLE = [
   "#####.######.#####T###T####...rrr...##",
   "#####.######.###u..BCB..U#T...rrr...T#",
   "###T#.#T####.###....B.s..T#...rrr...##",
-  "##u......###.###..s......##.|.rrr.|.##",
+  "##u......###.###..s......j#.|.rrr.|.##",
   "##.......###......|...|..##...rrr...##",
   "..........######..........G...rrr...##", // the castle gate: the road runs in through the west wall here
   "#T.......T######.........##........p##",
   "##.......######T.o..s....#############",
   "##u.....U#######u.......u#############",
-  "#####S################################",
-  "#####H################################",
+  "#####S################J###############",
+  "#####H###############p.###############",
   "#####H########T###T###T###############",
   "#####H######.C.....s.....#############",
   "####TH######.............#############",
@@ -127,15 +127,16 @@ export const MAP = Array.from({ length: H }, (_, y) => {
 const CASTLE_ROOMS = [
   { name: "The Crypt Gate", x0: 2, y0: 19, x1: 8, y1: 24, spawn: [5.5, 22.5] },
   { name: "Hall of Pillars", x0: 2, y0: 8, x1: 13, y1: 15, spawn: [5.5, 14.5] },
+  { name: "The Reading Room", x0: 10, y0: 2, x1: 14, y1: 5, spawn: [12.5, 4.5], kind: "library" },
   { name: "The Silent Library", x0: 16, y0: 2, x1: 24, y1: 9, spawn: [16.5, 8.5], hint: "Dust and old books. The east wall looks… newer. A rune glows on it: cast Disenchant (pick it with 5, cast with F)." },
   { name: "The Ossuary", x0: 16, y0: 17, x1: 24, y1: 24, spawn: [16.5, 20.5], hint: "A chest sits caged behind bars. In the far corner, a worn stone plate…" },
   { name: "Chapel of Bones", x0: 27, y0: 9, x1: 35, y1: 22, spawn: [24.5, 21.5], boss: true },
-  { name: "The Folded Stair", x0: 12, y0: 28, x1: 24, y1: 37, spawn: [12.5, 33.5], hint: "Two stairways that never quite meet… Swing the camera with Q / E until the near one lines up, or lift the stones with Levitate." },
+  { name: "The Folded Stair", x0: 12, y0: 28, x1: 24, y1: 37, spawn: [12.5, 33.5], hint: "Two stairways that never quite meet. The stones of the walkways lie scattered below… something could lift them." },
   { name: "The Stair Vault", x0: 28, y0: 2, x1: 35, y1: 6, spawn: [31.5, 6.5] },
 ];
 export const ROOMS = [
   { name: "The Graveyard Road", x0: 0, y0: 0, x1: OX - 1, y1: H - 1, spawn: [LW + 4.5, OY + 22.5], outdoor: true,
-    hint: "The castle gate stands open to the east. Esc opens the spell builder: give each of your three spell buttons an element and a shape." },
+    hint: "The castle gate stands open to the east. Many have gone through it. The few who came back were never the same." },
   ...CASTLE_ROOMS.map((r) => ({ ...r, x0: r.x0 + OX, x1: r.x1 + OX, y0: r.y0 + OY, y1: r.y1 + OY, spawn: [r.spawn[0] + OX, r.spawn[1] + OY] })),
 ];
 
@@ -158,7 +159,7 @@ export const STRUCTURES = CASTLE_STRUCTURES.map((st) => ({ ...st, ...(st.edge !=
 function rect(x0, y0, x1, y1) { const out = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push([x, y]); return out; }
 
 // What's inside each chest (others hold the runed staff)
-export const CHEST_CONTENTS = { [`${13 + OX},${28 + OY}`]: "heart" };
+export const CHEST_CONTENTS = { [`${13 + OX},${28 + OY}`]: "heart", [`${11 + OX},${3 + OY}`]: "heart" };
 
 // Torches already burning when you arrive (the rest are dark until you light them)
 export const LIT_ROOMS = ["The Crypt Gate", "The Stair Vault"];

@@ -349,7 +349,7 @@ export function buildOutdoors(scene, s, { wallH, stoneMat, roundStoneMat = stone
     moon.position.copy(MOON_DIR).multiplyScalar(58);
     halo.position.copy(moon.position).multiplyScalar(1.01);
     for (const c of clouds) { c.a += c.v * dt; camRel.set(Math.cos(c.a) * Math.cos(c.el), Math.sin(c.el), Math.sin(c.a) * Math.cos(c.el)).multiplyScalar(56); c.sp.position.copy(camRel); }
-    moonLight.intensity = (outK * (fp ? 1.1 : 0.8) + flash * 2.5) * (1 - lostK);
+    moonLight.intensity = (outK * (fp ? 1.1 : 1.15) + flash * 2.5) * (1 - lostK);
     // HD-2D: anything tall between the camera and you sinks out of the way, like the castle walls do
     const hd = !fp;
     // trees on the camera's side of you sink out of sight, so the wood never hides the wizard
@@ -370,7 +370,7 @@ export function buildOutdoors(scene, s, { wallH, stoneMat, roundStoneMat = stone
       for (const c of tw.group.children) if (c.userData.top) c.visible = tw.sink > 0.6;
     }
     for (const ms of mist) ms.sp.position.x = ms.x0 + Math.sin(t * ms.sp0 + ms.ph) * 1.6;
-    mistMat.opacity = (fp ? 0.035 : 0.05) + 0.02 * Math.sin(t * 0.3);
+    mistMat.opacity = (fp ? 0.035 : 0.016) + (fp ? 0.02 : 0.008) * Math.sin(t * 0.3); // (in explore the billboards face the camera and stack into a wall: keep them faint)
     for (const b of bats) {
       const a = t * b.w + b.ph;
       b.sp.position.set(b.c[0] + Math.cos(a) * b.r, b.h + Math.sin(t * 1.3 + b.ph) * 0.6, b.c[1] + Math.sin(a) * b.r * 0.8);

@@ -152,7 +152,7 @@ export function createFpStaff(THREE) {
     // the smear: sample the head and a point down the shaft (in sway space) while swinging, and let it fade
     root.updateMatrixWorld(true);
     inv.copy(sway.matrixWorld).invert();
-    head.getWorldPosition(tmpA).applyMatrix4(inv); tmpB.set(0, 0.45, 0); staff.localToWorld(tmpB).applyMatrix4(inv);
+    head.getWorldPosition(tmpA).applyMatrix4(inv); tmpB.set(0, 0.6, 0); staff.localToWorld(tmpB).applyMatrix4(inv); // (a narrow blade of light off the head, not a slab)
     for (const sm of samples) sm[6] += dt;
     if (p.melee > 0) samples.unshift([tmpA.x, tmpA.y + 0.12, tmpA.z, tmpB.x, tmpB.y, tmpB.z, 0]);
     while (samples.length > TRAIL || (samples.length && samples[samples.length - 1][6] > 0.16)) samples.pop();
@@ -161,8 +161,8 @@ export function createFpStaff(THREE) {
       const sm = samples[Math.min(i, samples.length - 1)];
       if (!sm) { trailCol.fill(0); break; }
       trailPos.set([sm[0], sm[1], sm[2], sm[3], sm[4], sm[5]], i * 6);
-      const a = samples.length > 1 && i < samples.length ? (1 - i / TRAIL) * (1 - sm[6] / 0.16) * 0.9 : 0;
-      trailCol.set([cA.r * 2, cA.g * 2, cA.b * 2, a, cB.r, cB.g, cB.b, 0], i * 8);
+      const a = samples.length > 1 && i < samples.length ? Math.pow(1 - i / TRAIL, 1.5) * (1 - sm[6] / 0.16) * 0.75 : 0;
+      trailCol.set([cA.r * 1.5, cA.g * 1.5, cA.b * 1.5, a, cB.r, cB.g, cB.b, 0], i * 8);
     }
     trailGeo.attributes.position.needsUpdate = trailGeo.attributes.color.needsUpdate = true;
   }

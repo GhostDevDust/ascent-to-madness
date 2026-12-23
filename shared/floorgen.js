@@ -6,7 +6,7 @@
 // floor 1 is the handmade castle; tier goes up by one every 2 or 3 floors after that (3, 2, 3, 2…)
 export const tierOf = (floor) => Math.floor((floor - 1) * 0.4);
 // Morvane waits on this floor, in his throne room (the stairs down are behind him)
-export const THRONE = 5;
+export const THRONE = 10;
 
 function rng(seed) {
   let s = (seed * 2654435761) >>> 0 || 1;
@@ -69,6 +69,16 @@ export function generateFloor(floor, player, seed = (Math.random() * 1e9) | 0) {
       for (let y = rm.y0; y <= rm.y1; y++) set(rm.cx, y, "r");
       enemies.push({ rm, type: "M", at: [rm.cx, rm.y0 + 2] });
       return;
+    }
+    // the shape of the room: big rooms often lose their corners (they read as rooms, not boxes)
+    if (w >= 6 && h >= 5 && r() < 0.55) for (const [x, y] of [[rm.x0, rm.y0], [rm.x1, rm.y0], [rm.x0, rm.y1], [rm.x1, rm.y1]]) set(x, y, "#");
+    // plain rooms get something to walk around (never on the room's edge, so every way in stays joined; the
+    // corridors are carved after this, through anything in their way)
+    if (kind === "plain" && w >= 6 && h >= 5) {
+      const f = r();
+      if (f < 0.3 && w >= 7 && h >= 6) for (const [x, y] of [[rm.x0 + 1, rm.y0 + 1], [rm.x1 - 1, rm.y0 + 1], [rm.x0 + 1, rm.y1 - 1], [rm.x1 - 1, rm.y1 - 1]]) set(x, y, "|"); // a ring of four columns
+      else if (f < 0.55) for (let y = rm.cy - 1; y <= rm.cy + 1; y++) for (let x = rm.cx - 1; x <= rm.cx + 1; x++) set(x, y, "r");           // a square of carpet, a dais
+      else if (f < 0.75 && i !== start) for (let k = ri(2, 3); k > 0; k--) { const x = ri(rm.x0 + 1, rm.x1 - 1), y = ri(rm.y0 + 1, rm.y1 - 1); if (!(x === rm.cx && y === rm.cy)) set(x, y, "|"); } // fallen columns
     }
     if (kind === "hall") for (let y = rm.y0 + 1; y < rm.y1; y += 3) for (let x = rm.x0 + 1; x < rm.x1; x += 3) if (y > rm.y0 && x > rm.x0) set(x, y, "|");
     if (kind === "library") for (let y = rm.y0 + 1; y < rm.y1; y += 2) for (let x = rm.x0 + 1; x < rm.x1; x++) if ((x - rm.x0) % 4 !== 0) set(x, y, "b");
@@ -139,6 +149,51 @@ export function generateFloor(floor, player, seed = (Math.random() * 1e9) | 0) {
       break;
     }
   }
+  // ---- puzzles: a gated nook whose button is in a neighbouring room, and a bookcase that Levitate slides aside to show
+  // a doorway (the early castle floors always get both, later ones sometimes). Both lead to a little treasure, never to
+  // the way on, so they can't block the floor.
+  const LINKS = {};
+  const nook = (rm, depth) => { // a wall cell on the room's side with solid rock behind it, `depth` deep
+    for (let tries = 0; tries < 60; tries++) {
+      const side = ri(0, 3), [dx, dy] = [[0, -1], [0, 1], [-1, 0], [1, 0]][side];
+      const x = side < 2 ? ri(rm.x0 + 1, rm.x1 - 1) : side === 2 ? rm.x0 - 1 : rm.x1 + 1, y = side >= 2 ? ri(rm.y0 + 1, rm.y1 - 1) : side === 0 ? rm.y0 - 1 : rm.y1 + 1;
+      const cells = Array.from({ length: depth + 1 }, (_, k) => [x + dx * k, y + dy * k]);
+      const ok = cells.every(([cx, cy]) => at(cx, cy) === "#" && [[-dy, dx], [dy, -dx]].every(([sx, sy]) => at(cx + sx, cy + sy) === "#")) && at(x + dx * (depth + 1), y + dy * (depth + 1)) === "#" && walk(at(x - dx, y - dy));
+      if (ok) return { x, y, dx, dy, cells };
+    }
+    return null;
+  };
+  const prize = () => (missing.length && r() < 0.5 ? { scroll: missing.shift() } : { chest: r() < 0.35 ? "heart" : "potion" });
+  const place = (n, [px, py]) => { const pz = prize(); if (pz.scroll) ITEMS.push({ type: "scroll", spell: pz.scroll, x: px + 0.5, y: py + 0.5 }); else { set(px, py, "C"); CHEST_CONTENTS[`${px},${py}`] = pz.chest; } };
+  const early = floor <= 4;
+  if (!throne && (early || r() < 0.5)) {
+    const pool = rooms.map((rm, i) => i).filter((i) => i !== start && i !== stairs);
+    for (let tries = 0; tries < 20 && pool.length; tries++) {
+      const gi = pool[ri(0, pool.length - 1)], n = nook(rooms[gi], 2);
+      if (!n) continue;
+      // the button: on a plain wall of a room joined to this one (or this one), facing into it
+      const near = edges.filter(([a, b]) => a === gi || b === gi).map(([a, b]) => (a === gi ? b : a)).filter((i) => i !== start || early);
+      const bi = near.length ? near[ri(0, near.length - 1)] : gi, B = rooms[bi], spots = [];
+      for (let x = B.x0; x <= B.x1; x++) for (const [y, oy] of [[B.y0 - 1, -1], [B.y1 + 1, 1]]) if (at(x, y) === "#" && at(x, y + oy) === "#" && at(x - 1, y) !== "." && at(x + 1, y) !== "." && walk(at(x, y - oy))) spots.push([x, y]);
+      for (let y = B.y0; y <= B.y1; y++) for (const [x, ox] of [[B.x0 - 1, -1], [B.x1 + 1, 1]]) if (at(x, y) === "#" && at(x + ox, y) === "#" && at(x, y - 1) !== "." && at(x, y + 1) !== "." && walk(at(x - ox, y))) spots.push([x, y]);
+      const free = spots.filter(([x, y]) => !n.cells.some(([cx, cy]) => Math.abs(cx - x) + Math.abs(cy - y) < 2));
+      if (!free.length) continue;
+      const [bx, by] = free[ri(0, free.length - 1)];
+      set(n.x, n.y, "J"); for (const [cx, cy] of n.cells.slice(1)) set(cx, cy, ".");
+      place(1, n.cells[n.cells.length - 1]);
+      set(bx, by, "j"); LINKS[`${bx},${by}`] = [[n.x, n.y]];
+      break;
+    }
+  }
+  if (!throne && (early || r() < 0.4)) {
+    const order = rooms.map((rm, i) => i).filter((i) => i !== start && i !== stairs).sort((a, b) => (rooms[b].kind === "library") - (rooms[a].kind === "library"));
+    for (const i of order) {
+      const n = nook(rooms[i], 2); if (!n) continue;
+      set(n.x, n.y, "K"); for (const [cx, cy] of n.cells.slice(1)) set(cx, cy, ".");
+      place(2, n.cells[n.cells.length - 1]);
+      break;
+    }
+  }
   // a scroll you still lack turns up somewhere in the open if the secret didn't hold it
   if (missing.length && r() < 0.6) { const rm = rooms[ri(1, rooms.length - 1)], c = freeCell(rm); if (c) ITEMS.push({ type: "scroll", spell: missing[0], x: c[0] + 0.5, y: c[1] + 0.5 }); }
 
@@ -156,9 +211,28 @@ export function generateFloor(floor, player, seed = (Math.random() * 1e9) | 0) {
   const S = rooms[stairs]; if (throne) set(S.cx, S.y1 - 1, "X"); else set(S.cx, S.cy, "X");
   const A = rooms[start]; set(A.cx, A.cy, "P");
 
+  // a chest is solid: if one has landed in a gap that cuts you off from the stairs, move it (urns count as open
+  // here, since the staff breaks them)
+  const joined = () => {
+    const seen = new Set(), q = [[A.cx, A.cy]]; seen.add(A.cx + "," + A.cy);
+    while (q.length) { const [x, y] = q.pop(); if (at(x, y) === "X") return true;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, c = at(nx, ny), k = nx + "," + ny; if (c === undefined || seen.has(k) || "#T|b~^CjJK".includes(c)) continue; seen.add(k); q.push([nx, ny]); } }
+    return false;
+  };
+  if (!joined()) {
+    // lift every chest, then put each back where it was if that leaves the way open, or somewhere that does
+    const lifted = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (at(x, y) === "C") { const k = `${x},${y}`; lifted.push([x, y, CHEST_CONTENTS[k]]); delete CHEST_CONTENTS[k]; set(x, y, "."); }
+    for (const [x, y, content] of lifted) {
+      let spot = [x, y]; set(x, y, "C");
+      if (!joined()) { set(x, y, "."); spot = null;
+        for (let t = 0; t < 60 && !spot; t++) { const c = freeCell(rooms[ri(1, rooms.length - 1)]); if (!c) continue; set(c[0], c[1], "C"); if (joined()) spot = c; else set(c[0], c[1], "."); } }
+      if (spot) CHEST_CONTENTS[`${spot[0]},${spot[1]}`] = content;
+    }
+  }
   // a corridor that cut through a gargoyle's perch takes the perch too
   for (let i = STRUCTURES.length - 1; i >= 0; i--) { const [x, y] = STRUCTURES[i].cells[0]; if (at(x, y) !== "g") STRUCTURES.splice(i, 1); }
-  const ROOMS = rooms.map((rm) => ({ name: rm.name, x0: rm.x0, y0: rm.y0, x1: rm.x1, y1: rm.y1, spawn: [rm.cx + 0.5, rm.cy + 0.5], ...(rm.kind === "throne" ? { boss: "throne" } : {}) }));
+  const ROOMS = rooms.map((rm) => ({ name: rm.name, kind: rm.kind, x0: rm.x0, y0: rm.y0, x1: rm.x1, y1: rm.y1, spawn: [rm.cx + 0.5, rm.cy + 0.5], ...(rm.kind === "throne" ? { boss: "throne" } : {}) }));
   if (throne) LIT_ROOMS.push("The Throne of Morvane");
-  return { MAP: g.map((row) => row.join("")), ROOMS, STRUCTURES, LIT_ROOMS, CHEST_CONTENTS, ITEMS, OX: 0, WOOD: null, floor, tier, seed };
+  return { MAP: g.map((row) => row.join("")), ROOMS, STRUCTURES, LIT_ROOMS, CHEST_CONTENTS, ITEMS, LINKS, OX: 0, WOOD: null, floor, tier, seed };
 }

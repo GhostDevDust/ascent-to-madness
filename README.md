@@ -2,7 +2,7 @@
 
 Morvane the Mad Archmage rules the Vale of Ashmere from his enchanted castle, and the dead won't stay buried. You are the last wizard of the Order, with a stick from the wood and a little fire. Go down through the castle and end him.
 
-A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first person. Press 1, 2 or 3 at any time to switch; you stay in the same spot, facing the same way.
+A wizard in a dark castle and up a tower that gets stranger as you climb. Each floor is seen its own way: HD-2D explore, first person, side-on, an old handheld map, or an ink-print platformer.
 
 **Play:** double-click `Play.cmd` (starts a tiny local server and opens http://localhost:8091). Module scripts need http, so opening `game.html` straight from disk won't work.
 
@@ -21,17 +21,21 @@ A wizard in a dark castle, seen three ways: top-down handheld, HD-2D, and first 
 | Xbox controller | A staff · X / RT / RB the three spell buttons · LT cast rite · View next rite · B potion · left stick move · right stick look (swings the camera in HD-2D) · d-pad moves · Menu pause and spell builder. Rumbles when you're hit. |
 | HD-2D | Q / E swing the camera, T tilt-shift on/off |
 | Pixelate | P (per view) |
-| Pause / spell builder / music | Esc / Esc / M |
+| Pause / spell builder / music | Esc (or the pause button, top right) / Esc / M. In first person with mouse look on, the browser takes Esc to free the mouse; the game pauses when that happens, so one press always pauses |
 
 ## The opening
 
-Two films play the first time you start (Esc skips each; I on the title screen plays them again), then you're on the road to the castle gate:
+One film plays the first time you start (Esc skips; I on the title screen plays it again), told by the hero, then you're on the road to the castle gate. It's five painted panels in the manner of The Witcher 3's storybook cutscenes: each painting is cut into depth layers that drift apart as the camera pushes in slowly, with small live touches on top, ink-wash dissolves between panels, and one plain line of narration each (`shared/story-cut.js`, about 58 s):
 
-**1 · Morvane's entrance** (`shared/villain-cut.js`, 28 s): a skull in a graveyard, a violet pulse on the horizon, the skull's eyes catching fire, the dead rising, a rush across the land to Morvane floating over a ring of stones calling down lightning, villagers charging him and getting swatted away, his power turned on the camera, then the title.
+1. **The garden** (happiness): he kneels in the garden under the old oak and gives his wife a pink flower. Pollen, butterflies.
+2. **The bedside** (confusion): she lies ill; he holds her hand and can't make sense of it. Out of the window, far off, a castle with a violet light. A candle that won't sit still.
+3. **The grave** (despair): rain, a bare oak, a grave with no name, the pink flower on it, a crow with a violet eye.
+4. **The workshop** (malevolence): "The sickness came from the castle. From Morvane." Lit from below by a blue-violet flask, his shadow huge on the wall. Fumes.
+5. **The castle** (revenge): from behind, on a rock, hat and cloak and staff; the road climbs through the forest to the castle against the moon. Mist, bats. Then the title.
 
-**2 · The last wizard** (`shared/hero-cut.js`, 36.5 s): Brackenhollow, a warm storybook wood. The hero (black hair, your colour) lives in an old oak and coaxes a pink flower out of his garden. The pulse rolls over the hills, the birds go up, the gold drains away. Under the willow there's a grave with no name on its cross, flowers round it; the violet gets in, and a skeleton climbs out with violet light in its sockets. Then it's a **battle**, health bars and all: "A RISEN ONE BLOCKS YOUR WAY", his bar short and bright, its bar long, violet and four deep. It lunges and he blocks; it lunges again and gets through (-3); it rears up and lands a big blow (-4) that puts him on one knee with his bar nearly gone. His colour comes up round him, the staff comes round once: CRITICAL, all four of its bars empty at once, it stands a moment struck white, and comes apart. DEFEATED. In the rain he kneels by the open grave among the bones, and in the bones there's a little pink wildflower like the one he grew. Then his eyes open burning, "MORVANE.", and he walks out of the wood toward the castle. Who the skeleton was is kept back: the tower tells him (the memory films, floors 6 and 10).
+The art direction (colour script, shape language, composition) is in `docs/OPENING-STORY.md`. His colour is dusty blue, hers dusty rose, Morvane's violet. The panels come from `tools/sd_story.py`: each is drawn in code as depth layers, then Stable Diffusion paints it held to the drawing's own line art (one painting per layer, each with everything behind it, so nothing is missing when the layers slide apart), pulled back toward the drawing's colours, with his hair, faces and the pink flower put back on after. `python tools/sd_story.py src|paint|cut [scene]`; stills with `node tools/shot-story.mjs 3 12.5 ...`; watch at http://localhost:8091/film.html?film=story; video with `node tools/export-film.mjs story` (exports/opening-16x9.mp4).
 
-Both are pure functions of time drawn with the shared toolkit `shared/cine.js` (lightning, glows, smears, two-tone impact frames, lettering, the frame player and a synth for the soundtracks), so they also export as video: `node tools/export-film.mjs villain|hero|prologue [v|h]` writes `exports/<name>-short.mp4` (1080×1920, text inside the Shorts/TikTok/Reels safe area) and `exports/<name>-16x9.mp4` (1920×1080), sound levelled for social apps. Watch them at http://localhost:8091/film.html?film=villain|hero|prologue (`&h` for 16:9). Backdrops: `tools/sd_villain.py` and `tools/sd_hero.py` (same SD setup as below; the hero's wood keeps its warm colours and the film darkens it in code).
+The older films still exist as demos and Shorts: **Morvane's entrance** (`shared/villain-cut.js`, 28 s) and **The last wizard** (`shared/hero-cut.js`, 36.5 s: the pixel-art version of the hero's story, with the skeleton battle). Both are pure functions of time drawn with `shared/cine.js`, and export as video: `node tools/export-film.mjs villain|hero|prologue [v|h]` writes `exports/<name>-short.mp4` (1080×1920) and `exports/<name>-16x9.mp4` (1920×1080). Watch them at http://localhost:8091/film.html?film=villain|hero|prologue (`&h` for 16:9). Backdrops: `tools/sd_villain.py` and `tools/sd_hero.py`.
 
 The story panels below (`art/cutscene/`) are no longer part of the opening, but the code and art are kept.
 
@@ -96,7 +100,7 @@ Combos: freeze something, then hit it with the staff to shatter it. Fire thaws f
 | Rite | Mana | |
 |---|---|---|
 | Heal | 3 | +1 heart |
-| Disenchant | 2 | a wave that unmakes magic in front of you: opens cracked walls (the only way), hurts hollows, cracks gargoyles, undoes conjured stone |
+| Disenchant | 2 | a wave that unmakes magic in front of you: opens cracked walls (the only way), hurts hollows, cracks gargoyles, undoes conjured stone, and puts out torches (their green fire is his magic) on the wall ahead and beside you |
 | Enchant | 3 | conjures stone for 10 s, 1-2 tiles ahead: a wall across your path (blocks enemies and their fire), a slab path over slime, or a block on a pressure plate |
 
 You start with Heal and Disenchant. The Scroll of Enchant waits in the hidden passage behind the Crypt Gate's cracked wall. The Ossuary's chest is caged: put a conjured block on the pressure plate in the corner to lift the bars. A potion floats over the Hall of Pillars' slime pit, and another over the bog outside: freeze it, or levitate.
@@ -115,22 +119,34 @@ Only the madness can change your view, and only near the top (the *slip* effect)
 
 ## The floors
 
-Each floor has one view and one thing wrong with it, and it gets worse as you climb (`LADDER` in `shared/madness.js`, built by `makeFloor` in `shared/madfloors.js`):
+The tower in three acts, almost all of it in first person (`LADDER` in `shared/madness.js`, built by `makeFloor` in `shared/madfloors.js`). First a castle you learn: spells, simple puzzles, exploring, no tricks and no narration. Then the tricks begin, quietly, and the first floor comes back as a memory, each one a copy a step further from what happened. Morvane is at the top of that. Only after him does the tower open up (the films that make you doubt the story, other yous, views that switch by themselves, colours that melt).
 
-| Floor | View | What's wrong with it |
+| Floor | View | |
 |---|---|---|
-| 1 | explore | nothing yet: the road, the castle, the dark rooms you light, the wyrm and its key |
-| 2 | first person | **The rooms change behind you.** A gallery with no way out; while your back is to its door, the tower swaps it for an identical gallery built elsewhere (moving you and the camera, so nothing on screen changes). Turn round: the door now opens on a long hallway that wasn't there. Later, a quiet dead-end room does it again, and the door behind you opens on the room you woke in, with the stairs where you woke (`shiftFloor`, `plan.shifts`) |
-| 3 | first person | **The stair that goes up forever.** It climbs out over a black void, and it loops (every few flights it puts you back one, camera and all). The only way on is off: step off the side, land softly on the floor of the void, find the stairs down there (`stairFloor`) |
-| 4 | explore | **The hall of mirrors.** No door: a thousand identical pillars in a pale haze, and it goes on in every direction (you're kept near the middle by whole lattice steps). Two dozen other yous on the same lattice do exactly what you do. One of them stops copying you and wanders off: strike it and the mirrors break, the hall ends, and the stairs are where it stood (`mirrorFloor`, the `mirror` enemy) |
-| 5 | explore | Morvane's throne room |
-| 6 | the old handheld map | winter on the castle road, years later; the map shows rooms that aren't there; the first memory film |
-| 7 | side-on | other yous: an echo of you, a reflection, one walking your old path |
-| 8 | first person | the one-sided corridor: walk round it and you're on the ceiling |
-| 9 | the painted floor | the tower turns on its side |
-| 10 | explore | bigger on the inside, melting colours, other yous, and your eyes slip between views by themselves; the second memory film |
-| 11 | first person | everything at once |
-| 12 + | rolled | a plan and a view picked by the floor's seed, plus the usual disturbances |
+| 1 | first person | the Lower Halls: the road, the castle, the dark rooms you light, the wyrm and its key; a button that raises the Ossuary's gate, and a bookcase in the library that Levitate slides aside (the Reading Room, with a heart) |
+| 2, 3 | first person | castle floors (generated, `plan: "castle"`): rooms, a gated nook whose button is in a neighbouring room, a bookcase hiding a doorway, cracked walls, scrolls you missed |
+| 4 | first person | **the rooms change behind you** (a gallery swapped while your back is turned), and **the Crossing**: a dead end with every torch burning; put them all out and the dark takes you to a quiet room that was never joined to anything (`shiftFloor`, `plan.shifts`, `plan.snuff`) |
+| 5 | explore | **the Lower Halls, remembered**: the first floor again, seen from outside yourself, the colour gone out of it a little; what you opened stays open, the wyrm is gone (`memoryFloor`) |
+| 6 | first person | **the stair without end** (below) |
+| 7 | first person | **the hall of mirrors** |
+| 8 | the old handheld map | remembered again, years later, in snow: the castle road like an old handheld game (`winterFloor`) |
+| 9 | the painted floor | the tower turns on its side (the ink-print platformer) |
+| 10 | explore | Morvane's throne |
+| 11 | first person | after him: the first memory film, and other yous |
+| 12 | first person | bigger on the inside, and your eyes start to switch views by themselves |
+| 13 | first person | the second memory film; colours melt (no warping: that was unplayable) |
+| 14 + | rolled | a plan and a view picked by the floor's seed (no side view, no Möbius corridor; those stay in the demos) |
+
+Floors don't announce their tricks, and narration only starts after Morvane, and says little.
+
+**The stair without end (floor 6).** A steep stair (0.6 up for every tile, four steps to a tile, a landing every fourth) of floating stone slabs over a black void, a lamp on a post at each landing. It loops: after the seventh flight it puts you back one flight and down 1.8, camera and all, and everything you can see from it repeats exactly flight to flight (the slabs carry their own texture, nothing is lit far off), so the loop doesn't show. The only way on is off: step off the side, land softly, and a column of green light shows where the stairs are. You can walk under the high part of the stair (`stairFloor`; floating structures, `FLOAT_CLEAR` in game.js).
+
+## Puzzles
+
+- **Buttons** (`j` in a map: a rune-stone set into a wall). Strike it with the staff or hit it with any spell and the gate it works rises (`J`, a portcullis): the level's `LINKS` say which, or else the nearest shut gate. It glows until pressed.
+- **Bookcases that hide doorways** (`K`). Levitate (cast as yourself, or Updraft, near it, or a Lift orb at it) lifts the case and slides it away into the wall beside the doorway. There are scrape marks in front of it.
+- **Cracked walls** (`S`): Disenchant opens them. **Torches**: fire lights them, Disenchant puts them out (their green fire is Morvane's magic).
+- On generated floors a gated nook and a bookcase lead to a little treasure (a chest or a scroll you lack), never to the way on, so they can't block a floor; the stairs are always reachable (fuzzed).
 
 ## Side view (B)
 
@@ -225,6 +241,28 @@ He's a painted paper doll, not a sheet of poses (`shared/hero-rig.js`, art in `a
 - **The locked door** is the side view's painted oak door set in stone; **the library shelves** are a painted bookcase (`tools/sd_castle_side.py bookcase`, also used in the side view); the portcullis has round iron bars with spikes; **the stairs out** are a slowly turning circle of runes in your colour with motes rising off it; the **runes on cracked walls** are smooth glowing strokes.
 - Every sprite has a little light of its own (as the wizard does), so nothing goes muddy in a room's shadow, and a hit flashes the sprite near-white.
 
+## The look, and how a fight feels (polish pass)
+
+**Light and stone.** The floor is laid with big worn flagstones in one seamless world-space tile (like the walls' masonry), bump-mapped, with the old pixel tiles kept only for carpets, the grounds outside and the void. Ambient occlusion is baked once per floor: the stone darkens softly at the foot of walls, pillars and shelves, most in corners. Explore has a soft cool key light from the north-west, so walls have a lit side and a shadowed side. Torch flames are still bright green, but the light they throw is a paler mint, so lit stone keeps its own greys and violets. A colour grade (exposure, contrast about mid-grey, a little saturation, a soft shoulder on glows) runs on the normal and winter looks; the madness looks keep theirs. Bloom is calmer. Outdoors the ambient is lower and the moon stronger, and the ground mist no longer stacks into a lilac wall in explore.
+
+**Walls out of your way.** In explore, any wall between the camera and you sinks low (each eases down and back up on its own), not just the south walls of rooms, so a corridor wall or a block in front never hides you. The tops of cut walls are the floor's slabs, darker. A torch on a sunk wall is hidden with it (its light still burns). Bookcases have oak tops.
+
+**Set dressing** (`shared/decor.js`, only to look at, deterministic per floor): grit and rubble along wall feet, moss in damp corners, bones, ribs and skulls in crypts (fewer elsewhere), cracks; clusters of candles with tiny green flames and a soft pool of light in chapels, crypts and the throne room; Morvane's violet banners with a green eye on the back walls of halls, chapels and the throne room, stirring slightly; and pale moonlight slanting down from high windows in the big rooms, with a patch where it lands. Floors whose trick needs every room to look the same (the shifting galleries, the hall of mirrors, the void stair) get none.
+
+**Combat feedback** (`shared/combat-fx.js` + game.html):
+- Damage numbers pop off whatever you hit and float up (white for the staff, your colour for spells, big with a "!" for a shatter); the damage you take shows over you in explore, and a heal shows +1.
+- A thin health bar appears over anything you've hurt (not bosses: they have the top bar), with a pale chip that drains after the real bar so you see how much a hit took; it turns icy while the thing is frozen, and fades a few seconds after the last hit.
+- Hit-pause: when a staff strike lands the world holds still for a few frames (longer for a kill, longest for a shatter); being hurt holds it briefly too. When a boss falls, the world slows to a crawl for a moment.
+- A staff hit throws sparks at the point of contact; a killed creature flashes white and squashes down into the floor before it's gone. The first-person swing leaves a narrow blade of light instead of a slab.
+- In a boss fight the tilt-shift focus opens up, so the boss isn't lost in the blur. Morvane's fire is violet now (as in the films), and lights the room violet.
+- The wizard carries a faint cold rim of light, so he reads against dark stone.
+
+**Menus and messages.** The title, pause and end screens use a gothic serif (Georgia) over the castle: an engraved-looking title with diamond ornaments, the controls as key caps, messages in a framed dark panel with diamonds in your colour, banners between rules. Messages wait behind open menus. The pixel HUD is unchanged.
+
+**Fixes in the same pass.** A skeleton knocked apart now really does fall apart with its sound and its hint (the event had ended up inside a code comment). The acid floors (10, 11) were drawn nearly black (the trails pass skipped the colour-space step) and green turned violet lost its brightness; both fixed. Arriving on a floor with a wall in front of your face turns you to the longest way open (the Möbius corridor started nose to the wall). Generated floors: a chest could land in a doorway and cut you off from the stairs (about one floor in sixty); every floor is now checked and any chest that cuts the way is moved (10,000 floors fuzzed, none blocked). Rooms also vary more: big rooms often lose their corners, plain rooms get a ring of columns, a carpet dais or a few fallen columns.
+
+**Tools for this:** `node tools/tour.mjs [dir]` screenshots the title, the road, every castle room and floors 2-11 (`FLOORS=` picks); `node tools/look.mjs <name>` shoots the same dozen places every time into `screenshots/look/<name>/` with a contact sheet (`SHOTS=` picks, `TILT=0` turns tilt-shift off); `node tools/fight.mjs [dir]` puts a monster in front of you and strikes it three times, shooting frames (`ENEMY=`, `VIEW=fp`, `ACT=fire`); `node tools/grade-sweep.mjs` compares colour grades. All use headless Chrome with the GPU (about 60 fps), so they need the server running. `globalThis.__noHurt = true` in the page makes you untouchable for screenshots.
+
 ## The painted enemies
 
 Skeletons and hollows are painted by the local Stable Diffusion (`python tools/sd_enemies.py [skeleton|wraith] [--seed N]`) and used in every view (`shared/enemy-art.js`; the old drawings are the fallback). The skeleton is a real sprite sheet: a little rig in the script draws a properly proportioned skeleton in each pose (8 walk frames, a wind-up and a throw, the bone heap), SD repaints every frame with the same seed and prompt (img2img + canny ControlNet), and the drawing's own outline cuts it out. The hollows became wraiths: tall hooded things in shredded robes with nothing under the hood and long bony hands, drifting and reaching; the game ripples the rags, bobs them, trails dark smoke behind them and gives them a faint cold rim so they show in dark rooms. Warm colours SD sneaks in are pulled out (`tame()`), keeping the castle's palette. On the painted floor they're tinted the floor's sea-green.
@@ -254,6 +292,7 @@ The Graveyard Road (start, outside: a moonlit road through a dead wood and a fen
 - `shared/art.js`: palette, every sprite and tile (drawn in code from character grids), sound effects and music.
 - `shared/view-top.js`: the 160×144 top-down renderer.
 - `shared/sidescroll.js`: the painted floor: stage generator, its own platformer rules and the ink-print drawing (backdrops painted once per stage, figures drawn live).
-- `shared/world3d.js`: the three.js castle used by HD-2D and first person, plus the post-processing (tilt-shift, bloom, vignette).
+- `shared/world3d.js`: the three.js castle used by HD-2D and first person, plus the post-processing (tilt-shift, bloom, grade, vignette).
+- `shared/decor.js`: set dressing for the 3D castle (litter, candles, banners, moonlight). `shared/combat-fx.js`: damage numbers and enemy health bars over the 3D views.
 - `shared/outdoors.js`: the grounds outside in 3D: night sky, moon and clouds, the castle's west face (battlements, glowing windows, gate towers, keep, spire), instanced dead trees, graveyard, fence, lamp posts, mist, bats, distant lightning. In HD-2D, trees and gate towers between the camera and you sink out of the way, and the upper castle hides once you're inside.
 - `vendor/`: three.js 0.187.

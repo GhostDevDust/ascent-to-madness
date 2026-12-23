@@ -13,9 +13,9 @@ function rng(seed) {
 const hexToRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
 const cache = new Map();
-export function stoneWall(seed = 1, { mossy = 0.12, w = 64, h = 64 } = {}) {
+export function stoneWall(seed = 1, { mossy = 0.12, w = 64, h = 64, rowMin = 10, rowVar = 7, wMin = 13, wVar = 14, base = 3.2, spread = 2.2, purple: pk = 0.35, gap = GAP, bevel = 3 } = {}) {
   const W = w, H = h, N = W * H;
-  const key = `${seed}:${mossy}:${W}x${H}`;
+  const key = `${seed}:${mossy}:${W}x${H}:${rowMin},${rowVar},${wMin},${wVar},${base},${spread},${pk},${gap},${bevel}`;
   if (cache.has(key)) return cache.get(key);
   const r = rng(seed * 7 + 3);
   const col = new Float32Array(N * 3), hgt = new Float32Array(N);
@@ -23,14 +23,14 @@ export function stoneWall(seed = 1, { mossy = 0.12, w = 64, h = 64 } = {}) {
   // rows of stones that add up to the tile height; each row is cut into stones of varied width with a random offset
   const rows = [];
   let y = 0;
-  while (y < H) { let hRow = 10 + Math.floor(r() * 7); if (H - y - hRow < 9) hRow = H - y; rows.push([y, hRow]); y += hRow; }
+  while (y < H) { let hRow = rowMin + Math.floor(r() * rowVar); if (H - y - hRow < rowMin - 1) hRow = H - y; rows.push([y, hRow]); y += hRow; }
   let id = 0;
   const stones = [];
   for (const [ry, rh] of rows) {
     const off = Math.floor(r() * W);
     let x = 0;
     while (x < W) {
-      let sw = 13 + Math.floor(r() * 14); if (W - x - sw < 10) sw = W - x;
+      let sw = wMin + Math.floor(r() * wVar); if (W - x - sw < wMin - 3) sw = W - x;
       stones.push({ id, x0: x + off, y0: ry, w: sw, h: rh, shade: r(), tint: r(), dome: 0.5 + r() * 0.5, crack: r() < 0.22, chip: r() < 0.35, moss: r() < mossy && (H > 64 || ry + rh > H * 0.55) });
       x += sw; id++;
     }
@@ -40,15 +40,15 @@ export function stoneWall(seed = 1, { mossy = 0.12, w = 64, h = 64 } = {}) {
     for (let yy = 0; yy < st.h; yy++) for (let xx = 0; xx < st.w; xx++) {
       const px = (st.x0 + xx) % W, py = st.y0 + yy;
       // mortar: a gap along the right and bottom of each stone (so every stone is ringed by gaps across tiles)
-      if (xx >= st.w - GAP || yy >= st.h - GAP) continue;
+      if (xx >= st.w - gap || yy >= st.h - gap) continue;
       // rounded corners
-      const cw = st.w - GAP, ch = st.h - GAP;
+      const cw = st.w - gap, ch = st.h - gap;
       const corner = (xx < 1 || xx >= cw - 1) && (yy < 1 || yy >= ch - 1);
       if (corner) continue;
       const i = py * W + px;
       stoneId[i] = st.id;
       // height: domed face, falling off toward the edges, with grit
-      const ex = Math.min(xx, cw - 1 - xx) / 3, ey = Math.min(yy, ch - 1 - yy) / 3;
+      const ex = Math.min(xx, cw - 1 - xx) / bevel, ey = Math.min(yy, ch - 1 - yy) / bevel;
       const edge = Math.min(1, Math.min(ex, ey));
       let h = 0.55 + 0.45 * Math.sqrt(edge) * st.dome + (hash(px, py, seed) - 0.5) * 0.12;
       // a chipped corner
@@ -57,10 +57,10 @@ export function stoneWall(seed = 1, { mossy = 0.12, w = 64, h = 64 } = {}) {
       if (st.crack) { const cx = cw * 0.3 + (yy * 0.6) + Math.sin(yy * 0.9 + st.id) * 1.5; if (Math.abs(xx - cx) < 0.7 && yy > 1 && yy < ch - 2) h = 0.15; }
       hgt[i] = Math.max(0, h);
       // colour: each stone its own grey, some leaning purple; bevel light on top/left, shadow on bottom/right
-      const base = 3.2 + st.shade * 2.2;
-      let shadeT = base + (yy < 2 || xx < 2 ? 0.9 : 0) - (yy >= ch - 2 || xx >= cw - 2 ? 1.1 : 0) + (hash(px, py, seed + 1) - 0.5) * 0.8;
+      const b0 = base + st.shade * spread;
+      let shadeT = b0 + (yy < 2 || xx < 2 ? 0.9 : 0) - (yy >= ch - 2 || xx >= cw - 2 ? 1.1 : 0) + (hash(px, py, seed + 1) - 0.5) * 0.8;
       if (hgt[i] < 0.3) shadeT -= 1.5;
-      const ramp = st.tint < 0.35 ? purple : grey;
+      const ramp = st.tint < pk ? purple : grey;
       const k = Math.max(0, Math.min(ramp.length - 1.001, shadeT * (ramp === purple ? 0.95 : 1)));
       const a = ramp[Math.floor(k)], b = ramp[Math.ceil(k)], f = k - Math.floor(k);
       let c = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];

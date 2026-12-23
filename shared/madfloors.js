@@ -17,7 +17,7 @@ export function reachable(MAP) {
   if (sx < 0) return false;
   const q = [[sx, sy]]; seen[sy * W + sx] = 1;
   while (q.length) { const [x, y] = q.pop(); if (MAP[y][x] === "X") return true;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, c = MAP[ny]?.[nx]; if (c === undefined || seen[ny * W + nx] || "#T|bCuU~^tfOLk+".includes(c)) continue; seen[ny * W + nx] = 1; q.push([nx, ny]); } }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, c = MAP[ny]?.[nx]; if (c === undefined || seen[ny * W + nx] || "#T|bCuU~^tfOLk+jJK".includes(c)) continue; seen[ny * W + nx] = 1; q.push([nx, ny]); } }
   return false;
 }
 // carve an L-shaped passage of floor between two cells (only through walls, so rooms keep their furniture)
@@ -41,6 +41,7 @@ export function makeFloor(n, player, demo = null, seed = (Math.random() * 1e9) |
   else if (plan === "mirror") level = mirrorFloor(n, seed);
   else if (plan === "side" || mad.on.side) level = sideFloor(n, seed);
   else if (plan === "winter" || mad.on.winter) level = winterFloor(n);
+  else if (plan === "memory") level = memoryFloor(n);
   else if (plan === "mobius" || mad.on.mobius) level = mobiusFloor(n, seed);
   else {
     level = generateFloor(n, player, seed);
@@ -190,6 +191,30 @@ export function winterFloor(n) {
   };
 }
 
+// ---------- the Lower Halls, remembered ----------
+// The first floor again, a step removed: seen from outside yourself (the explore view), the colour gone out of it a
+// little. You wake just inside the gate. Everything you had to win the first time is already done: the cracked walls are
+// open, the bars are up, the wyrm is gone and the iron door stands open; the scrolls and the tome are gone (you have
+// them). The dead are still where they were. The stairs are where they were.
+export function memoryFloor(n) {
+  const OX = LEVEL1.OX, OY = LEVEL1.OY, g = grid(LEVEL1.MAP);
+  for (let y = 0; y < g.length; y++) for (let x = 0; x < g[0].length; x++) {
+    const c = g[y][x];
+    if (c === "P") g[y][x] = ",";
+    else if (c === "W" || c === "D" || c === "B" || c === "o" || c === "J" || c === "K") g[y][x] = "."; // (what you opened, you opened)
+    else if (c === "S") g[y][x] = ".";
+    else if (c === "F" || c === "e") g[y][x] = "H";
+    else if (c === "v" || c === "l") g[y][x] = ".";
+  }
+  g[OY + 22][OX + 5] = "P"; // just inside the gate
+  return {
+    MAP: g.map((r) => r.join("")),
+    ROOMS: LEVEL1.ROOMS.map((rm) => ({ ...rm, hint: undefined, boss: undefined })),
+    STRUCTURES: LEVEL1.STRUCTURES, LIT_ROOMS: LEVEL1.ROOMS.map((rm) => rm.name), CHEST_CONTENTS: Object.fromEntries(Object.keys(LEVEL1.CHEST_CONTENTS).map((k) => [k, "potion"])), ITEMS: [],
+    OX, WOOD: LEVEL1.WOOD, floor: n, tier: tierOf(n), plan: { memory: 1 },
+  };
+}
+
 // ---------- shared bits for the handmade floors below ----------
 const blank = (W, H) => Array.from({ length: H }, () => Array(W).fill("#"));
 // a room of floor ringed by wall, a torch set into the wall every third cell, pillars every `pillars` cells. The pattern
@@ -221,22 +246,25 @@ export function shiftFloor(n) {
     g[39][8 + ox] = ".";
   }
   for (let y = 40; y <= 60; y++) { g[y][42] = "."; if ((y - 40) % 4 === 2) { g[y][41] = "T"; g[y][43] = "T"; } } // the long hallway (only behind the twin)
+  // the Crossing: no way on, and every torch burning. Put them all out (Disenchant unmakes his green fire) and the dark
+  // takes you: when the lights come back you're in the quiet room, which was never joined to anything
   room(g, 36, 62, 48, 72); g[61][42] = ".";
+  for (let y = 61; y <= 73; y++) for (let x = 35; x <= 49; x++) if (g[y][x] === "T") g[y][x] = "#";
+  const crossT = [[38, 61], [46, 61], [35, 66], [49, 68], [39, 73], [45, 73]]; for (const [x, y] of crossT) g[y][x] = "T";
   g[66][39] = "s"; g[69][45] = "s"; g[71][42] = "h"; g[72][37] = "U"; g[63][47] = "p";
-  g[67][49] = "."; for (let x = 50; x <= 52; x++) g[67][x] = "."; g[67][53] = "."; // east, to the quiet room
   for (const oy of [0, DY]) { room(g, D[0], D[1] + oy, D[2], D[3] + oy); for (let y = 63; y <= 71; y++) g[y + oy][58] = "r"; g[67 + oy][53] = "."; }
   // the room you woke in, again, east of everything else; the stairs where you woke
   room(g, A[0] + AX, A[1] + AY, A[2] + AX, A[3] + AY); g[50 + AY][8 + AX] = "X";
   g[17][50] = "."; g[17][51] = "."; g[17][52] = ".";
   const R = (name, x0, y0, x1, y1, sx, sy) => ({ name, x0, y0, x1, y1, spawn: [sx + 0.5, sy + 0.5] });
   const ROOMS = [R("The Room You Woke In", ...A, 8, 49), R("The Gallery", ...B, 8, 37), R("The Gallery", B[0] + BX, B[1], B[2] + BX, B[3], 42, 37),
-    R("The Long Way Back", 42, 40, 42, 60, 42, 41), R("The Crossing", 36, 62, 48, 72, 42, 63), R("The Quiet Room", ...D, 55, 67), R("The Quiet Room", D[0], D[1] + DY, D[2], D[3] + DY, 55, 17),
+    R("The Long Way Back", 42, 40, 42, 60, 42, 41), { ...R("The Crossing", 36, 62, 48, 72, 42, 63), hint: "No way on, and every torch burning. Green fire: his fire. Disenchant unmakes his magic (5, then F)." }, R("The Quiet Room", ...D, 55, 67), R("The Quiet Room", D[0], D[1] + DY, D[2], D[3] + DY, 55, 17),
     R("The Room You Woke In", A[0] + AX, A[1] + AY, A[2] + AX, A[3] + AY, 48, 17)];
   const plan = { shifts: [
     { x0: B[0], y0: B[1], x1: B[2], y1: B[3], watch: [8.5, 39.5], away: 3, dx: BX, dy: 0, kind: "gallery" },
     { x0: D[0], y0: D[1], x1: D[2], y1: D[3], watch: [53.5, 67.5], away: 3, dx: 0, dy: DY, kind: "quiet" },
-  ] };
-  return finish(g, n, ROOMS, plan, ROOMS.map((r) => r.name).filter((nm) => nm !== "The Crossing"));
+  ], snuff: { x0: 36, y0: 62, x1: 48, y1: 72, torches: crossT.map(([x, y]) => `${x},${y}`), to: [58, 67], face: 0, kind: "crossing" } };
+  return finish(g, n, ROOMS, plan);
 }
 
 // ---------- the stair that goes up forever ----------
@@ -246,43 +274,128 @@ export function shiftFloor(n) {
 // softly, on the floor of the void, where the stairs out are.
 //   plan.loopStair (as in addEndlessStair, with no limit), plan.softFall, plan.wallH, plan.fogK
 export function stairFloor(n) {
-  const W = 40, H = 80, g = blank(W, H), PER = 4, DH = 0.45, FL = 16, yb = 68, cx = 19;
+  // A real stair: 0.6 up for every tile along (four steps to a tile), a landing every fourth tile. Everything you can
+  // see from it repeats exactly from one flight to the next (the steps are floating slabs with their own texture, a lamp
+  // on a post at each landing, nothing lit far off), so when the tower moves you back a flight, and down, nothing
+  // changes on screen. Under it, black, and the floor of the void far below.
+  const W = 40, H = 80, g = blank(W, H), PER = 4, DH = 1.8, FL = 16, yb = 68, cx = 19;
   room(g, 14, 70, 25, 76); g[74][19] = "P";
   for (let y = 4; y <= 69; y++) { g[y][cx] = "."; g[y][cx + 1] = "."; } // the stair's own cells
-  // the void, either side of the upper stair (its floor is drawn as nothing), with torches far off on its walls
+  // the void, either side of the upper stair (its floor is drawn as nothing); no torches out there: nothing to see
   for (let y = 5; y <= 55; y++) for (let x = 6; x <= 33; x++) if (x !== cx && x !== cx + 1) g[y][x] = "Z";
-  for (let y = 5; y <= 55; y++) if (y % PER === 0) { g[y][5] = "T"; g[y][34] = "T"; }
-  for (let x = 6; x <= 33; x += 4) if (x < cx - 1 || x > cx + 2) g[56][x] = "T";
-  g[6][7] = "X"; g[7][8] = "Z";
-  g[10][9] = "h"; g[14][29] = "h";
-  const STRUCTURES = [];
-  for (let i = 0; i < FL; i++) for (const x of [cx, cx + 1]) {
+  g[28][9] = "X"; g[29][10] = "Z"; // the stairs out, on the floor of the void
+  g[36][11] = "h"; g[22][27] = "h"; g[44][28] = "h";
+  const STRUCTURES = [], lamps = [];
+  for (let i = 0; i < FL; i++) {
     const edge = yb - PER * i;
-    STRUCTURES.push({ kind: "stair", from: DH * i, to: DH * (i + 1), dir: "n", edge, cells: [[x, edge - 1], [x, edge - 2], [x, edge - 3]] });
-    STRUCTURES.push({ kind: "block", h: DH * (i + 1), cells: [[x, edge - PER]] });
+    for (const x of [cx, cx + 1]) {
+      STRUCTURES.push({ kind: "stair", float: true, from: DH * i, to: DH * (i + 1), dir: "n", edge, cells: [[x, edge - 1], [x, edge - 2], [x, edge - 3]] });
+      STRUCTURES.push({ kind: "block", float: true, h: DH * (i + 1), cells: [[x, edge - PER]] });
+    }
+    lamps.push([cx - 0.06, edge - PER + 0.5, DH * (i + 1)], [cx + 2.06, edge - PER + 0.5, DH * (i + 1)]); // a lamp each side of the landing
   }
   const ROOMS = [
     { name: "The Foot of the Stair", x0: 14, y0: 70, x1: 25, y1: 76, spawn: [19.5, 73.5] },
     { name: "The Stair", x0: cx, y0: 4, x1: cx + 1, y1: 69, spawn: [cx + 0.5, 68.5], stairs: true },
-    { name: "Under the Stair", x0: 6, y0: 5, x1: 33, y1: 55, spawn: [8.5, 7.5] },
+    { name: "Under the Stair", x0: 6, y0: 5, x1: 33, y1: 55, spawn: [cx - 2.5, 40.5] },
   ];
-  const plan = { loopStair: { x0: cx, x1: cx + 2, trigY: yb - PER * 8 + 0.5, back: PER, dh: DH, max: Infinity, yb, top: 4 }, softFall: true, wallH: 9, fogK: 1.5, void: true, haze: 0x07040e, bright: 3.2 };
+  // the loop: after the seventh flight (well out over the void, 12.6 up) back one flight and down 1.8
+  const plan = { loopStair: { x0: cx, x1: cx + 2, trigY: yb - PER * 7 + 0.5, back: PER, dh: DH, max: Infinity, yb, top: 4 }, softFall: true, wallH: 32, fogK: 1.6, void: true, haze: 0x07040e, bright: 3.2, stairLamps: lamps, beacon: true };
   return { ...finish(g, n, ROOMS, plan), STRUCTURES };
 }
 
 // ---------- the hall of mirrors ----------
-// No door: you wake among a thousand identical pillars (a 96 x 96 hall, one every third tile) and every way you walk
-// it goes on, because the tower keeps moving you back toward the middle by two pillars' width (and everything with
-// you), in fog too thick to see a wall. All around you, other yous on the same lattice, doing what you do: an infinity
-// mirror. One of them isn't you. It copies you for a while, then walks off on its own. Strike it and the mirrors
-// break: the hall stops going on, and the stairs are where it stood.
-//   plan.mirror: { cx, cy, wrap, lattice, broken }
+// A mirror maze, seen through your own eyes: narrow corridors walled with tall mirrors in dark iron frames, a few
+// torches, and you in every one of them, the maze multiplied in the glass. No door, no stairs. One reflection is
+// wrong: it's a beat late, and now and then it stops copying you and turns to look at you. That mirror was a doorway:
+// strike it (the staff, or any spell) and it shatters, and the way on is behind it. Any other mirror only cracks.
+// (mirrors3d.js draws the glass and the reflections; strikeMirror in game.js is the rule.)
+//   plan.mirror: { panels, door, broken, cracks, candles }
+//     panels: { "x,y,nx,ny": 1 } every mirror: the face of wall cell (x, y) that looks into the maze along (nx, ny)
+//     door: [x, y, nx, ny] the wrong one, at the end of a dead end on the maze's edge. Its cell is "O" (solid, and not
+//       drawn as a wall: mirrors3d draws the doorway), with a short passage behind it to the room with the stairs
+//     cracks: { panel key: [[across, up], ...] } where each mirror has been struck
+//     candles: [[x, y, nx, ny]] a few candles on the floor of cell (x, y), against the mirror along (nx, ny)
 export function mirrorFloor(n, seed = 1) {
-  const S = 96, W = S + 4, g = blank(W, W), r = rng(seed + 11);
-  for (let y = 2; y < 2 + S; y++) for (let x = 2; x < 2 + S; x++) g[y][x] = (x - 2) % 3 === 1 && (y - 2) % 3 === 1 ? "|" : ".";
-  for (let i = 2; i < 2 + S; i++) if (i % 3 === 0) { g[1][i] = "T"; g[W - 2][i] = "T"; g[i][1] = "T"; g[i][W - 2] = "T"; }
-  const c = 50; g[c][c] = "P"; g[c - 6][c] = "Y"; g[3][3] = "X"; // the stairs wait, sealed, in a far corner until the mirrors break
-  for (const [dx, dy] of [[-7, 4], [8, -5], [4, 9]]) if (g[c + dy][c + dx] === ".") g[c + dy][c + dx] = r() < 0.5 ? "h" : "s"; // a few of the tower's own, drifting through
-  const ROOMS = [{ name: "The Hall of Mirrors", x0: 2, y0: 2, x1: 1 + S, y1: 1 + S, spawn: [c + 0.5, c + 0.5] }];
-  return finish(g, n, ROOMS, { mirror: { cx: c + 0.5, cy: c + 0.5, wrap: 6, lattice: 6, broken: false }, fogK: 1.7, haze: 0x8a84a8, bright: 1.5 });
+  const r = rng(seed + 11), CW = 8, CH = 7, M = 7; // maze cells across and down; the margin round it (room for the way on)
+  const W = CW * 2 + 1 + M * 2, H = CH * 2 + 1 + M * 2, g = blank(W, H);
+  const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const tile = (cx, cy) => [M + 1 + cx * 2, M + 1 + cy * 2];
+  const inMaze = (cx, cy) => cx >= 0 && cy >= 0 && cx < CW && cy < CH;
+  const exits = (cx, cy) => { const [x, y] = tile(cx, cy); return D4.filter(([dx, dy]) => g[y + dy][x + dx] === "."); };
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  // a maze carved depth-first from the middle (corridors and walls one tile thick)...
+  const start = [CW >> 1, CH >> 1], seen = new Set([start.join()]), stack = [start];
+  for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CW; cx++) { const [x, y] = tile(cx, cy); g[y][x] = "."; }
+  while (stack.length) {
+    const [cx, cy] = stack[stack.length - 1];
+    const next = D4.filter(([dx, dy]) => inMaze(cx + dx, cy + dy) && !seen.has(`${cx + dx},${cy + dy}`));
+    if (!next.length) { stack.pop(); continue; }
+    const [dx, dy] = pick(next), [x, y] = tile(cx, cy);
+    g[y + dy][x + dx] = "."; seen.add(`${cx + dx},${cy + dy}`); stack.push([cx + dx, cy + dy]);
+  }
+  // how far each cell is from where you wake
+  const bfs = (() => { const d = new Map([[start.join(), 0]]), q = [start];
+    while (q.length) { const [cx, cy] = q.shift(); for (const [dx, dy] of exits(cx, cy)) { const k = `${cx + dx},${cy + dy}`; if (!d.has(k)) { d.set(k, d.get(`${cx},${cy}`) + 1); q.push([cx + dx, cy + dy]); } } }
+    return d; });
+  let dist = bfs(), far = Math.max(...dist.values());
+  const cells = [];
+  for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CW; cx++) cells.push([cx, cy]);
+  // the wrong mirror: the end of a dead end on the maze's edge, well away from where you wake (failing that, any far edge)
+  const outs = (cx, cy) => D4.filter(([dx, dy]) => !inMaze(cx + dx, cy + dy));
+  let cand = [];
+  for (const k of [0.5, 0.3, 0.1]) {
+    for (const [cx, cy] of cells) { const ex = exits(cx, cy); if (dist.get(`${cx},${cy}`) >= far * k && ex.length === 1) for (const [ox, oy] of outs(cx, cy)) if (ex[0][0] === -ox && ex[0][1] === -oy) cand.push([cx, cy, ox, oy]); }
+    if (cand.length) break;
+  }
+  // none: make one, shutting a far edge cell off from all but the cell inside it (if the maze stays in one piece)
+  if (!cand.length) find: for (const [cx, cy] of cells) if (dist.get(`${cx},${cy}`) >= far * 0.3) for (const [ox, oy] of outs(cx, cy)) {
+    if (!inMaze(cx - ox, cy - oy)) continue;
+    const [x, y] = tile(cx, cy), was = D4.map(([dx, dy]) => g[y + dy][x + dx]);
+    for (const [dx, dy] of D4) if (inMaze(cx + dx, cy + dy)) g[y + dy][x + dx] = dx === -ox && dy === -oy ? "." : "#";
+    if (bfs().size === CW * CH) { cand.push([cx, cy, ox, oy]); break find; }
+    D4.forEach(([dx, dy], i) => { g[y + dy][x + dx] = was[i]; });
+  }
+  if (!cand.length) for (const [cx, cy] of cells) for (const [ox, oy] of outs(cx, cy)) cand.push([cx, cy, ox, oy]); // (never seen)
+  const [dcx, dcy, ox, oy] = pick(cand), [tx, ty] = tile(dcx, dcy), isDoorEnd = (cx, cy) => cx === dcx && cy === dcy;
+  // ...then about half the other dead ends knocked through, so it loops and you lose your way
+  for (const [cx, cy] of cells) {
+    const ex = exits(cx, cy); if (ex.length !== 1 || isDoorEnd(cx, cy) || r() < 0.45) continue;
+    const shut = D4.filter(([dx, dy]) => inMaze(cx + dx, cy + dy) && !isDoorEnd(cx + dx, cy + dy) && !ex.some(([ax, ay]) => ax === dx && ay === dy));
+    if (!shut.length) continue;
+    const [dx, dy] = pick(shut), [x, y] = tile(cx, cy); g[y + dy][x + dx] = ".";
+  }
+  dist = bfs(); far = Math.max(...dist.values());
+  // behind it: the doorway, two steps of passage, and a little room with the stairs (far enough back that the stairs'
+  // glow doesn't reach the maze through the wall)
+  const along = (k, side = 0) => [tx + ox * k + (oy ? side : 0), ty + oy * k + (ox ? side : 0)];
+  { const [x, y] = along(1); g[y][x] = "O"; }
+  for (const k of [2, 3]) { const [x, y] = along(k); g[y][x] = "."; }
+  for (let k = 4; k <= 6; k++) for (const sd of [-1, 0, 1]) { const [x, y] = along(k, sd); g[y][x] = "."; }
+  { const [x, y] = along(5); g[y][x] = "X"; }
+  // a few torches, spread out, each on a wall with one face to the maze (its face is stone, not glass)
+  const x0 = M, y0 = M, x1 = M + CW * 2, y1 = M + CH * 2;
+  const inRect = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+  const openAt = (x, y) => inRect(x, y) && ".PhX".includes(g[y][x]);
+  const walls = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (g[y][x] === "#" && D4.filter(([dx, dy]) => openAt(x + dx, y + dy)).length === 1) walls.push([x, y]);
+  const torches = [];
+  for (let i = walls.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [walls[i], walls[j]] = [walls[j], walls[i]]; }
+  for (const [x, y] of walls) if (torches.length < 8 && torches.every(([a, b]) => Math.hypot(a - x, b - y) >= 6)) torches.push([x, y]);
+  for (const [x, y] of torches) g[y][x] = "T";
+  // you wake in the middle; two hollows drift through the far parts
+  { const [x, y] = tile(...start); g[y][x] = "P"; }
+  const farCells = cells.filter(([cx, cy]) => dist.get(`${cx},${cy}`) >= far * 0.6 && !isDoorEnd(cx, cy));
+  for (let i = 0; i < 2 && farCells.length; i++) { const [cx, cy] = farCells.splice(Math.floor(r() * farCells.length), 1)[0], [x, y] = tile(cx, cy); g[y][x] = "h"; }
+  // candles at the ends of a few dead ends (any of them: the wrong one is no likelier to have them)
+  const ends = cells.filter(([cx, cy]) => exits(cx, cy).length === 1 && !(cx === start[0] && cy === start[1]));
+  const candles = [];
+  for (let i = 0; i < 4 && ends.length; i++) { const [cx, cy] = ends.splice(Math.floor(r() * ends.length), 1)[0], [ex, ey] = exits(cx, cy)[0], [x, y] = tile(cx, cy); candles.push([x, y, -ex || 0, -ey || 0]); }
+  // every face of a wall (or the doorway) that looks into the maze is a mirror, except where a torch hangs
+  const panels = {};
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if ("#O".includes(g[y][x])) for (const [dx, dy] of D4) if (openAt(x + dx, y + dy)) panels[`${x},${y},${dx},${dy}`] = 1;
+  const [sx, sy] = tile(...start);
+  const ROOMS = [{ name: "The Hall of Mirrors", x0: 1, y0: 1, x1: W - 2, y1: H - 2, spawn: [sx + 0.5, sy + 0.5] }];
+  const [dx, dy] = along(1);
+  return finish(g, n, ROOMS, { mirror: { panels, door: [dx, dy, -ox || 0, -oy || 0], broken: false, cracks: {}, candles }, fogK: 1.1 });
 }

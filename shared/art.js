@@ -698,6 +698,7 @@ export function sfx(kind) {
       case "rise": for (let i = 0; i < 8; i++) tone("square", 200 + i * 60, 180 + i * 60, 0.05, 0.04, i * 0.05); break;
       case "kill": tone("triangle", 660, 90, 0.4, 0.15); break;
       case "shatter": noise(0.6, 0.35, 7000, 2500); for (let i = 0; i < 14; i++) tone("triangle", 1800 + Math.random() * 2600, 900 + Math.random() * 1200, 0.09, 0.05, i * 0.035); break;
+      case "crack": noise(0.07, 0.3, 6000, 3000, "highpass"); tone("triangle", 2600, 2450, 0.5, 0.035); tone("sine", 3900, 3700, 0.35, 0.02, 0.01); for (let i = 0; i < 4; i++) tone("triangle", 1400 + Math.random() * 1800, 900, 0.04, 0.03, 0.02 + i * 0.03); break; // a mirror cracking: a snap, a thin ring, a little tinkle
       case "hurt": tone("square", 140, 50, 0.3, 0.15); break;
       case "potion": for (let i = 0; i < 3; i++) tone("sine", 300 + i * 120, 500 + i * 160, 0.12, 0.12, i * 0.1); break;
       case "pickup": tone("triangle", 660, 1320, 0.15, 0.1); tone("triangle", 990, 1980, 0.2, 0.08, 0.08); break;
