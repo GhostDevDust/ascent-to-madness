@@ -208,11 +208,11 @@ body:has(#ov:not([hidden])) .toast { opacity: 0 !important; } /* (messages wait 
     <div><span>Potion</span><kbd>R</kbd></div>
     <div><span>Satchel</span><kbd>7</kbd><kbd>8</kbd><kbd>9</kbd><kbd>0</kbd></div>
     <div><span>First person</span><small>← → turn · PgUp PgDn look · click for mouse look</small></div>
-    <div><span>Controller</span><small>A staff · X RT RB spells · LT rite · B potion</small></div>
+    <div><span>Controller</span><small>left stick move · right stick look · A staff · X RT RB spells · LT rite · B potion · Menu pause</small></div>
     <div><span>Pause · music</span><kbd>Esc</kbd><kbd>M</kbd></div>
   </div>
   <p class="go">Press any key</p>
-  <p class="hint">I: watch the opening again · N: madness demos</p>
+  <p class="hint">I: watch the opening again · N: madness demos · controller: A to begin, View for the demos</p>
 </div>
 <div class="hud" id="hud"></div>
 <div class="floor" id="floor"></div>
@@ -494,7 +494,20 @@ addEventListener("gamepadconnected", () => { spellKey = ""; toast("Controller co
 function padMenus() {
   if (!pad.gp) return;
   if ((cut || villain) && padHit(PB.MENU)) { handleKey("PadMenu"); pad.prev = pad.cur; return; }
-  if (!started) { if ([PB.A, PB.B, PB.X, PB.Y, PB.MENU].some(padHit)) { handleKey("Enter"); pad.prev = pad.cur; } return; } // the start press doesn't also swing
+  if (cut) { if (padHit(PB.A)) { handleKey("Enter"); pad.prev = pad.cur; } return; } // A: finish the line, then the next one
+  if (villain) return;
+  if (!started) {
+    if (mode === "title" && demoOpen) { // the demos list: d-pad / stick up and down, A starts one, B back
+      const ly = pad.axes[1], dir = ly > 0.6 ? "ArrowDown" : ly < -0.6 ? "ArrowUp" : null;
+      if (dir && dir !== pad.stickDir) handleKey(dir);
+      pad.stickDir = dir;
+      for (const [b, code] of [[PB.UP, "ArrowUp"], [PB.DOWN, "ArrowDown"], [PB.A, "Enter"], [PB.B, "Escape"]]) if (padHit(b)) { handleKey(code); break; }
+      pad.prev = pad.cur; return;
+    }
+    if (mode === "title" && padHit(PB.VIEW)) { handleKey("KeyN"); pad.prev = pad.cur; return; }
+    if ([PB.A, PB.B, PB.X, PB.Y, PB.MENU].some(padHit)) { handleKey("Enter"); pad.prev = pad.cur; }
+    return;
+  } // the start press doesn't also swing
   if (padHit(PB.MENU) || (paused && padHit(PB.B))) { handleKey("Escape"); return; }
   if (paused) { // the spell builder: d-pad or left stick to move and change, A to pick a preset
     const [lx, ly] = pad.axes, dir = Math.abs(lx) > 0.6 ? (lx > 0 ? "ArrowRight" : "ArrowLeft") : Math.abs(ly) > 0.6 ? (ly > 0 ? "ArrowDown" : "ArrowUp") : null;
@@ -503,7 +516,7 @@ function padMenus() {
     for (const [b, code] of [[PB.UP, "ArrowUp"], [PB.DOWN, "ArrowDown"], [PB.LEFT, "ArrowLeft"], [PB.RIGHT, "ArrowRight"], [PB.A, "Enter"]]) if (padHit(b)) handleKey(code);
     return;
   }
-  if (padHit(PB.Y) || padHit(PB.LB)) handleKey("Tab"); // (no view switching: this just says so)
+  if ((padHit(PB.Y) && !side) || (padHit(PB.LB) && view !== SIDE)) handleKey("Tab"); // (no view switching: this just says so; LB hops in the side view)
 }
 let mouseFireHeld = false, mouseMidHeld = false;
 addEventListener("mousedown", (e) => { if (!locked) return; if (e.button === 2) { mouseFire = true; mouseFireHeld = true; } else if (e.button === 1) { mouseMid = true; mouseMidHeld = true; e.preventDefault(); } else mouseMelee = true; });
@@ -538,7 +551,7 @@ function readInput(dt) {
   const ix = Rt - L + lx + dx, iy = (Dn - U + ly + dy) * flipY;
   if (view === TOP) return { ...base, mx: ix, my: iy };
   if (view === SIDE) { // along the row and into the room; you face (and cast) left or right; Space hops
-    if (kb.hit("Space")) sideView.hop();
+    if (kb.hit("Space") || padHit(PB.LB)) sideView.hop();
     if (Math.abs(ix) > 0.2) sideFace = Math.sign(ix);
     return { ...base, mx: ix, my: iy * 0.75, aim: { x: sideFace, y: 0 } };
   }
@@ -1109,7 +1122,7 @@ const DEMO_LIST = [...Object.keys(EFFECTS).map((k) => [k, EFFECTS[k].desc]), ["d
 let demoSel = 0, demoOpen = false;
 function showDemos() {
   demoOpen = true;
-  ov.innerHTML = `<h1>Ascent to Madness</h1><p class="sub">demos · each puts you on a floor of the tower with one disturbance turned on</p><ul id="demos">${DEMO_LIST.map(([k, d], i) => `<li data-demo="${i}" class="${i === demoSel ? "sel" : ""}"><b>${k}</b><small>${d}</small></li>`).join("")}</ul><p class="hint">↑ ↓ and Enter, or click · Esc back</p>`;
+  ov.innerHTML = `<h1>Ascent to Madness</h1><p class="sub">demos · each puts you on a floor of the tower with one disturbance turned on</p><ul id="demos">${DEMO_LIST.map(([k, d], i) => `<li data-demo="${i}" class="${i === demoSel ? "sel" : ""}"><b>${k}</b><small>${d}</small></li>`).join("")}</ul><p class="hint">↑ ↓ and Enter, or click · Esc back${pad.gp ? " · controller: d-pad / stick, A, B back" : ""}</p>`;
 }
 function startDemo(i) {
   const [k] = DEMO_LIST[i]; demoOpen = false;
@@ -1180,7 +1193,7 @@ function renderPause() {
     <div class="presets levels">${Array.from({ length: NFLOORS }, (_, i) => i + 1).map((n) => `<button type="button" data-floor="${n}" class="${pauseSel === NFLOOR0() + n - 1 ? "sel" : ""}${s.floor === n ? " cur" : ""}" title="${n === 1 ? "the castle" : n === THRONE ? "Morvane's throne" : "floor " + n}">${n === THRONE ? n + " ♛" : n}</button>`).join("")}</div>
     <div class="presets levels">${LEVEL_DEMOS().map(([k, i], j) => `<button type="button" data-jdemo="${i}" class="${pauseSel === NDEMO0() + j ? "sel" : ""}" title="${DEMO_LIST[i][1]}">${k}</button>`).join("")}</div>
     <p class="hint">↑ ↓ choose · ← → change · Enter picks a preset or a level${pad.gp ? " · controller: d-pad / stick, A" : ""} · or click the arrows${locked.length ? ` · still to find: ${locked.join(", ")} (scrolls in the castle)` : ""}</p>
-    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · Menu pause")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
+    <details><summary>Controls</summary><table>${statRow("Move", "Arrows / WASD")}${statRow("Staff strike", "Space / J (a frozen enemy shatters for double damage)")}${statRow("Spell buttons", "K · L · ; (or X · C · V) · hold a Fireball button for a staff flame")}${statRow("Rites", "F casts · 4 Heal · 5 Disenchant · 6 Enchant · G / mouse wheel next")}${statRow("Drink a potion", "R")}${statRow("Satchel", "7 8 9 0 use an item · controller R3 / L3 the first two")}${statRow("First person", "← → turn · PgUp PgDn look up/down · Home level · A D strafe · click for mouse look (left staff, right / middle spells 1 and 2)")}${statRow("Xbox controller", "left stick move · right stick look (swings the camera in HD-2D) · A staff · X / RT / RB spell buttons · LT rite · View next rite · B potion · R3 / L3 satchel · LB hop (side view) · Menu pause · A next line in a scene, Menu skips a film")}${statRow("HD-2D", "Q / E swing the camera · T tilt-shift")}${statRow("Pixelate · music", "P · M")}</table></details>
     <p class="go">Esc / Menu to carry on</p>`;
   madPause();
 }
