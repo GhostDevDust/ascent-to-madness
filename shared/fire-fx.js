@@ -8,6 +8,8 @@
 //
 //   const fx = createFireFx(THREE, scene, { floorAt(x, z), solid(x, z) })
 //   fx.shot(sh, x, y, z, show)      once a frame for each fireball in flight (sh: the shot, for its speed and level)
+//   fx.blob(sh, x, y, z, show, dt, "green" | "violet" | "theme", size, trail)   anyone else's fire in flight
+//   fx.ember(x, y, z, hot, cool)   one ember drifting up off a torch
 //   fx.explode(x, y, z, { big, dx, dz })   dx, dz: which way it was flying
 //   fx.tick(dt, camera)             moves and draws everything
 import { theme } from "./theme.js";
@@ -95,13 +97,21 @@ export function createFireFx(THREE, scene, { floorAt = () => 0, solid = () => fa
   const rings = [];
   const ringGeo = new THREE.PlaneGeometry(1, 1);
 
+  // other fire than yours, in the same particles: Morvane's castle burns green (the wyrm's breath, a gargoyle's spit),
+  // and Morvane's own fire is violet
+  const firePal = (hexes) => ({ white: [1.6, 1.9, 1.7], hot: lin(hexes[3], 1.5), bright: lin(hexes[2], 1.4), main: lin(hexes[2], 0.95), mid: lin(hexes[1], 0.8), deep: lin(hexes[1], 0.55), ember: lin(hexes[0], 0.45), smoke: [0.02, 0.015, 0.03] });
+  const PALS = { green: firePal(["#0d5e2a", "#1fae45", "#39ff6a", "#8dffaa"]), violet: { ...firePal(["#2a1550", "#6a3ab0", "#a95bff", "#d6b4ff"]), white: [1.9, 1.6, 2.2] } };
+
   // ---- a fireball in flight ----
   const lastPos = new WeakMap();
-  function shot(sh, x, y, z, show = true, dt = 1 / 60) {
+  function shot(sh, x, y, z, show = true, dt = 1 / 60) { shotIn(C, sh, x, y, z, show, dt, sh.lv > 1 || sh.blast > 0 ? 1.35 : 1, 1); }
+  // someone else's fire in flight: pal "green" | "violet" | "theme", S its size, trail how much it sheds (0..1)
+  function blob(sh, x, y, z, show, dt, pal = "green", S = 1, trail = 1) { shotIn(pal === "theme" ? C : PALS[pal] || PALS.green, sh, x, y, z, show, dt, S, trail); }
+  function shotIn(C, sh, x, y, z, show, dt, S, trail) {
     const prev = lastPos.get(sh) || [x, y, z]; lastPos.set(sh, [x, y, z]);
     if (!show) return;
     const vx = (x - prev[0]) / Math.max(dt, 1e-3), vy = (y - prev[1]) / Math.max(dt, 1e-3), vz = (z - prev[2]) / Math.max(dt, 1e-3);
-    const big = sh.lv > 1 || sh.blast > 0, S = big ? 1.35 : 1, t = performance.now() / 1000;
+    const big = S > 1.2, t = performance.now() / 1000;
     // the heart: white-hot, pulsing; a halo of your colour round it
     glow.add({ once: true, x, y, z, s0: 0.14 * S * (1 + Math.sin(t * 40) * 0.15), c0: C.white, a: 1 });
     glow.add({ once: true, x, y, z, s0: 0.45 * S, c0: C.bright, a: 0.7 });
@@ -109,14 +119,22 @@ export function createFireFx(THREE, scene, { floorAt = () => 0, solid = () => fa
     // tongues of flame licking round it, streaming back
     for (let i = 0; i < 5; i++) fire.add({ once: true, x: x - vx * 0.014 * i, y: y - vy * 0.014 * i + 0.02, z: z - vz * 0.014 * i, s0: (0.55 - i * 0.07) * S * rand(0.85, 1.15), rot: t * (6 + i * 3) + i * 2.1, c0: i < 2 ? C.hot : i < 4 ? C.main : C.deep, a: 0.85 });
     // the trail: flame shed behind it, rising as it goes
-    const n = big ? 4 : 3;
+    const n = Math.round((big ? 4 : 3) * trail);
     for (let i = 0; i < n; i++) {
       const k = Math.random();
       fire.add({ x: x - vx * dt * k + rand(-0.05, 0.05), y: y - vy * dt * k + rand(-0.05, 0.05), z: z - vz * dt * k + rand(-0.05, 0.05), vx: -vx * 0.08 + rand(-0.3, 0.3), vy: rand(0.3, 0.9), vz: -vz * 0.08 + rand(-0.3, 0.3), drag: 2.5,
         age: 0, life: rand(0.25, 0.45), s0: rand(0.3, 0.45) * S, s1: 0.05, rot: rand(0, 6.28), spin: rand(-4, 4), c0: C.bright, c1: C.ember, fout: 1.4 });
     }
-    if (Math.random() < 0.7) sparks.add({ x, y, z, vx: -vx * 0.15 + rand(-1.5, 1.5), vy: rand(0, 1.8), vz: -vz * 0.15 + rand(-1.5, 1.5), grav: -4, drag: 1.5, age: 0, life: rand(0.25, 0.5), s0: 0.05, s1: 0.01, c0: C.white, c1: C.main });
-    if (Math.random() < 0.25) smoke.add({ x, y: y + 0.05, z, vx: rand(-0.2, 0.2), vy: rand(0.3, 0.6), vz: rand(-0.2, 0.2), drag: 1, age: 0, life: rand(0.6, 0.9), s0: 0.25, s1: 0.6, c0: C.smoke, a: 0.6, rot: rand(0, 6.28), spin: rand(-1, 1) });
+    if (Math.random() < 0.7 * trail) sparks.add({ x, y, z, vx: -vx * 0.15 + rand(-1.5, 1.5), vy: rand(0, 1.8), vz: -vz * 0.15 + rand(-1.5, 1.5), grav: -4, drag: 1.5, age: 0, life: rand(0.25, 0.5), s0: 0.05, s1: 0.01, c0: C.white, c1: C.main });
+    if (Math.random() < 0.25 * trail) smoke.add({ x, y: y + 0.05, z, vx: rand(-0.2, 0.2), vy: rand(0.3, 0.6), vz: rand(-0.2, 0.2), drag: 1, age: 0, life: rand(0.6, 0.9), s0: 0.25 * S, s1: 0.6 * S, c0: C.smoke, a: 0.6, rot: rand(0, 6.28), spin: rand(-1, 1) });
+  }
+  // an ember drifting up off a torch: a tiny spark that rises, wanders and goes out (hex colours, hot then cooling)
+  function ember(x, y, z, hot = "#8dffaa", cool = "#0d5e2a", wx = 0, wz = 0) { // (wx, wz: a draught carries it)
+    sparks.add({ x: x + rand(-0.04, 0.04), y, z: z + rand(-0.04, 0.04), vx: rand(-0.12, 0.12) + wx, vy: rand(0.5, 1.0), vz: rand(-0.12, 0.12) + wz, drag: 0.6, age: 0, life: rand(0.7, 1.3), s0: rand(0.018, 0.03), s1: 0.006, c0: L(hot, 1.6), c1: L(cool, 0.8), fin: 0.05 });
+  }
+  // mist rising slowly out of a chasm: big, pale, barely there
+  function mist(x, y, z) {
+    smoke.add({ x, y, z, vx: rand(-0.08, 0.08), vy: rand(0.35, 0.7), vz: rand(-0.08, 0.08), drag: 0.2, age: 0, life: rand(3.5, 5), s0: rand(1.2, 1.8), s1: rand(2.4, 3.4), c0: [0.22, 0.18, 0.32], a: 0.16, rot: rand(0, 6.28), spin: rand(-0.2, 0.2), fin: 0.3 });
   }
 
   // ---- the explosion ----
@@ -241,5 +259,5 @@ export function createFireFx(THREE, scene, { floorAt = () => 0, solid = () => fa
     for (let i = 0; i < 2; i++) fire.add({ x: x + rand(-0.01, 0.01) * k, y, z: z + rand(-0.01, 0.01) * k, vx: rand(-0.05, 0.05) * k, vy: rand(0.35, 0.7) * k, vz: rand(-0.05, 0.05) * k, drag: 2, age: 0, life: rand(0.16, 0.26), s0: rand(0.09, 0.13) * k, s1: 0.01, rot: rand(-0.4, 0.4), c0: C.hot, c1: C.deep, fout: 1.2 });
     if (Math.random() < 0.2) sparks.add({ x, y, z, vx: rand(-0.2, 0.2) * k, vy: rand(0.4, 0.9) * k, vz: rand(-0.2, 0.2) * k, age: 0, life: 0.35, s0: 0.015 * k, s1: 0.004, c0: C.white, c1: C.main });
   }
-  return { shot, explode, tick, torch, rise, ice, iceBurst, liftOrb, updraft, ring, spray, boltGlow, retheme: colours, dispose() { for (const s of [fire, glow, sparks, smoke]) s.dispose(); for (const l of lights) scene.remove(l.L); for (const r of rings) scene.remove(r.m); } };
+  return { shot, blob, ember, mist, explode, tick, torch, rise, ice, iceBurst, liftOrb, updraft, ring, spray, boltGlow, retheme: colours, dispose() { for (const s of [fire, glow, sparks, smoke]) s.dispose(); for (const l of lights) scene.remove(l.L); for (const r of rings) scene.remove(r.m); } };
 }

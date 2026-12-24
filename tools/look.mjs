@@ -19,7 +19,7 @@ pg.on("pageerror", (e) => errs.push("pageerror " + e.message));
 pg.on("console", (m) => m.type() === "error" && !m.text().includes("favicon") && errs.push("console " + m.text()));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await pg.goto("http://localhost:8091/game.html");
-await pg.evaluate(() => { localStorage.setItem("dc-intro", "1"); localStorage.setItem("dc-hints", "{}"); });
+await pg.evaluate(() => { (localStorage.setItem("dc-intro", "1"), localStorage.setItem("dc-nostory", "1")); localStorage.setItem("dc-hints", "{}"); });
 await pg.goto("http://localhost:8091/game.html?" + Date.now());
 await sleep(3000);
 await pg.keyboard.press("Enter"); await sleep(1500);

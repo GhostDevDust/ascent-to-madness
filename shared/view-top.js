@@ -3,7 +3,7 @@ import { dragonBodyTop, dragonHeadTop, neckTop } from "./dragon-art.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, cobweb, small, archmageSprite } from "./creatures.js";
 import { paintedSquare, loadMorvaneArt } from "./morvane-art.js";
 loadMorvaneArt();
-import { surfaces } from "./game.js";
+import { surfaces, GEAR, armPoints } from "./game.js";
 const HP = 5; // pixels of lift per tile of height
 import { PAL, sprite, wizardFrame, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, gateTile, slimeTile, exitTile, pillarTile, outdoorTile, graveTop, treeTop } from "./art.js";
 const OUT_TILE = { ",": "grass", t: "grass", "+": "grass", f: "grass", L: "grass", "=": "path", "^": "forest", O: "forest", w: "forest", k: "forest" };
@@ -211,7 +211,7 @@ export function createTopView(cv) {
       const X = Math.round(it.x * T) - 8, Y = Math.round(it.y * T) - 10 + bob - lift - hl;
       shadow(it.x * T, it.y * T - 2 - hl, 8);
       if (it.type === "staff") g.drawImage(staffItem(), X, Y);
-      else g.drawImage(sprite(it.type), X, Y);
+      else g.drawImage(sprite(it.type === "gear" && GEAR[it.id]?.kind === "amulet" ? "amulet" : it.type), X, Y);
     }
 
     // your familiar
@@ -270,6 +270,15 @@ export function createTopView(cv) {
         } else if (e.type === "gargoyle") {
           if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
           g.drawImage(sprite(e.state === "wind" ? "gargoyle_atk" : "gargoyle", 0, e.face < 0), X - 8, Y - 12);
+        } else if (e.type === "knight") { // (no pixel knight: a skeleton's frame in cold steel)
+          if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) return;
+          shadow(X, Y); g.filter = e.frozen > 0 ? "saturate(0) brightness(1.7)" : "saturate(0) brightness(.75) contrast(1.6)";
+          creature(skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" || e.state === "charge" ? "strike" : "walk"), X, Y + 5, 21, e.fx < 0);
+        } else if (e.type === "kraken") { // its arms as dark ropes out of the pool, and the head when it's up
+          if (!e.arms) return;
+          g.lineCap = "round"; g.strokeStyle = e.hurt > 0 && Math.floor(e.hurt * 30) % 2 ? "#9aa8a4" : "#2c3f3a";
+          for (const a of e.arms) { const q = armPoints(a, 8); for (let i = 0; i < q.length - 1; i++) { if (q[i + 1].h < -0.3) continue; g.lineWidth = Math.max(1, 5 - i * 0.5); g.beginPath(); g.moveTo(q[i].x * T, q[i].y * T - Math.max(0, q[i].h) * HP); g.lineTo(q[i + 1].x * T, q[i + 1].y * T - Math.max(0, q[i + 1].h) * HP); g.stroke(); } }
+          const H = e.head; if (H && H.h > -0.6) { g.fillStyle = "#1d2b28"; g.beginPath(); g.ellipse(H.x * T, H.y * T - 6, 12, 9, 0, 0, 7); g.fill(); g.fillStyle = "#ffc94a"; g.fillRect(Math.round(H.x * T) - 6, Math.round(H.y * T) - 8, 2, 2); g.fillRect(Math.round(H.x * T) + 4, Math.round(H.y * T) - 8, 2, 2); }
         } else if (e.type === "dragon") {
           const flash = e.hurt > 0 && Math.floor(e.hurt * 30) % 2;
           const rot = (cv, x, y, a, w = cv.width, h = cv.height) => { g.save(); g.translate(Math.round(x), Math.round(y)); g.rotate(a); g.drawImage(cv, -w / 2, -h / 2, w, h); g.restore(); };

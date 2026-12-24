@@ -231,5 +231,533 @@
     "h": 167
    }
   ]
+ },
+ "door": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "sky",
+    "depth": 0.0,
+    "file": "door/0-sky.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "oak",
+    "depth": 0.45,
+    "file": "door/1-oak.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "figures",
+    "depth": 0.8,
+    "file": "door/2-figures.webp",
+    "x": 400,
+    "y": 221,
+    "w": 385,
+    "h": 345
+   },
+   {
+    "name": "fern",
+    "depth": 1.25,
+    "file": "door/3-fern.webp",
+    "x": 0,
+    "y": 464,
+    "w": 1024,
+    "h": 112
+   }
+  ]
+ },
+ "lantern": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "dusk",
+    "depth": 0.0,
+    "file": "lantern/0-dusk.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "path",
+    "depth": 0.45,
+    "file": "lantern/1-path.webp",
+    "x": 0,
+    "y": 126,
+    "w": 1024,
+    "h": 450
+   },
+   {
+    "name": "her",
+    "depth": 0.8,
+    "file": "lantern/2-her.webp",
+    "x": 37,
+    "y": 117,
+    "w": 347,
+    "h": 368
+   },
+   {
+    "name": "ivy",
+    "depth": 1.25,
+    "file": "lantern/3-ivy.webp",
+    "x": 0,
+    "y": 0,
+    "w": 312,
+    "h": 191
+   }
+  ]
+ },
+ "remedies": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "room",
+    "depth": 0.0,
+    "file": "remedies/0-room.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "bench",
+    "depth": 0.42,
+    "file": "remedies/1-bench.webp",
+    "x": 0,
+    "y": 256,
+    "w": 1024,
+    "h": 320
+   },
+   {
+    "name": "him",
+    "depth": 0.75,
+    "file": "remedies/2-him.webp",
+    "x": 555,
+    "y": 250,
+    "w": 380,
+    "h": 326
+   },
+   {
+    "name": "herbs",
+    "depth": 1.25,
+    "file": "remedies/3-herbs.webp",
+    "x": 4,
+    "y": 0,
+    "w": 1020,
+    "h": 116
+   }
+  ]
+ },
+ "gate": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "wall",
+    "depth": 0.0,
+    "file": "gate/0-wall.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "gate",
+    "depth": 0.4,
+    "file": "gate/1-gate.webp",
+    "x": 0,
+    "y": 161,
+    "w": 1024,
+    "h": 415
+   },
+   {
+    "name": "him",
+    "depth": 0.8,
+    "file": "gate/2-him.webp",
+    "x": 307,
+    "y": 358,
+    "w": 399,
+    "h": 218
+   },
+   {
+    "name": "boughs",
+    "depth": 1.2,
+    "file": "gate/3-boughs.webp",
+    "x": 0,
+    "y": 422,
+    "w": 265,
+    "h": 154
+   }
+  ]
+ },
+ "vigil": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "room",
+    "depth": 0.0,
+    "file": "vigil/0-room.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "bed",
+    "depth": 0.42,
+    "file": "vigil/1-bed.webp",
+    "x": 433,
+    "y": 262,
+    "w": 591,
+    "h": 314
+   },
+   {
+    "name": "morvane",
+    "depth": 0.75,
+    "file": "vigil/2-morvane.webp",
+    "x": 390,
+    "y": 219,
+    "w": 334,
+    "h": 357
+   },
+   {
+    "name": "drape",
+    "depth": 1.25,
+    "file": "vigil/3-drape.webp",
+    "x": 0,
+    "y": 0,
+    "w": 155,
+    "h": 576
+   }
+  ]
+ },
+ "violet": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "room",
+    "depth": 0.0,
+    "file": "violet/0-room.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "bed",
+    "depth": 0.42,
+    "file": "violet/1-bed.webp",
+    "x": 408,
+    "y": 291,
+    "w": 616,
+    "h": 285
+   },
+   {
+    "name": "morvane",
+    "depth": 0.75,
+    "file": "violet/2-morvane.webp",
+    "x": 351,
+    "y": 224,
+    "w": 158,
+    "h": 352
+   },
+   {
+    "name": "drape",
+    "depth": 1.25,
+    "file": "violet/3-drape.webp",
+    "x": 0,
+    "y": 0,
+    "w": 431,
+    "h": 576
+   }
+  ]
+ },
+ "fallen": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "hall",
+    "depth": 0.0,
+    "file": "fallen/0-hall.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "steps",
+    "depth": 0.42,
+    "file": "fallen/1-steps.webp",
+    "x": 0,
+    "y": 206,
+    "w": 1024,
+    "h": 281
+   },
+   {
+    "name": "morvane",
+    "depth": 0.8,
+    "file": "fallen/2-morvane.webp",
+    "x": 325,
+    "y": 341,
+    "w": 528,
+    "h": 214
+   },
+   {
+    "name": "staff",
+    "depth": 1.2,
+    "file": "fallen/3-staff.webp",
+    "x": 1,
+    "y": 401,
+    "w": 224,
+    "h": 175
+   }
+  ]
+ },
+ "flower": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "stone",
+    "depth": 0.0,
+    "file": "flower/0-stone.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "morvane",
+    "depth": 0.55,
+    "file": "flower/1-morvane.webp",
+    "x": 307,
+    "y": 195,
+    "w": 717,
+    "h": 381
+   },
+   {
+    "name": "staff",
+    "depth": 1.15,
+    "file": "flower/2-staff.webp",
+    "x": 0,
+    "y": 389,
+    "w": 175,
+    "h": 187
+   }
+  ]
+ },
+ "spoon": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "room",
+    "depth": 0.0,
+    "file": "spoon/0-room.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "bench",
+    "depth": 0.42,
+    "file": "spoon/1-bench.webp",
+    "x": 0,
+    "y": 258,
+    "w": 1024,
+    "h": 318
+   },
+   {
+    "name": "him",
+    "depth": 0.75,
+    "file": "spoon/2-him.webp",
+    "x": 516,
+    "y": 262,
+    "w": 337,
+    "h": 314
+   },
+   {
+    "name": "herbs",
+    "depth": 1.25,
+    "file": "spoon/3-herbs.webp",
+    "x": 4,
+    "y": 0,
+    "w": 1020,
+    "h": 114
+   }
+  ]
+ },
+ "cup": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "room",
+    "depth": 0.0,
+    "file": "cup/0-room.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "her",
+    "depth": 0.42,
+    "file": "cup/1-her.webp",
+    "x": 375,
+    "y": 226,
+    "w": 630,
+    "h": 350
+   },
+   {
+    "name": "him",
+    "depth": 0.75,
+    "file": "cup/2-him.webp",
+    "x": 695,
+    "y": 366,
+    "w": 329,
+    "h": 136
+   }
+  ]
+ },
+ "chair": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "kitchen",
+    "depth": 0.0,
+    "file": "chair/0-kitchen.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "table",
+    "depth": 0.45,
+    "file": "chair/1-table.webp",
+    "x": 275,
+    "y": 237,
+    "w": 650,
+    "h": 328
+   },
+   {
+    "name": "him",
+    "depth": 0.8,
+    "file": "chair/2-him.webp",
+    "x": 145,
+    "y": 263,
+    "w": 376,
+    "h": 313
+   }
+  ]
+ },
+ "rising": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "sky",
+    "depth": 0.0,
+    "file": "rising/0-sky.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "graves",
+    "depth": 0.45,
+    "file": "rising/1-graves.webp",
+    "x": 0,
+    "y": 291,
+    "w": 1024,
+    "h": 285
+   },
+   {
+    "name": "dead",
+    "depth": 0.8,
+    "file": "rising/2-dead.webp",
+    "x": 356,
+    "y": 167,
+    "w": 408,
+    "h": 409
+   },
+   {
+    "name": "weeds",
+    "depth": 1.25,
+    "file": "rising/3-weeds.webp",
+    "x": 0,
+    "y": 457,
+    "w": 1024,
+    "h": 119
+   }
+  ]
+ },
+ "hill": {
+  "w": 1024,
+  "h": 576,
+  "layers": [
+   {
+    "name": "vale",
+    "depth": 0.0,
+    "file": "hill/0-vale.webp",
+    "x": 0,
+    "y": 0,
+    "w": 1024,
+    "h": 576
+   },
+   {
+    "name": "hillside",
+    "depth": 0.35,
+    "file": "hill/1-hillside.webp",
+    "x": 0,
+    "y": 221,
+    "w": 1024,
+    "h": 355
+   },
+   {
+    "name": "morvane",
+    "depth": 0.8,
+    "file": "hill/2-morvane.webp",
+    "x": 651,
+    "y": 174,
+    "w": 232,
+    "h": 314
+   },
+   {
+    "name": "him",
+    "depth": 0.88,
+    "file": "hill/3-him.webp",
+    "x": 173,
+    "y": 266,
+    "w": 213,
+    "h": 309
+   },
+   {
+    "name": "thistles",
+    "depth": 1.25,
+    "file": "hill/4-thistles.webp",
+    "x": 0,
+    "y": 479,
+    "w": 1024,
+    "h": 97
+   }
+  ]
  }
 }

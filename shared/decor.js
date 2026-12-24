@@ -86,7 +86,7 @@ function bannerTex(seed) {
   return c;
 }
 
-export function addDecor(THREE, scene, s, { cell, open, wallSunk = () => false } = {}) {
+export function addDecor(THREE, scene, s, { cell, open, flames: F = null, wallSunk = () => false } = {}) {
   const pl = s.plan || {};
   const group = new THREE.Group(); scene.add(group);
   const none = { group, tick() {}, blend() {} };
@@ -161,14 +161,11 @@ export function addDecor(THREE, scene, s, { cell, open, wallSunk = () => false }
     const im = new THREE.InstancedMesh(geo, wax, candles.length), M = new THREE.Matrix4();
     candles.forEach((c, i) => im.setMatrixAt(i, M.makeScale(1, c.h, 1).setPosition(c.x, 0, c.y)));
     im.computeBoundingSphere(); group.add(im);
-    const flameMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(glowTex("200,255,215", 1.8)), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, color: 0x9cffb8 });
-    const coreMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(glowTex("255,255,255", 1.8)), blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     const poolMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(glowTex("120,255,160", 0.55)), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
     const poolGeo = new THREE.PlaneGeometry(1, 1); poolGeo.rotateX(-Math.PI / 2);
     for (const c of candles) {
-      const f = new THREE.Sprite(flameMat), core = new THREE.Sprite(coreMat);
-      f.position.set(c.x, c.h + 0.07, c.y); core.position.copy(f.position);
-      group.add(f, core); flames.push({ f, core, c });
+      // a tiny real flame on each wick (flames.js), each with its own flicker
+      if (F) flames.push(F.add({ x: c.x, y: c.h + 0.012, z: c.y, size: 0.1 + (c.h - 0.1) * 0.12 }));
       if (c.pool) { const p = new THREE.Mesh(poolGeo, poolMat); p.position.set(c.x, 0.006, c.y); p.scale.setScalar(1.6); group.add(p); }
     }
   }
@@ -177,7 +174,7 @@ export function addDecor(THREE, scene, s, { cell, open, wallSunk = () => false }
   const banners = [];
   const tall = (x, y) => isWall(x, y) && cell(x, y) !== "S" && !open(x, y - 1);
   for (const rm of rooms) {
-    const kind = kindOf(rm); if (!["hall", "chapel", "throne"].includes(kind)) continue;
+    const kind = kindOf(rm); if (!["hall", "chapel", "throne"].includes(kind) || pl.breathe) continue; // (on breathing walls they'd sink in and out of the stone)
     const y = rm.y0 - 1, xs = [];
     for (let x = rm.x0 + 1; x <= rm.x1 - 1; x++) if (tall(x, y) && cell(x, y) === "#" && open(x, y + 1) && !used.has(key(x, y + 1))) xs.push(x);
     const want = kind === "throne" ? 4 : 2, step = Math.max(2, Math.floor(xs.length / want));
@@ -225,10 +222,6 @@ export function addDecor(THREE, scene, s, { cell, open, wallSunk = () => false }
     group,
     blend(f) { view = f; },
     tick(t, dt) {
-      for (const { f, core, c } of flames) {
-        const k = 0.85 + 0.15 * Math.sin(t * 13 + c.ph) * Math.sin(t * 7.1 + c.ph * 2);
-        f.scale.set(0.16 * k, 0.24 * k, 1); core.scale.set(0.05, 0.08 * k, 1);
-      }
       for (const bp of bannerParts) {
         const sunk = view < 0.5 && wallSunk(bp.b.x, bp.b.y);
         bp.pivot.visible = bp.rod.visible = !sunk;

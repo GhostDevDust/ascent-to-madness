@@ -10,7 +10,7 @@ const ENEMY = process.env.ENEMY || "skeleton", VIEW = process.env.VIEW || "hd", 
 const b = await puppeteer.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: "new", args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"], defaultViewport: { width: 1280, height: 720 } });
 const pg = await b.newPage(); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
-await pg.goto("http://localhost:8091/game.html"); await pg.evaluate(() => localStorage.setItem("dc-intro", "1"));
+await pg.goto("http://localhost:8091/game.html"); await pg.evaluate(() => (localStorage.setItem("dc-intro", "1"), localStorage.setItem("dc-nostory", "1")));
 await pg.goto("http://localhost:8091/game.html?" + Date.now()); await sleep(3000); await pg.keyboard.press("Enter"); await sleep(1200);
 await pg.addStyleTag({ content: "#toast,.toast,#banner,#narr{opacity:0!important}" });
 if (VIEW === "fp") { await pg.evaluate(() => { const d = window.dc(); d.once.add("memory1"); d.jumpFloor(2); }); await sleep(2500); }

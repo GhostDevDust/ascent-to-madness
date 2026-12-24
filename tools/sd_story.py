@@ -6,7 +6,8 @@ line art. Each layer is painted with everything behind it, so nothing is missing
   python tools/sd_story.py paint [scene ...] [seed=N] paint (ComfyUI on 127.0.0.1:8188) and cut -> art/story/<scene>/
   python tools/sd_story.py cut [scene ...]            re-cut the last paintings without repainting
 
-Scenes: garden, bedside, grave, workshop, castle. shared/story-cut.js plays them from art/story/story.json.
+Scenes: garden, bedside, grave, workshop, castle (the opening), and the chapters' panels from tools/sd_story_more.py (door, lantern,
+remedies, gate, vigil, violet, fallen, flower, spoon, cup, chair, rising, hill). shared/story-cut.js plays them from art/story/story.json.
 """
 import sys, json, math, random
 from pathlib import Path
@@ -618,6 +619,7 @@ def cut(name, layers):
 DENOISE = {"garden": 0.62, "bedside": 0.6, "grave": 0.6, "workshop": 0.6, "castle": 0.6}
 
 if __name__ == "__main__":
+    import sd_story_more; SCENES.update(sd_story_more.scenes(sys.modules[__name__]))   # the chapters' panels (docs/STORY.md)
     args = sys.argv[1:]; cmd = args[0] if args else "src"
     seed = next((int(a[5:]) for a in args if a.startswith("seed=")), 4242)
     names = [a for a in args[1:] if a in SCENES] or list(SCENES)
@@ -632,6 +634,6 @@ if __name__ == "__main__":
                 prompt = mood + ", " + ", ".join(layers[i].desc for i in reversed(idx))
                 import time; t = time.time()
                 neg = ", ".join(layers[i].neg for i in idx if layers[i].neg and len(idx) == 1)   # (only the backdrop's own pass: later passes do contain a bed)
-                paint_pass(name, k, src, lines, prompt, people, seed, DENOISE[name] + (0.04 if k < len(groups) - 1 else 0), 0.85, neg)
+                paint_pass(name, k, src, lines, prompt, people, seed, DENOISE.get(name, 0.6) + (0.04 if k < len(groups) - 1 else 0), 0.85, neg)
                 print(f"  pass {k + 1}/{len(groups)} ({time.time() - t:.0f}s)", flush=True)
         if cmd in ("paint", "cut"): cut(name, layers); print("  cut ->", OUT / name, flush=True)

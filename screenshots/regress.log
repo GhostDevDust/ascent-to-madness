@@ -1,0 +1,92 @@
+=== knight-check
+ok   floor 4 is the drowned floor (water true, kraken true, 195 wet cells)
+ok   five fireballs to its front barely scratch it (13 -> 12.40)
+ok   three staff blows to its shield do little (12.400000000000004 -> 11.35)
+ok   from behind, the staff hurts it properly (11.350000000000005 -> 9.35)
+ok   Lift leaves it floating, helpless: the staff does double (9.350000000000005 -> 5.35)
+ok   a Storm Sword breaks its guard and cuts deep (lightning: 5.350000000000005 -> 0.85, stagger)
+ok   cut down to an empty heap of plate (hp -3.65)
+ok   the blade runs out and it's a staff again
+FAIL turned loose, it attacks (walk)
+ok   on the outer walkway, the water is still
+ok   at the pool's edge, the kraken rises: the fight begins
+ok   its arms rise, slam and lie on the stone (stuck, idle, rise, coil, sweep, slam)
+ok   the head surfaces near you (rise, 1.8 away)
+ok   two staff blows to its head hurts it badly (64 -> 60.8)
+ok   it sinks, and leaves a heart and something to wear by the stairs (done, 2 items)
+ok   the stairs take you on, to floor 5
+no page errors
+exit 1
+=== floors-check
+ok   floor 3 is the chasms
+ok   walking off the edge: you fall a floor, onto floor 2, and land (floor 2, h 0, hp 5)
+ok   fall again: a different floor 2 (new rooms and hallways)
+ok   Levitate carries you over the first gap (y 85.93)
+ok   running out of Levitate over the drop: down to floor 2 (floor 2)
+ok   Updraft lifts the fallen walkway
+ok   walking the lifted walkway gets you across (y 60.66)
+ok   floor 9 is the narrowing (maze 7,15-19,29, 42s, path 15 cells)
+ok   stepping in: the gate drops and the walls start closing (closing)
+ok   caught: crushed, a heart, awake in the antechamber (reset, hp 5 -> 4)
+ok   the walls draw back (idle)
+FAIL out the far side: the gate drops behind you (closing)
+ok   floor 14 breathes
+no page errors
+exit 1
+=== gear-check
+ok   Ring of the Oak goes on and adds a heart (3 -> 4)
+ok   two rings and an amulet worn, the third ring carried (oak,well,lantern) mana 8
+ok   the gear row is reachable with the arrows (selected: Ring of the Oak+1 heart)
+ok   putting on a third ring takes off the first (well,hare,lantern) hearts 3
+ok   the HUD shows what you wear, not a level
+no page errors
+exit 0
+=== puzzle-check
+view after start 2 (2 = first person)
+button {"buttons":[{"x":85,"y":42,"pressed":true}],"gates":[{"kind":"J","x":82,"y":48,"open":true,"t":0.9975955539403429}]}
+shelf [{"x":75,"y":26,"moved":true,"t":1.4}]
+no errors
+exit 0
+=== stair-check
+after walking up 4 s {"x":20,"y":57.7,"h":4.98,"loops":0,"falling":false,"room":"The Stair"}
+loop {"x":20,"y":40.53,"h":12.6,"loops":0,"falling":false,"room":"The Stair"} -> {"x":20,"y":44.47,"h":10.8,"loops":1,"falling":false,"room":"The Stair"}
+after stepping off {"x":22.35,"y":44.47,"h":0,"loops":1,"falling":false,"room":"Under the Stair"}
+after walking west {"x":13.34,"y":44.47,"h":0,"loops":1,"falling":false,"room":"Under the Stair"} exit {"x":9,"y":28}
+no errors
+loop pixel difference (mean of 0-255): 9.22
+exit 0
+=== snuff-check
+in the crossing {"x":42.5,"y":64.5,"room":"The Crossing","lit":6,"black":0}
+after one Disenchant facing north {"x":42.5,"y":62.6,"room":"The Crossing","lit":4,"black":0}
+all out {"x":42.5,"y":67.5,"room":"The Crossing","lit":0,"dark":0.5,"black":0.84}
+after the dark {"x":58.5,"y":17.5,"room":"The Quiet Room","lit":0,"dark":1.6000000000000019,"done":true,"black":0.27}
+turned round {"x":58.5,"y":17.5,"room":"The Quiet Room","lit":0,"dark":1.6000000000000019,"done":true,"black":0}
+no errors
+exit 0
+=== tour
+wrote screenshots/tour/f08-a.png
+wrote screenshots/tour/f08-b.png
+wrote screenshots/tour/f09-a.png
+wrote screenshots/tour/f09-b.png
+wrote screenshots/tour/f10-a.png
+wrote screenshots/tour/f10-b.png
+wrote screenshots/tour/f11-a.png
+wrote screenshots/tour/f11-b.png
+wrote screenshots/tour/f12-a.png
+wrote screenshots/tour/f12-b.png
+wrote screenshots/tour/f13-a.png
+wrote screenshots/tour/f13-b.png
+wrote screenshots/tour/f14-a.png
+wrote screenshots/tour/f14-b.png
+wrote screenshots/tour/f15-a.png
+wrote screenshots/tour/f15-b.png
+wrote screenshots/tour/f16-a.png
+wrote screenshots/tour/f16-b.png
+wrote screenshots/tour/f17-a.png
+wrote screenshots/tour/f17-b.png
+fps 61
+404 http://localhost:8091/favicon.ico
+console Failed to load resource: the server responded with a status of 404 (Not Found)
+404 http://localhost:8091/favicon.ico
+console Failed to load resource: the server responded with a status of 404 (Not Found)
+exit 0

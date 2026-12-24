@@ -33,20 +33,26 @@
 .hud .row { display: flex; gap: 4px; align-items: center; }
 .hud .sep { width: 10px; }
 .hud .num { color: #d8d8e0; font-weight: bold; font-size: 1.1rem; margin: 0 6px 0 -2px; }
-.hud .xp, .hud .bag { flex-basis: 100%; }
-.hud .xp { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: #d8d8e0; font-weight: bold; font-size: .95rem; text-shadow: 0 2px 0 #0e0a16; }
-.hud .xpbar { width: 180px; height: 8px; background: #1d1430; border: 2px solid #0e0a16; box-shadow: 0 0 0 1px #4b3a6b; }
-.hud .xpbar i { display: block; height: 100%; background: var(--spell, #39ff6a); box-shadow: 0 0 8px var(--spell, #39ff6a); }
+.hud .wear, .hud .bag { flex-basis: 100%; }
+.hud .wear { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: #d8d8e0; font-weight: bold; font-size: .95rem; text-shadow: 0 2px 0 #0e0a16; }
+.hud .wear .ws { width: 36px; height: 36px; background: rgba(14,10,22,.75); border: 2px solid #4b3a6b; border-radius: 50%; display: grid; place-items: center; }
+.hud .wear .ws.amulet { border-radius: 6px; }
+.hud .wear .ws.empty { opacity: .35; }
+.hud .wear .ws canvas { width: 32px; height: 32px; }
 .hud .bag { display: flex; gap: 6px; margin-top: 6px; }
 .hud .bag .bs { position: relative; width: 44px; height: 44px; background: rgba(14,10,22,.75); border: 2px solid #4b3a6b; display: grid; place-items: center; }
 .hud .bag .bs.empty { opacity: .45; }
 .hud .bag .bs b { position: absolute; left: 2px; top: 0; font-size: .7rem; color: #9a9aa8; }
 .hud .fam { color: var(--spell, #39ff6a); font-size: .85rem; margin-left: 6px; }
-.perks { display: flex; gap: 14px; justify-content: center; margin: 18px 0 10px; flex-wrap: wrap; }
-.perks button { width: 200px; min-height: 120px; padding: 14px; background: #1d1430; color: #d8d8e0; border: 3px solid #4b3a6b; font: inherit; cursor: pointer; text-align: left; }
-.perks button b { display: block; font-size: 1.15rem; color: var(--spell, #39ff6a); margin-bottom: 6px; }
-.perks button small { display: block; margin-top: 8px; color: #9a9aa8; }
-.perks button.sel, .perks button:hover { border-color: var(--spell, #39ff6a); box-shadow: 0 0 18px var(--spell, #39ff6a); transform: translateY(-3px); }
+.gear { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 8px auto 0; max-width: 860px; }
+.gear button { display: grid; grid-template-columns: 40px 150px; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left; padding: 5px 8px; background: #1d1430; color: #c9c2d8; border: 2px solid #3a2b55; font: .8rem/1.3 Georgia, serif; cursor: pointer; }
+.gear button img { grid-row: 1 / 3; width: 40px; height: 40px; }
+.gear button b { font-size: .82rem; color: #d8d8e0; }
+.gear button small { font-size: .7rem; color: #9a9aa8; }
+.gear button.on { border-color: var(--spell, #39ff6a); background: #261b3c; }
+.gear button.on b::after { content: " · worn"; color: var(--spell, #39ff6a); font-weight: normal; }
+.gear button.sel { outline: 2px solid #d8d8e0; outline-offset: 2px; }
+.gear .none { color: #7a64a3; font-style: italic; font-size: .85rem; }
 .bossbar { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(520px, 70vw); z-index: 3; pointer-events: none; text-align: center; }
 .bossbar[hidden] { display: none; }
 .bossbar b { display: block; letter-spacing: .35em; text-transform: uppercase; font: .9rem Georgia, serif; color: #f2eefa; margin-bottom: 6px; text-shadow: 0 2px 0 #0e0a16, 0 0 12px rgba(57,255,106,.45); }
@@ -62,6 +68,9 @@
 .mapbadge { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4; color: #9a86c4; letter-spacing: .12em; text-transform: uppercase; font-size: .78rem; background: rgba(14,10,22,.85); border: 2px solid #4b3a6b; padding: 6px 12px; pointer-events: none; }
 .mapbadge b { color: #39ff6a; }
 .mapbadge[hidden] { display: none; }
+#levbar { position: fixed; left: 50%; top: calc(50% + 26px); width: 120px; height: 5px; margin-left: -60px; z-index: 2; pointer-events: none; background: rgba(14,10,22,.7); box-shadow: 0 0 0 1px rgba(154,134,196,.5); opacity: 0; transition: opacity .2s; }
+#levbar i { display: block; height: 100%; background: #beb0e0; box-shadow: 0 0 8px #beb0e0; }
+#levbar.low i { background: #ff7a8a; box-shadow: 0 0 8px #ff7a8a; }
 #wardglow { position: fixed; inset: 0; pointer-events: none; z-index: 2; box-shadow: inset 0 0 70px 18px rgba(154,134,196,.45); opacity: 0; transition: opacity .3s; }
 .spells .slot.weave { border-color: #9a86c4; box-shadow: 0 0 12px rgba(154,134,196,.6); }
 .spells .plus { align-self: center; color: #9a86c4; font-weight: bold; font-size: 1.2rem; }
@@ -162,9 +171,6 @@ body:has(#ov:not([hidden])) .toast { opacity: 0 !important; } /* (messages wait 
 .pausebtn i { width: 4px; height: 14px; background: #9a86c4; }
 .pausebtn span { margin-left: 6px; font: .7rem "Courier New", monospace; letter-spacing: .1em; color: #7a64a3; }
 .pausebtn:hover { border-color: var(--spell, #39ff6a); } .pausebtn:hover i { background: var(--spell, #39ff6a); }
-.perks button { background: linear-gradient(180deg, #2a1f3d, #140e22); border: 1px solid #614c8a; box-shadow: 0 0 0 1px #0e0a16, 0 10px 26px rgba(0,0,0,.5); font: .9rem/1.45 Georgia, serif; color: #c9c2d8; width: 220px; padding: 16px 16px 12px; }
-.perks button b { font: 1.25rem Georgia, serif; letter-spacing: .03em; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid rgba(154,134,196,.3); }
-.perks button small { font: .72rem "Courier New", monospace; letter-spacing: .1em; }
 @media (max-width: 900px) { .keys { grid-template-columns: repeat(2, minmax(200px, auto)); } }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
@@ -212,18 +218,19 @@ body:has(#ov:not([hidden])) .toast { opacity: 0 !important; } /* (messages wait 
 <div class="floor" id="floor"></div>
 <div class="mapbadge" id="mapbadge" hidden>Scrying map · the world slows · your mana drains · <b>1</b> to close</div>
 <div id="wardglow"></div>
+<div id="levbar"><i></i></div>
 <div class="spells" id="spells"></div>
 <div class="tip" id="tip"></div>
 <script type="module">
 import * as THREE from "three";
-import { PAL, sprite, staffItem, music, toggleMute, sfx } from "./shared/art.js";
+import { PAL, sprite, staffItem, music, toggleMute, sfx, loop as soundLoop } from "./shared/art.js";
 import { wizardHD } from "./shared/hd-wizard.js";
 import { loadHeroRig, drawHero, FRAME as HERO_FRAME, CX as HERO_CX, FEET as HERO_FEET, UNIT as HERO_UNIT, HERO_SIZE, HERO_LIFT } from "./shared/hero-rig.js";
 loadHeroRig();
 import { COLORS, theme, setTheme, swatch } from "./shared/theme.js";
 import { createVillainCut, loadVillainAssets, scheduleVillainAudio, DURATION as VILLAIN_LEN } from "./shared/villain-cut.js";
 import { createHeroCut, loadHeroAssets, scheduleHeroAudio, DURATION as HERO_LEN } from "./shared/hero-cut.js";
-import { createStoryCut, loadStoryAssets, scheduleStoryAudio, DURATION as STORY_LEN, FW as STORY_W, FH as STORY_H } from "./shared/story-cut.js";
+import { createStoryCut, loadStoryAssets, scheduleStoryAudio, DURATION as STORY_LEN, FW as STORY_W, FH as STORY_H, CHAPTER_ORDER, chapterLength } from "./shared/story-cut.js";
 import { createMemoryCut, loadMemoryAssets, scheduleMemoryAudio, memoryLength } from "./shared/memory-cut.js";
 import { makeFloor } from "./shared/madfloors.js";
 import * as LEVEL1 from "./shared/level1.js";
@@ -233,7 +240,8 @@ import { createSideView } from "./shared/sideview.js";
 import { EFFECTS, STYLES, STYLE_NAMES, LADDER, garble, wrongWord, rant, line, driftName } from "./shared/madness.js";
 import { fpStaff, FP_W, FP_H } from "./shared/fp-staff.js";
 import { createFpStaff } from "./shared/fp-staff3d.js";
-import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, PERKS, perkChoices, takePerk, ITEMS, xpToNext, SATCHEL } from "./shared/game.js";
+import { newGame, generateFloor, update, keyboard, respawn, SPELLS, SPELL_ORDER, bridgeActive, ELEMENTS, ELEMENT_ORDER, SHAPES, SHAPE_ORDER, BUILDS, PRESETS, buildKey, ITEMS, SATCHEL, GEAR, GEAR_MAX, toggleGear, worn, bonus } from "./shared/game.js";
+import { gearCanvas } from "./shared/gear-art.js";
 import { buildWorld, Post } from "./shared/world3d.js";
 import { createCombatFx, COMBAT_FX_CSS } from "./shared/combat-fx.js";
 import { createTopView, W as TW, H as TH } from "./shared/view-top.js";
@@ -256,7 +264,7 @@ const pixelFor = { [HD]: 1, [FP]: 2 };
 // combat feedback: damage numbers and health bars over the 3D views, and the hit-pause (the world holds still for a
 // few frames when a strike lands, longer for a kill or a shatter) and the slow-motion when a boss falls
 const cfx = createCombatFx(THREE); document.head.appendChild(Object.assign(document.createElement("style"), { textContent: COMBAT_FX_CSS }));
-let hitStop = 0, slowT = 0, blackT = 0; // blackT: 1 while a room's last light is out (the screen goes to black), 0 to come back
+let hitStop = 0, slowT = 0, blackT = 0, inkT = 0; // inkT: a face full of the kraken's ink (the screen goes almost black, and clears) // blackT: 1 while a room's last light is out (the screen goes to black), 0 to come back
 const stopFor = (t) => { hitStop = Math.max(hitStop, t); };
 const numAt = (e) => e.hh ?? ((e.ent?.h || 0) + ({ spider: 0.55, slime: 0.5, bat: 0.45, gargoyle: 0.9 }[e.ent?.type] ?? 1.35));
 let tiltOn = true;
@@ -294,12 +302,13 @@ let deepest = 1; try { deepest = +localStorage.getItem("dc-deepest") || 1; } cat
 // what's wrong with this floor, said once as you arrive (the floor's gimmick; madness.js LADDER)
 // what's said as you arrive on a floor: nothing. The floors don't announce their tricks (they used to, and it spoiled them)
 function arrivalLine() { return ""; }
-// up the stairs to a freshly made floor of the tower (madfloors.js decides how strange it is)
-function descend(level = null) {
+// up the stairs to a freshly made floor of the tower (madfloors.js decides how strange it is). fell: you came down a
+// chasm into it instead, and drop out of the dark into its first room
+function descend(level = null, { fell = false } = {}) {
   const prevTier = s.tier, n = level ? level.floor : s.floor + 1;
   const next = newGame(level || makeFloor(n, s.p), { p: s.p, stats: s.stats });
-  Wd.scene.remove(camera); Wd.dispose(); s = next; leaveSide();
-  Wd = buildWorld(s, { wallH: s.plan.wallH || 3.6, torchLight: 5.5 });
+  Wd.scene.remove(camera); Wd.dispose(); s = next; leaveSide(); stopFloorSounds();
+  Wd = buildWorld(s, { wallH: s.plan.wallH || 3.6, torchLight: s.plan.torchLight || 5.5 });
   Wd.scene.add(camera);
   Wd.scene.add(lantern); Wd.blend(fpBlend);
   top.reset(); spellKey = ""; hudKey = ""; loopTurn = 0; pitch = 0; cfx.clear(); hitStop = slowT = 0; blackT = 0; post.o.black = 0;
@@ -307,14 +316,49 @@ function descend(level = null) {
   const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look);
   if (n > deepest) { deepest = n; try { localStorage.setItem("dc-deepest", n); } catch {} }
   floorLabel();
-  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), s.plan.memory || s.plan.winter ? "remembered" : s.tier > prevTier ? "The dead grow stronger" : ""), 300);
+  setTimeout(() => banner(garble(`Floor ${n}`, Math.max(0, madK() - 0.6), n), fell ? "you fell" : s.plan.memory || s.plan.winter ? "remembered" : s.tier > prevTier ? "The dead grow stronger" : ""), 300);
+  if (fell) { // out of the dark, from up near the ceiling, onto the floor (soft: the climb you lost was the cost)
+    Object.assign(s.p, { h: 2.4, falling: true, vh: 0, fallFrom: 2.4, softLanding: true });
+    const fp0 = view === FP ? fpPose() : hdPose(); camPos.copy(fp0.pos); camLook.copy(fp0.look);
+    post.o.black = 1; blackT = 0;
+    setTimeout(() => hint("fellfloor", "You fell through the dark, a whole floor down. These halls are new. The stairs up are somewhere here.", 5.5), 1600);
+  }
   // a memory is a copy, one step removed: the colour goes out of it a little (the old handheld one has its own look)
   post.o.grade = s.plan.memory ? [1.2, 1.08, 0.45, 1] : [1.3, 1.22, 1.12, 1];
   const say = arrivalLine(); if (say) setTimeout(() => toast(garble(say, Math.max(0, madK() - 0.7) * 0.5, n), 5), 3200);
-  sfx("door");
+  if (!fell) sfx("door");
   if (s.plan.side) enterSide();
   arriveMad();
 }
+// fell into a chasm: a whole floor down, onto a castle floor made fresh (new rooms and hallways every time)
+function fallTo(n) { descend(makeFloor(n, s.p, null, undefined, { fallen: true }), { fell: true }); }
+// ---------- the air of the newer floors: stone grinding while the narrowing closes and dust off its ceiling; a draught
+// up out of the chasms; the breathing walls' groan, and your own view swelling with them ----------
+let grindSnd = null, windSnd = null, windT = 0, breathWas = 1, chasmCells = null;
+function stopFloorSounds() { grindSnd?.stop(); grindSnd = null; windSnd?.stop(); windSnd = null; chasmCells = null; }
+function floorAir(dt) {
+  const nr = s.narrow, closing = nr?.state === "closing";
+  if (closing && !grindSnd) grindSnd = soundLoop("grind");
+  if (grindSnd) { if (closing) grindSnd.set(nr.k); else { grindSnd.stop(); grindSnd = null; } }
+  if (closing) {
+    shake = Math.max(shake, 0.05 + 0.22 * nr.k);
+    const ceil = Math.max(1.2, Wd.wallH - (Wd.wallH - 1.6) * Math.pow(nr.k, 1.2));
+    if (Math.random() < dt * (2 + 14 * nr.k)) Wd.burst(s.p.x + (Math.random() - 0.5) * 2.4, s.p.y + (Math.random() - 0.5) * 2.4, 2, ["6", "7", "5"], ceil - 0.05, 0.12, 0.03); // dust shaken down
+    if (Math.random() < dt * nr.k * 1.2) rumble(0.2 + 0.4 * nr.k, 0.3, 160);
+  }
+  if (s.plan.chasm && (windT -= dt) <= 0) { // the nearer the drop, the louder the air coming up out of it
+    windT = 0.3;
+    if (!chasmCells) { chasmCells = []; s.m.cells.forEach((row, y) => row.forEach((c, x) => { if (c === "_") chasmCells.push([x, y]); })); }
+    let d = 99; for (const [x, y] of chasmCells) d = Math.min(d, Math.hypot(x + 0.5 - s.p.x, y + 0.5 - s.p.y));
+    windSnd ||= soundLoop("wind"); windSnd.set(Math.max(0, 1 - d / 8));
+  }
+}
+// the breath where you stand: 0 (the walls drawn back) to 1 (swollen in); a groan as they start to come in
+function breathNow() {
+  const b = s.plan.breathe; if (!b) return null;
+  return 0.5 + 0.5 * Math.sin((T / b.period) * Math.PI * 2 - Math.hypot(s.p.x - s.m.w / 2, s.p.y - s.m.h / 2) * 0.11);
+}
+
 // ---------- the painted floor: the tower on its side (sidescroll.js) plays instead of the three views ----------
 let side = null;
 const sideCv = $("side");
@@ -347,7 +391,7 @@ function loadLoadout(p) {
 }
 const saveLoadout = () => { try { localStorage.setItem("dc-loadout", JSON.stringify(s.p.loadout)); } catch {} };
 start();
-window.dc = () => ({ s, side, SIDE, sideView, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, jumpFloor, once, paused, perkWait, picking, startDemo, DEMO_LIST, showPause, setView, post }); // for tests
+window.dc = () => ({ s, side, SIDE, sideView, view, fpBlend, Wd, renderer, pitch, started, camera, THREE, descend, jumpFloor, once, paused, startDemo, DEMO_LIST, showPause, setView, post }); // for tests
 
 function size() {
   const w = innerWidth, h = innerHeight;
@@ -395,7 +439,7 @@ function setView(v) {
   if (view !== FP) document.exitPointerLock?.();
   if ((from === TOP || from === SIDE) && view !== TOP && view !== SIDE) { fpBlend = view === FP ? 1 : 0; Wd.blend(fpBlend); post.setPixel(pixelFor[view]); }
   syncViewUi();
-  const why = { [TOP]: "The scrying map: only places you've explored, enemies show through walls, and the world slows while you look. It draws on your mana.", [HD]: "Explore: the castle in torchlight. Best for looking around and solving puzzles.", [FP]: "Combat: up close and personal. Look up and down to aim; runes show on cracked walls.", [SIDE]: "Side: the castle side-on. ← → walk, ↑ ↓ step into and out of the room; spells fly the way you face." }[view];
+  const why = { [TOP]: "The scrying map: only places you've explored, enemies show through walls, and the world slows while you look. It draws on your mana.", [HD]: "Explore: the castle in torchlight. Best for looking around and solving puzzles.", [FP]: "Through your own eyes. ← → turn · PgUp PgDn look up and down · click for mouse look.", [SIDE]: "Side: the castle side-on. ← → walk, ↑ ↓ step into and out of the room; spells fly the way you face." }[view];
   if (!seenViews.has(view)) { seenViews.add(view); toast(why, 2.6); }
 }
 // Every floor has one view, set by the tower (madness.js LADDER): you can't change it. Only the madness can (slip).
@@ -451,7 +495,7 @@ function padMenus() {
   if (!pad.gp) return;
   if ((cut || villain) && padHit(PB.MENU)) { handleKey("PadMenu"); pad.prev = pad.cur; return; }
   if (!started) { if ([PB.A, PB.B, PB.X, PB.Y, PB.MENU].some(padHit)) { handleKey("Enter"); pad.prev = pad.cur; } return; } // the start press doesn't also swing
-  if (!picking && (padHit(PB.MENU) || (paused && padHit(PB.B)))) { handleKey("Escape"); return; }
+  if (padHit(PB.MENU) || (paused && padHit(PB.B))) { handleKey("Escape"); return; }
   if (paused) { // the spell builder: d-pad or left stick to move and change, A to pick a preset
     const [lx, ly] = pad.axes, dir = Math.abs(lx) > 0.6 ? (lx > 0 ? "ArrowRight" : "ArrowLeft") : Math.abs(ly) > 0.6 ? (ly > 0 ? "ArrowDown" : "ArrowUp") : null;
     if (dir && dir !== pad.stickDir) handleKey(dir);
@@ -530,7 +574,7 @@ function tip() {
 const big = (cv, n) => { const c = document.createElement("canvas"); c.width = cv.width * n; c.height = cv.height * n; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; g.drawImage(cv, 0, 0, c.width, c.height); c.style.width = c.width + "px"; c.style.height = c.height + "px"; return c; };
 let hudKey = "";
 function drawHud() {
-  const p = s.p, k = [p.hp, p.maxHp, p.mana, p.maxMana, p.potions, p.hasKey, p.staffLv, p.fireLv, p.ward, p.quickT > 0, p.cloakT > 0, p.lvl, p.xp, p.bag.join("."), p.familiar ? p.familiar.lvl : 0, theme.id, !!pad.gp].join();
+  const p = s.p, k = [p.hp, p.maxHp, p.mana, p.maxMana, p.potions, p.hasKey, p.staffLv, p.fireLv, p.ward, p.quickT > 0, p.cloakT > 0, p.blade?.el, p.gear.map((g) => g.id + (g.on ? "+" : "")).join("."), p.bag.join("."), p.familiar ? p.familiar.lvl : 0, theme.id, !!pad.gp].join();
   if (k !== hudKey) {
     hudKey = k;
     const h = $("hud"); h.innerHTML = "";
@@ -547,9 +591,16 @@ function drawHud() {
     if (p.ward > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "ICE ARMOR ×" + p.ward }));
     if (p.quickT > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "QUICK" }));
     if (p.cloakT > 0) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: "EMBER" }));
-    // level and experience
-    const xp = document.createElement("div"); xp.className = "xp"; h.appendChild(xp);
-    xp.innerHTML = `<span>Lv ${p.lvl}</span><span class="xpbar"><i style="width:${Math.min(100, Math.round(100 * p.xp / xpToNext(p.lvl)))}%"></i></span>` + (p.familiar ? `<span class="fam">familiar Lv ${p.familiar.lvl}</span>` : "");
+    if (p.blade) row.appendChild(Object.assign(document.createElement("span"), { className: "num", textContent: p.blade.name.toUpperCase() }));
+    // what you wear: two rings and an amulet (and your familiar, if you have one)
+    const wear = document.createElement("div"); wear.className = "wear"; h.appendChild(wear);
+    const rings = worn(p, "ring").sort((a, b) => a.t - b.t), am = worn(p, "amulet")[0];
+    [rings[0], rings[1], am].forEach((g, i) => {
+      const slot = document.createElement("div"); slot.className = "ws" + (i === 2 ? " amulet" : "") + (g ? "" : " empty"); wear.appendChild(slot);
+      if (!g) return;
+      const cv = document.createElement("canvas"); cv.width = cv.height = 64; cv.getContext("2d").drawImage(gearCanvas(g.id, 64), 0, 0); slot.appendChild(cv); slot.title = GEAR[g.id].name + ": " + GEAR[g.id].desc;
+    });
+    if (p.familiar) wear.insertAdjacentHTML("beforeend", `<span class="fam">familiar Lv ${p.familiar.lvl}</span>`);
     // the satchel
     const bag = document.createElement("div"); bag.className = "bag"; h.appendChild(bag);
     const keys = pad.gp ? ["R3", "L3", "", ""] : ["7", "8", "9", "0"];
@@ -563,7 +614,7 @@ function drawHud() {
   }
   const b = s.bossRef, showBoss = s.boss === "fight" && b?.alive && view !== TOP;
   $("bossbar").hidden = !showBoss;
-  if (showBoss) { $("bosshp").style.width = (100 * b.hp / b.maxHp) + "%"; $("bossname").textContent = b.type === "archmage" ? "Morvane, the Mad Archmage" : "Vorthrax, the Gloom Wyrm"; }
+  if (showBoss) { $("bosshp").style.width = (100 * b.hp / b.maxHp) + "%"; $("bossname").textContent = b.type === "archmage" ? "Morvane, the Mad Archmage" : b.type === "kraken" ? "Ulmoth, the Drowned" : "Vorthrax, the Gloom Wyrm"; }
 }
 
 // ---------- spell bar: the three spell buttons, then the rites ----------
@@ -636,8 +687,58 @@ function onEvents() {
       case "raisewarn": toast("The floating stones are trembling…", 1.5); break;
       case "raiseend": toast("The stones drop away.", 1.5); break;
       case "levitate": Wd.burst(s.p.x, s.p.y, 16, ["9", "4", "8"], 0.1, 0.7, 0.06); hint("lev", "You rise off the floor. Float over the slime, but land before it wears off!", 3.5); break;
-      case "levend": toast("Your feet touch the stones again.", 1.6); break;
-      case "fall": toast(s.p.x < s.m.ox ? "You sink into the bog and scramble back out!" : "You drop into the slime and scramble back out!", 2.2); break;
+      case "levend": if (s.m.cells[Math.floor(s.p.y)]?.[Math.floor(s.p.x)] !== "_") toast("Your feet touch the stones again.", 1.6); break;
+      // ---- the chasms: down into the dark, and the tower puts you back on the edge
+      case "pitfall": blackT = 1; sfx("whoosh"); rumble(0.3, 0.3, 300); hint("pitwarn", "You're falling.", 1.2); break;
+      case "pitdown": fallTo(e.floor); return; // (a new floor: this one's events are done)
+      case "pitout": blackT = 0; Wd.snap?.(); { const pose = view === FP ? fpPose() : hdPose(); camPos.copy(pose.pos); camLook.copy(pose.look); }
+        if (!hint("pitout", "The dark catches you, and sets you back on the edge. It cost you a heart. Levitate lasts four seconds: cast it again in the air if you have to.", 6)) toast("Back on the edge, a heart lighter.", 2); break;
+      // ---- the narrowing: the walls close, and meet, or you get out
+      case "closing": if (!hint("closing", "The gate drops behind you. In the walls, something heavy begins to grind.", 3.5)) toast("The walls begin again.", 2); shake = Math.max(shake, 0.4); rumble(0.5, 0.4, 400); break;
+      case "crush": blackT = 1; shake = 1.2; rumble(1, 1, 900); sfx("crunch"); post.o.hurt = 1; break;
+      case "uncrush": blackT = 0; sfx("gate"); if (e.n === 1) setTimeout(() => hint("draft", "Every flame in that maze leaned the same way, as if a draught pulled at them. Air comes from a way out.", 6.5), 1600); break;
+      case "escaped": shake = Math.max(shake, 0.5); setTimeout(() => { sfx("slam"); shake = Math.max(shake, 0.9); rumble(0.9, 0.7, 500); toast("Behind you, the walls meet.", 3); }, 550); break;
+      case "fall": toast(s.p.x < s.m.ox ? "You sink into the bog and scramble back out!" : s.plan.water ? "The black water closes over you. You haul yourself out, gasping." : "You drop into the slime and scramble back out!", 2.2); if (s.plan.water) { sfx("splash"); Wd.splash(s.p.x, s.p.y, 18, 0.1, 1.2); } break;
+      // ---- the drowned floor: wading, and the kraken
+      case "wade": sfx("wade"); if (Math.random() < 0.7) Wd.splash(e.x, e.y, 4, 0.08, 0.45); hint("wade", "The water drags at your legs. You're slower in it, and so is everything else that walks.", 3.5); break;
+      case "krise": hint("krise", "An arm rises over you. Get out of the ring before it comes down!", 3); break;
+      case "kslam": shake = Math.max(shake, 0.55); top.kick(0.8); rumble(0.7, 0.5, 220); Wd.splash(e.x, e.y, 26, 0.15, 1.4); Wd.burst(e.x, e.y, 6, ["6", "5"], 0.1, 1); setTimeout(() => hint("kstuck", "It lies across the stone for a moment. Strike it now and it recoils into the deep!", 4), 300); break;
+      case "kcoil": hint("kcoil", "An arm draws back low along the water. It's going to sweep: back off!", 3); break;
+      case "krecoil": Wd.splash(e.x, e.y, 14, 0.4, 1); hint("krecoil", "It snatches the arm back under. Hurt it enough and something else will come up.", 4); break;
+      case "ksurface": shake = Math.max(shake, 0.5); rumble(0.6, 0.6, 500); sfx("splash"); Wd.splash(e.x, e.y, 40, 0.1, 1.8); hint("ksurface", "Its head! Hit it while it's up: it hurts far more there. Watch for the ink.", 4); break;
+      case "kinkwarn": hint("kink", "Its beak gapes: ink is coming. Step aside out of the line!", 3); break;
+      case "kink": break;
+      case "inked": inkT = 1.9; sfx("splat"); break;
+      case "inksplat": Wd.burst(e.x, e.y, 5, ["1", "2", "3"], e.h ?? 0.8, 0.5, 0.05); break;
+      case "kflinch": shake = Math.max(shake, 0.4); toast("It shrieks and goes under.", 1.6); break;
+      case "kdive": Wd.splash(e.x, e.y, 22, 0.1, 1.2); break;
+      case "krakendown": banner("Ulmoth Sinks", "The water falls still, and the stairs are clear", true); shake = 0.9; slowT = 1.4; rumble(1, 1, 700); sfx("splash"); setTimeout(() => toast("Something has washed up by the stairs."), 2400); break;
+      // ---- the knight, and the blades
+      case "deflect": Wd.burst(e.x, e.y, 8, ["8", "f", "7"], 1.1, 1.3, 0.045); rumble(0.25, 0.4, 80); hint(e.staff ? "kdeflect" : "kdeflect-spell", e.staff ? "Your staff glances off its shield. Get round behind it, catch it helpless, or put an edge on your staff." : "Spells glance off that armour. Lift it or freeze it, then strike. A Blade spell breaks its guard.", 5.5); break;
+      case "guardbreak": shake = Math.max(shake, 0.35); rumble(0.5, 0.6, 140); Wd.burst(e.x, e.y, 14, ["8", "f", "7"], 1.0, 1.5, 0.05); hint("guardbreak", "The blade breaks its guard! It reels: keep cutting.", 3); break;
+      case "kslash": shake = Math.max(shake, 0.15); break;
+      case "ksmash": shake = Math.max(shake, 0.45); top.kick(0.6); rumble(0.6, 0.4, 160); Wd.burst(e.x, e.y, 16, ["6", "7", "5"], 0.1, 1.2); break;
+      case "kcharge": hint("kcharge", "It lowers its shield and charges! Sidestep: it can't turn once it's running, and a wall will stop it hard.", 4.5); break;
+      case "kwall": shake = Math.max(shake, 0.4); rumble(0.5, 0.5, 180); Wd.burst(e.x, e.y, 14, ["6", "7", "8"], 1.1, 1.2); hint("kwall", "It ran into the wall and reels. Strike!", 3); break;
+      case "burning": if (Math.random() < 0.5) Wd.burst(e.x, e.y, 3, ["h", "f"], 1.0, 0.5, 0.04); break;
+      // ---- the cinder, the mourner, the shade
+      case "cinderfeed": sfx("flare"); Wd.burst(e.x, e.y, 14, ["9", "a", "b"], 1.2, 1.1, 0.06); if (!hint("cinderfeed", "The fire feeds it! Cold is what it fears.", 3)) toast("It drinks the fire.", 1.2); break;
+      case "cinderthrough": Wd.burst(e.x, e.y, 6, ["9", "a"], 1.0, 0.7, 0.04); hint("cinderthrough", e.src === "spell" ? "The lightning goes straight through the flames." : "Your staff goes straight through the flames. Freeze it first.", 3); break;
+      case "hiss": sfx("hiss"); Wd.splash(e.x, e.y, 5, 0.3, 0.5); break;
+      case "keenwarn": hint("keenwarn", "She draws breath to keen. Ice Armor, now!", 3); break;
+      case "keen": Wd.keenWave?.(e.x, e.y, e.r); shake = Math.max(shake, 0.25);
+        // once you've seen what was in the cup, her keening has words in it now and then
+        if (once.has("story:cup") && Math.random() < 0.35) narrate(["…you sent him away…", "…the little silver spoon…", "…I would have drunk anything you made…", "…it was never the castle…"][Math.floor(Math.random() * 4)]);
+        break;
+      case "keenhit": shake = Math.max(shake, 0.6); rumble(0.7, 0.8, 500); hint("keenhit", "The keen goes straight through you. Ice Armor would have taken it.", 4); break;
+      case "keenward": Wd.burst(e.x, e.y, 18, ["8", "g", "7"], 1.3, 1.2, 0.06); hint("keenward", "The armor rings with her keen, and the cold goes back down her throat. She's frozen: now!", 4.5); break;
+      case "shadethrough": Wd.burst(e.x, e.y, 6, ["1", "2", "3"], 1.0, 0.6, 0.05); hint("shadethrough", "Your blow passes through it. It's only solid in light.", 3.5); break;
+      case "shadelit": hint("shadelit", "In the light, it's solid.", 2.5); break;
+      case "blade": { const B = { fire: ["h", "f", "8"], ice: ["8", "g", "7"], lightning: ["g", "9", "8"], levitate: ["4", "8", "g"] }[e.el], ax = Math.cos(s.p.face), ay = Math.sin(s.p.face), far = view === FP ? 1.1 : 0.2; // (in first person, out in front of you: the flash at your eye would fill the screen)
+        Wd.burst(s.p.x + ax * far, s.p.y + ay * far, view === FP ? 8 : 18, B, (s.p.h || 0) + (view === FP ? 0.9 : 1.1), 0.8, view === FP ? 0.03 : 0.05); spellKey = "";
+        if (!hint("blade", `${e.name}! Your staff is a sword for ${Math.round(s.p.blade?.t || 9)} seconds: heavier, longer strikes, and they break an armoured guard.`, 4.5)) toast(e.name + "!", 1.2); break; }
+      case "bladeend": toast("The blade fades back into wood.", 1.4); spellKey = ""; break;
+      case "bladehit": if (e.el === "fire") Wd.burst(e.x, e.y, 10, ["h", "f", "9"], (e.h ?? 0.6) + 0.4, 1.1, 0.05); else if (e.el === "ice") Wd.burst(e.x, e.y, 10, ["8", "g", "7"], (e.h ?? 0.6) + 0.4, 1, 0.05); else if (e.el === "levitate") Wd.updraftFx(e.x, e.y, 0.5, 0.2); break;
       case "learn":
         spellKey = "";
         if (e.element) {
@@ -659,7 +760,7 @@ function onEvents() {
       case "thaw": Wd.burst(e.x, e.y, 4, ["b", "a", "7"], 0.1, 0.5, 0.05); break;
       case "lift": Wd.updraftFx(e.x, e.y, 0.5, 0.2); hint("lift", e.kind === "gargoyle" ? "Plucked off its perch! It'll shatter when it falls." : "It floats up, helpless, and drops in a moment.", 3); break;
       case "liftpop": Wd.updraftFx(e.x, e.y, 0.3, (e.h ?? 0.6) - 0.2); break;
-      case "drop": Wd.burst(e.x, e.y, 14, ["6", "7", "4"], 0.1, 1.1); top.burst(e.x, e.y, 10, ["6", "7"]); shake = Math.max(shake, 0.25); top.kick(0.4); break;
+      case "drop": Wd.burst(e.x, e.y, 14, ["6", "7", "4"], 0.1, 1.1); top.burst(e.x, e.y, 10, ["6", "7"]); shake = Math.max(shake, 0.25); top.kick(0.4); if (e.kind === "knight") hint("kdrop", "It crashes down in a heap of iron, dazed. Now: hit it!", 3); break;
       case "updraft": Wd.updraftFx(s.p.x, s.p.y, AOE_FX, 0.1); top.burst(s.p.x, s.p.y, 24, ["4", "8"], 1.8); break;
       case "toobig": toast("Too heavy to lift, but it staggers.", 1.6); break;
       case "thunder": shake = Math.max(shake, 0.45); top.kick(0.7); if (!e.hits) toast("Thunder rolls, but nothing is close enough to strike.", 2); break;
@@ -690,7 +791,7 @@ function onEvents() {
       case "torch": Wd.burst(e.x, e.y, 14, ["9", "a", "8"], 1.6, 0.8, 0.06); top.burst(e.x, e.y, 10, ["9", "a"]); hint("torchlit", "The torch catches. Light them all to see the room.", 3); break;
       case "torchon": hint("torchon", "You hold up a flame. It lights your way, and any torch you touch. (It slowly uses mana.)", 4); break;
       case "illusion": toast("The walkway was never there…", 2); rumble(0.3, 0.2, 150); break;
-      case "land": if (e.fall > 1.0) { shake = Math.max(shake, 0.3); top.kick(0.5); rumble(0.5, 0.3, 140); Wd.burst(s.p.x, s.p.y, 8, ["6", "7"], (s.p.h || 0) + 0.1, 0.6); }
+      case "land": if (e.fall > 1.0) { shake = Math.max(shake, e.fell ? 0.7 : 0.3); top.kick(0.5); rumble(0.5, 0.3, 140); Wd.burst(s.p.x, s.p.y, e.fell ? 22 : 8, ["6", "7"], (s.p.h || 0) + 0.1, 0.6); if (e.fell) sfx("slam"); }
         if (s.plan.void && e.fall > 1.5 && !once.has("voidland")) { once.add("voidland"); setTimeout(() => narrate("I fell for longer than the stair was high, and landed as if the dark had been waiting with its arms out. Somewhere down here, the green light of the stairs."), 300); }
         break;
       case "spit": hint("spit", "Something up high is spitting fire! Spells find it up there (in first person, look up to aim).", 4); break;
@@ -711,6 +812,8 @@ function onEvents() {
         const visits = (roomVisits.get(e.name) || 0); roomVisits.set(e.name, visits + 1);
         // rooms get no title card (area names were dropped)
         if (s.mad?.on?.narrate && s.seenRooms.size > 1 && Math.random() < 0.15 + madK() * 0.35) setTimeout(() => narrate(line("room", s.floor * 31 + s.seenRooms.size)), 2200);
+        // the chasms need Levitate on a button
+        if (s.plan.chasm && !s.p.loadout.some((b) => b.el === "levitate" && b.shape === "self")) setTimeout(() => hint("levslot", s.p.elements.includes("levitate") ? "None of your spell buttons holds Levitate on yourself, and you'll want it here. Esc: put Levitate · Self on one." : "You'll want Levitate here. Its scroll lies where you arrived.", 6), 7000);
       } if (e.hint) setTimeout(() => toast(e.hint, 4.5), 1800);
         else if (e.dark) setTimeout(() => hint("dark", "It's dark in here. Throw a fireball at a torch to light it, hold the Fireball button to raise a flame, or wear an Ember Cloak.", 4.5), 1800);
         break;
@@ -721,16 +824,21 @@ function onEvents() {
           setTimeout(() => toast("“Come then. Let me show you what the books taught me.”", 3), 5200);
           break;
         }
+        if (e.kind === "kraken") {
+          banner("Ulmoth", "The Drowned rises", true); shake = 0.6; rumble(0.8, 0.6, 600); sfx("kroar");
+          setTimeout(() => toast("Its arms come up out of the pool. Watch the rings on the stone.", 3.4), 1800);
+          break;
+        }
         banner("Vorthrax", "The Gloom Wyrm wakes", true); setTimeout(() => toast("The portcullis slams shut behind you!", 3), 1500); shake = 0.6; break;
       case "blink": Wd.burst(e.x, e.y, 22, ["9", "a", "3", "2"], 1.2, 1.2, 0.07); top.burst(e.x, e.y, 14, ["9", "a", "3"]); break;
-      case "raise": Wd.burst(e.x, e.y, 16, ["9", "7", "b"], 0.2, 1, 0.06); top.burst(e.x, e.y, 10, ["9", "7"]); hint("raise", "He raises the dead to fight for him. Strike them down, or ignore them and go for him.", 4); break;
+      case "summon": Wd.burst(e.x, e.y, 16, ["9", "7", "b"], 0.2, 1, 0.06); top.burst(e.x, e.y, 10, ["9", "7"]); hint("summon", "He raises the dead to fight for him. Strike them down, or ignore them and go for him.", 4); break;
       case "mcast": if (e.spell === "ring") hint("mring", "A ring of fire: slip through a gap.", 2.5); if (e.spell === "spiral") hint("mspiral", "A spiral! Circle with it, not against it.", 2.5); break;
       case "morvanerage": banner("Morvane", "“Enough!”", true); shake = 0.7; rumble(0.8, 0.8, 400); Wd.burst(e.x, e.y, 50, ["9", "a", "8", "3"], 1.2, 2, 0.08); break;
-      case "sealed": toast("A green seal burns across the stairs. Not while Morvane lives.", 2.6); break;
+      case "sealed": toast(s.bossRef?.type === "kraken" ? "Black water wells up over the stairs. Not while the thing in the pool lives." : "A green seal burns across the stairs. Not while Morvane lives.", 2.6); break;
       case "morvanedown":
         banner("Morvane Falls", "The green light in the spire goes out", true); shake = 1; rumble(1, 1, 900); slowT = 1.8;
         Wd.burst(e.x, e.y, 90, ["9", "a", "8", "3", "4"], 1.3, 2.6, 0.09); top.burst(e.x, e.y, 40, ["9", "a", "8"], 2);
-        setTimeout(showVictory, 3800);
+        setTimeout(() => { if (!once.has("story:words") && !noStory) { once.add("story:words"); playChapter("words", showVictory); } else showVictory(); }, 3400); // his last words, then the page
         break;
       case "bossdown": banner("The Wyrm Falls", "The portcullis rises", true); shake = 0.9; slowT = 1.4; rumble(1, 1, 600); setTimeout(() => toast("Something glints where it fell: a key."), 2200); break;
       case "potion": hint("potion", "Potion stored. Press R to drink it (+2 hearts).", 3.5) || toast("Potion stored."); break;
@@ -747,6 +855,10 @@ function onEvents() {
         if (e.kind === "hollow") hint("hollow", `A hollow drifts toward you. Strike it (Space) or hit it with a spell (${[0, 1, 2].map(slotLabel).join(" ")}).`, 3.5);
         if (e.kind === "skeleton") hint("skeleton", "A skeleton! When the green ring appears under it, step back.", 4);
         if (e.kind === "slime") hint("slime", "A slime. Hit it hard enough and it splits in two.", 3.5);
+        if (e.kind === "cinder") hint("cinder", "A cinder: a dead thing walking in green fire. Fire feeds it, and your staff and lightning go straight through it. Only cold hurts it: freeze it, then break the ice.", 7);
+        if (e.kind === "mourner") hint("mourner", "A mourner. Her keening goes through stone, and you can't outrun it. Ice Armor (Ice · Self) will take it, and the cold goes back down her throat.", 7);
+        if (e.kind === "shade") hint("shade", "Something wearing your outline. In the dark your blows go through it. Bring it into the light: a lit torch, the flame on your staff (hold Fireball), an Ember Cloak.", 7.5);
+        if (e.kind === "knight") hint("knight", "An empty suit of armour, walking. Spells glance off it and its shield turns your staff. Lift it or freeze it and strike, or make your staff a blade (Esc: any element, Blade).", 6.5);
         break;
       case "spiderdrop": Wd.burst(e.x, e.y, 6, ["7", "8"], 2.6, 0.4, 0.04); hint("spider", "Something drops from the ceiling! Spiders crouch before they pounce: get out of the ring.", 4); break;
       case "split": Wd.burst(e.x, e.y, 16, ["9", "a", "b"], 0.3, 1, 0.07); top.burst(e.x, e.y, 12, ["9", "a", "b"]); sfx("splat"); break;
@@ -778,7 +890,14 @@ function onEvents() {
         if (loopTurn) { let target = camYawT + loopTurn; while (target - camYaw > Math.PI) target -= Math.PI * 2; while (target - camYaw < -Math.PI) target += Math.PI * 2; camYawT = target; loopTurn = 0; }
         hint("woodback", "However far you walk, the wood leads you back to the castle.", 4);
         break;
-      case "levelup": banner(`Level ${e.lvl}`, "You feel your power grow", false); Wd.burst(s.p.x, s.p.y, 40, ["S", "U", "W", "8"], (s.p.h || 0) + 0.5, 1.6, 0.07); top.burst(s.p.x, s.p.y, 24, ["S", "U", "W"], 1.5); perkWait = 1.1; break;
+      case "gear": { // a ring or an amulet: on it goes if there's a free hand for it
+        const G = GEAR[e.id]; banner(G.name, G.desc); hudKey = "";
+        Wd.burst(s.p.x, s.p.y, 26, ["f", "8", "S"], (s.p.h || 0) + 0.9, 1.1, 0.06); top.burst(s.p.x, s.p.y, 16, ["f", "8"], 1.3);
+        setTimeout(() => { if (!hint("gear", e.on ? `You put it on. Two rings and an amulet at a time: Esc to see what you wear and change it.` : `Your hands are full, so it goes in your pack. Esc to choose what you wear.`, 5)) toast(e.on ? `You put on the ${G.name}.` : `The ${G.name} goes in your pack (Esc to wear it).`, 2.6); }, 2400);
+        break;
+      }
+      case "wear": hudKey = ""; break;
+      case "gearfull": toast("You can't carry any more rings or amulets.", 2.2); break;
       case "item": if (!hint("item_" + e.id, `${e.name}: ${e.desc}. Use it with ${pad.gp ? "R3 / L3" : "7 8 9 0"}.`, 4)) toast(`${e.name} (satchel)`, 1.6); break;
       case "bagfull": toast("Your satchel is full (four things). Use something first.", 2.2); break;
       case "emptybag": toast("That satchel slot is empty.", 1.2); break;
@@ -886,6 +1005,7 @@ function endIntro() {
   c?.onEnd?.();
 }
 let introSeen = false; try { introSeen = !!localStorage.getItem("dc-intro"); } catch {}
+let noStory = false; try { noStory = !!localStorage.getItem("dc-nostory"); } catch {} // (the test scripts skip the story's chapters)
 
 // ---------- start / pause / end ----------
 const ov = $("ov");
@@ -920,8 +1040,8 @@ function showVictory() {
   const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
   try { localStorage.setItem("dc-morvane", "1"); } catch {}
   ov.innerHTML = `<h1>The Vale is Free</h1><p class="sub">Morvane, the Mad Archmage, is no more</p>
-    <p>The green light in the high spire gutters and goes out. Far above, for the first time in a long time, the dead lie still. The last wizard of the Order stands alone in the throne room… but the stairs behind the throne still lead down, into a dark older than Morvane.</p>
-    <table>${statRow("Time", fmt(secs))}${statRow("Level", s.p.lvl)}${statRow("Enemies destroyed", st.kills)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
+    <p>The green light in the high spire gutters and goes out. Far above, for the first time in a long time, the dead lie still. The last wizard of the Order stands alone in the throne room… but the stairs behind the throne still lead up, into a dark older than Morvane.</p>
+    <table>${statRow("Time", fmt(secs))}${statRow("Rings and amulets", s.p.gear.length)}${statRow("Enemies destroyed", st.kills)}${statRow("Potions drunk", st.potions)}${statRow("Falls", st.deaths)}</table>
     <p class="go">Press any key to go on</p>`;
   ov.hidden = false; started = false; mode = "victory"; endT = 1.2;
 }
@@ -936,11 +1056,13 @@ function narrate(text) { if (!text) return; const el = $("narr"); el.textContent
 function arriveMad() {
   const md = s.mad; styleT = 0; styleIdx = 0; slipT = 25 + Math.random() * 15; roomVisits.clear();
   if (!md) return;
-  if ((md.on.narrate && Math.random() < 0.6) || md.demo) setTimeout(() => narrate(line(s.plan.side ? "side" : s.plan.winter ? "winter" : s.plan.memory ? "memory" : s.plan.loopStair ? "stairs" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 4000); // (not every floor: it says little)
+  if ((md.on.narrate && Math.random() < 0.6) || md.demo) setTimeout(() => narrate(line(s.plan.side ? "side" : s.plan.winter ? "winter" : s.plan.memory ? "memory" : s.plan.loopStair ? "stairs" : s.plan.breathe ? "breathe" : s.plan.chasm ? "chasm" : s.plan.narrow ? "narrow" : md.on.doubles ? "doubles" : "floor", s.floor * 13 + (md.seed % 97))), 4000); // (not every floor: it says little)
   if (md.demo) setTimeout(() => toast(`Demo: ${EFFECTS[md.demo]?.desc || md.demo}`, 5), 900);
   // the tower's memories: an alternative telling at the foot of the tower, and a second when you're far up it
-  const ch = s.floor === 11 ? 1 : s.floor === 13 ? 2 : 0; // only after Morvane: until then he's what the opening says he is
+  const ch = LADDER[s.floor]?.film || 0; // (the ladder says where: only after Morvane, until then he's what the opening says he is)
   if (ch && !once.has("memory" + ch) && !md.demo) { once.add("memory" + ch); setTimeout(() => playMemory(ch), 1200); }
+  const story = LADDER[s.floor]?.story; // (the story's chapters: where the ladder says)
+  if (story && !once.has("story:" + story) && !md.demo && !noStory) { once.add("story:" + story); setTimeout(() => playChapter(story), 1200); }
 }
 function madTick(dt) {
   const md = s?.mad, pm = post.mad;
@@ -983,7 +1105,7 @@ function madPause() {
   if (md.m > 0.55 || md.demo === "garble") ov.insertAdjacentHTML("beforeend", rant(md.demo === "garble" ? 1 : md.m, md.seed));
 }
 // ---------- the madness demos (title screen, N) ----------
-const DEMO_LIST = [...Object.keys(EFFECTS).map((k) => [k, EFFECTS[k].desc]), ["deep", "the top of the tower: everything at once, rolled at random"], ["memory", "the tower's memories (two short films)"]];
+const DEMO_LIST = [...Object.keys(EFFECTS).map((k) => [k, EFFECTS[k].desc]), ["deep", "the top of the tower: everything at once, rolled at random"], ["story", "the story so far: every chapter of the painted backstory, in order"]];
 let demoSel = 0, demoOpen = false;
 function showDemos() {
   demoOpen = true;
@@ -991,9 +1113,10 @@ function showDemos() {
 }
 function startDemo(i) {
   const [k] = DEMO_LIST[i]; demoOpen = false;
-  if (k === "memory") { playMemory(1, () => playMemory(2, () => { mode = "title"; location.reload(); })); return; }
+  if (k === "story") { const next = (i) => i < CHAPTER_ORDER.length ? playChapter(CHAPTER_ORDER[i], () => next(i + 1)) : (mode = "title", location.reload()); next(0); return; }
   introSeen = true; mode = "play"; started = true; ov.hidden = true; ov.classList.remove("title"); music("explore");
-  const floorN = k === "deep" ? 12 : Math.max(EFFECTS[k]?.from || 3, 8);
+  const home = +Object.keys(LADDER).find((f) => LADDER[f].plan === k) || 0; // (a whole-floor plan: shown on its own floor of the ladder)
+  const floorN = k === "deep" ? THRONE + 1 : home || Math.max(EFFECTS[k]?.from || 3, 8);
   const level = makeFloor(floorN, s.p, k === "deep" ? null : k);
   if (k === "deep") { for (const e of Object.keys(EFFECTS)) if (!["stairs", "winter", "mobius", "ceiling", "slip"].includes(e)) level.mad.on[e] = true; level.mad.m = 1; level.mad.styleSchedule = STYLES; }
   if (k === "style") level.mad.styleSchedule = STYLES.filter((x) => x !== "acid");
@@ -1001,52 +1124,30 @@ function startDemo(i) {
 }
 ov.addEventListener("click", (e) => { const li = demoOpen && e.target.closest("li[data-demo]"); if (li) startDemo(+li.dataset.demo); });
 // the memory films (memory-cut.js): chapter 1 at the foot of the tower, 2 high up
+// a chapter of the story (shared/story-cut.js, docs/STORY.md): the backstory, given back a piece at a time as you climb
+function playChapter(ch, onEnd = () => {}) {
+  FILMS["story:" + ch] ||= { make: (W, H, meta) => createStoryCut(W, H, meta, ch), assets: loadStoryAssets("", ch), audio: (ac, out, at) => scheduleStoryAudio(ac, out, at, 0, ch), len: chapterLength(ch), W: STORY_W, H: STORY_H, smooth: true };
+  const wasPaused = paused; paused = true;
+  playFilm("story:" + ch, () => { paused = wasPaused; onEnd(); });
+}
 function playMemory(ch, onEnd = () => {}) {
   FILMS["memory" + ch] ||= { make: (W, H, A) => createMemoryCut(W, H, A, ch, s?.mad?.seed || 7), assets: loadMemoryAssets("", innerHeight > innerWidth), audio: (ac, out, at) => scheduleMemoryAudio(ac, out, at, 0, ch), len: memoryLength(ch) };
   const wasPaused = paused; paused = true;
   playFilm("memory" + ch, () => { paused = wasPaused; onEnd(); });
 }
 
-// ---------- level up: pick one of three perks ----------
-let picking = null, perkSel = 0, perkWait = 0;
-function showPerks() {
-  picking = perkChoices(s.p); perkSel = 0;
-  if (!picking.length) { s.p.pendingPerks = 0; picking = null; return; }
-  paused = true; document.exitPointerLock?.();
-  toastEl.hidden = true; $("banner").hidden = true; toastT = bannerT = 0;
-  ov.classList.add("pause"); renderPerks(); ov.hidden = false; sfx("power");
-}
-function renderPerks() {
-  const p = s.p;
-  ov.innerHTML = `<h1>Level ${p.lvl}</h1><p class="sub">Choose a gift</p>
-    <div class="perks">${picking.map((id, i) => `<button type="button" data-perk="${i}" class="${perkSel === i ? "sel" : ""}"><b>${PERKS[id].name}</b>${PERKS[id].desc}${PERKS[id].max > 1 ? `<small>${p.perks[id] || 0} / ${PERKS[id].max}</small>` : ""}</button>`).join("")}</div>
-    <p class="hint">← → choose · Enter takes it${pad.gp ? " · d-pad and A" : ""} · or 1 2 3 · or click</p>`;
-}
-function choosePerk(i) {
-  const id = picking[i]; if (!id) return;
-  takePerk(s, id); picking = null; hudKey = ""; sfx("pickup");
-  paused = false; ov.hidden = true; ov.classList.remove("pause");
-  toast(`${PERKS[id].name}: ${PERKS[id].desc}`, 2.4);
-  if (s.p.pendingPerks > 0) perkWait = 0.4;
-}
-function perkKey(code) {
-  if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowUp") perkSel = (perkSel + picking.length - 1) % picking.length;
-  else if (code === "ArrowRight" || code === "KeyD" || code === "ArrowDown") perkSel = (perkSel + 1) % picking.length;
-  else if (code === "Enter" || code === "Space") return choosePerk(perkSel);
-  else if (/^Digit[123]$/.test(code)) return choosePerk(+code[5] - 1);
-  else return;
-  sfx("empty"); renderPerks();
-}
-ov.addEventListener("click", (e) => { const b = picking && e.target.closest("button[data-perk]"); if (b) choosePerk(+b.dataset.perk); });
-
 // ---------- pause: the spell builder ----------
 // rows: slot 1 element, slot 1 shape, slot 2 element, ... then the presets
 let pauseSel = 0;
 const NPICK = 6;
-const NCOLOR0 = NPICK + PRESETS.length; // the colour swatches come after the presets
+const NGEAR0 = NPICK + PRESETS.length; // then what you carry (rings and amulets), one row
+const NCOLOR0 = NGEAR0 + GEAR_MAX; // the colour swatches come after them
+// a ring's picture for the menu (data URLs, made once)
+const gearUrls = new Map();
+const gearUrl = (id) => { if (!gearUrls.has(id)) gearUrls.set(id, gearCanvas(id, 80).toDataURL()); return gearUrls.get(id); };
 // then the level select: a row of floors, then a row of the tower's special floors (the madness demos)
-const NFLOORS = 15, NFLOOR0 = () => NCOLOR0 + COLORS.length, NDEMO0 = () => NFLOOR0() + NFLOORS;
-const LEVEL_DEMOS = () => DEMO_LIST.map(([k], i) => [k, i]).filter(([k]) => k !== "memory");
+const NFLOORS = Object.keys(LADDER).length, NFLOOR0 = () => NCOLOR0 + COLORS.length, NDEMO0 = () => NFLOOR0() + NFLOORS;
+const LEVEL_DEMOS = () => DEMO_LIST.map(([k], i) => [k, i]).filter(([k]) => k !== "memory" && k !== "story");
 // jump straight to a floor, keeping the wizard and everything they carry (for testing)
 function jumpFloor(n) {
   paused = false; ov.hidden = true; ov.classList.remove("pause"); pauseSel = 0;
@@ -1071,6 +1172,8 @@ function renderPause() {
   const locked = ELEMENT_ORDER.filter((el) => !p.elements.includes(el)).map((el) => ELEMENTS[el].name);
   ov.innerHTML = `<h1>Paused</h1><p class="sub">Spell builder · an element and a shape on each button</p>
     <div class="builder">${rows}</div><div class="presets">${presets}</div>
+    <p class="sub" style="margin-top:14px">What you wear · two rings and an amulet · Enter or click to put on or take off</p>
+    <div class="gear">${p.gear.length ? p.gear.map((g, i) => { const G = GEAR[g.id]; return `<button type="button" data-gear="${i}" class="${g.on ? "on" : ""}${pauseSel === NGEAR0 + i ? " sel" : ""}" title="${G.kind === "ring" ? "a ring" : "an amulet"}"><img src="${gearUrl(g.id)}" alt=""><b>${G.name}</b><small>${G.desc}</small></button>`; }).join("") : `<span class="none">Nothing yet. Rings and amulets turn up in chests, and now and then where something dies.</span>`}</div>
     <p class="sub" style="margin-top:14px">Your colour · your robe and every spell you cast</p>
     <div class="colors" id="colors">${COLORS.map((c, k) => `<button type="button" data-color="${c.id}" class="${theme.id === c.id ? "cur" : ""}${pauseSel === NCOLOR0 + k ? " sel" : ""}" title="${c.name}" style="background:linear-gradient(135deg, ${colorPreview(c)})"></button>`).join("")}<span class="cname">${theme.name}</span></div>
     <p class="sub" style="margin-top:14px">Level select · jump to any floor</p>
@@ -1099,6 +1202,11 @@ function changePick(id, d) {
   else b.shape = SHAPE_ORDER[(SHAPE_ORDER.indexOf(b.shape) + d + SHAPE_ORDER.length) % SHAPE_ORDER.length];
   saveLoadout(); spellKey = ""; sfx("empty"); renderPause();
 }
+// put a ring or an amulet on, or take it off (a full hand gives up the ring that went on first)
+function wearGear(i) {
+  if (!s.p.gear[i]) return;
+  toggleGear(s, i); hudKey = ""; sfx(s.p.gear[i].on ? "pickup" : "empty"); renderPause();
+}
 function applyPreset(j) {
   const p = s.p, pr = PRESETS[j];
   if (!pr.slots.every(([el]) => p.elements.includes(el))) { sfx("empty"); return; }
@@ -1118,15 +1226,18 @@ function pauseKey(code) {
     else return;
     sfx("empty"); renderPause(); return;
   }
-  const last = NPICK + PRESETS.length - 1, inColors = pauseSel >= NCOLOR0;
-  if (code === "ArrowUp" || code === "KeyW") pauseSel = inColors ? NPICK : pauseSel >= NPICK ? NPICK - 1 : Math.max(0, pauseSel - 1);
-  else if (code === "ArrowDown" || code === "KeyS") pauseSel = inColors ? NFLOOR0() + Math.min(NFLOORS - 1, s.floor - 1) : pauseSel >= NPICK ? NCOLOR0 + Math.max(0, COLORS.findIndex((c) => c.id === theme.id)) : pauseSel + 1;
+  const last = NPICK + PRESETS.length - 1, inColors = pauseSel >= NCOLOR0, inGear = pauseSel >= NGEAR0 && pauseSel < NCOLOR0, nGear = s.p.gear.length;
+  const colorRow = () => NCOLOR0 + Math.max(0, COLORS.findIndex((c) => c.id === theme.id));
+  if (code === "ArrowUp" || code === "KeyW") pauseSel = inColors ? (nGear ? NGEAR0 : NPICK) : inGear ? NPICK : pauseSel >= NPICK ? NPICK - 1 : Math.max(0, pauseSel - 1);
+  else if (code === "ArrowDown" || code === "KeyS") pauseSel = inColors ? NFLOOR0() + Math.min(NFLOORS - 1, s.floor - 1) : inGear ? colorRow() : pauseSel >= NPICK ? (nGear ? NGEAR0 : colorRow()) : pauseSel + 1;
   else if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
     const d = code === "ArrowLeft" || code === "KeyA" ? -1 : 1;
     if (pauseSel < NPICK) return changePick(pauseSel, d);
     if (inColors) { pauseSel = NCOLOR0 + (pauseSel - NCOLOR0 + d + COLORS.length) % COLORS.length; return applyColor(COLORS[pauseSel - NCOLOR0].id); } // colours apply as you move
-    pauseSel = Math.max(NPICK, Math.min(last, pauseSel + d));
+    if (inGear) pauseSel = NGEAR0 + (pauseSel - NGEAR0 + d + nGear) % nGear;
+    else pauseSel = Math.max(NPICK, Math.min(last, pauseSel + d));
   } else if ((code === "Enter" || code === "Space") && inColors) return applyColor(COLORS[pauseSel - NCOLOR0].id);
+  else if ((code === "Enter" || code === "Space") && inGear) return wearGear(pauseSel - NGEAR0);
   else if ((code === "Enter" || code === "Space") && pauseSel >= NPICK) return applyPreset(pauseSel - NPICK);
   else return;
   sfx("empty"); renderPause();
@@ -1137,6 +1248,7 @@ ov.addEventListener("click", (e) => {
   if (b) { pauseSel = +b.dataset.id; changePick(+b.dataset.id, +b.dataset.d); return; }
   const pr = e.target.closest("button[data-preset]");
   if (pr && !pr.disabled) { pauseSel = NPICK + +pr.dataset.preset; applyPreset(+pr.dataset.preset); }
+  const gr = e.target.closest("button[data-gear]"); if (gr) { pauseSel = NGEAR0 + +gr.dataset.gear; return wearGear(+gr.dataset.gear); }
   const fl = e.target.closest("button[data-floor]"); if (fl) return jumpFloor(+fl.dataset.floor);
   const jd = e.target.closest("button[data-jdemo]"); if (jd) return jumpDemo(+jd.dataset.jdemo);
   const col = e.target.closest("button[data-color]");
@@ -1148,12 +1260,11 @@ function handleKey(code) {
   if (villain) { if (code === "Escape" || code === "PadMenu") villain.end(); return; }
   if (cut) { cutKey(code); return; }
   if (e.code === "KeyM") { const m = toggleMute(); toast(m ? "Sound off" : "Sound on", 1.2); return; }
-  if (started && !paused && !picking && ["KeyB", "Digit1", "Digit2", "Digit3", "Tab", "PrevView"].includes(code)) { hint("oneview", "The tower decides how you see each floor. You don't get a say.", 3); return; }
+  if (started && !paused && ["KeyB", "Digit1", "Digit2", "Digit3", "Tab", "PrevView"].includes(code)) { hint("oneview", "The tower decides how you see each floor. You don't get a say.", 3); return; }
   if (side && started && ["KeyP", "KeyT"].includes(code)) return;
   if (e.code === "KeyP" && view !== TOP) { pixelFor[view] = pixelFor[view] > 1 ? 1 : 3; post.setPixel(pixelFor[view]); tip(); return; }
   if (e.code === "KeyT" && view === HD) { tiltOn = !tiltOn; tip(); return; }
   if (started) {
-    if (picking) { if (e.code !== "Escape") perkKey(e.code); return; }
     if (e.code === "Escape") { if (paused) { paused = false; ov.hidden = true; ov.classList.remove("pause"); } else showPause(); return; }
     if (paused) { pauseKey(e.code); return; }
     if (e.code === "Home") pitch = 0;
@@ -1172,10 +1283,10 @@ function handleKey(code) {
   if (view !== floorView()) setView(floorView()); // from the title's long view, down into his eyes
 }
 const pauseBtn = $("pausebtn");
-pauseBtn.addEventListener("click", (e) => { e.stopPropagation(); if (started && !paused && !picking) showPause(); pauseBtn.blur(); });
+pauseBtn.addEventListener("click", (e) => { e.stopPropagation(); if (started && !paused) showPause(); pauseBtn.blur(); });
 // In first person with mouse look on, the browser takes the first Esc to free the mouse and the game never sees it:
 // so when the mouse is freed during play (not by us), pause, and one Esc always pauses.
-document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && !paused && !picking && !side && !cut && !villain && mode === "play" && !s.dead) showPause(); });
+document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && started && !paused && !side && !cut && !villain && mode === "play" && !s.dead) showPause(); });
 syncViewUi();
 
 // ---------- loop ----------
@@ -1183,7 +1294,7 @@ let last = performance.now(), T = 0;
 function loop(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
   pollPad(); padMenus();
-  { const hide = !(started && !paused && !picking && !villain && !cut); if (pauseBtn.hidden !== hide) pauseBtn.hidden = hide; }
+  { const hide = !(started && !paused && !villain && !cut); if (pauseBtn.hidden !== hide) pauseBtn.hidden = hide; }
   if (!paused) T += dt;
   endT = Math.max(0, endT - dt);
   cutTick(dt);
@@ -1201,12 +1312,13 @@ function loop(now) {
     hitStop = Math.max(0, hitStop - dt); slowT = Math.max(0, slowT - dt);
     update(s, simDt, readInput(dt)); onEvents();
   }
-  if (started && !paused && s.p.pendingPerks > 0 && !s.dead && (perkWait -= dt) <= 0) showPerks(); // a moment after the level-up flourish
-  else if (!started) s.time += dt;
+  if (started && !paused && !side) floorAir(dt); else if (paused) { grindSnd?.set(0); windSnd?.set(0); }
+  if (!started) s.time += dt;
   mouseMelee = mouseFire = mouseMid = wheelSpell = false;
   if (s.p.moving && view === FP && !paused) bobT += dt * 9;
   post.o.hurt = Math.max(0, post.o.hurt - dt * 2.5);
-  post.o.black += (blackT - post.o.black) * Math.min(1, dt * (blackT ? 3.5 : 1.4));
+  inkT = Math.max(0, inkT - dt); const inkK = inkT > 0 ? 0.86 * Math.min(1, inkT / 0.9) : 0;
+  post.o.black += (Math.max(blackT, inkK) - post.o.black) * Math.min(1, dt * (blackT || inkK > post.o.black ? 3.5 : 1.4));
   shake = Math.max(0, shake - dt * 1.5);
   if (side) { // the painted floor draws itself; the 3D views sleep
     madTick(dt); hand.style.opacity = 0; $("cross").style.opacity = 0; $("wardglow").style.opacity = 0;
@@ -1231,6 +1343,10 @@ function loop(now) {
     camera.fov = pose.fov; f = v3d === FP ? 1 : 0;
   }
   if (f !== fpBlend) { fpBlend = f; Wd.blend(f); }
+  { const v = breathNow(); if (v !== null) { // the walls breathe: your view swells and draws in with them, and the place groans
+    camera.fov += (v - 0.5) * (fpBlend > 0.5 ? 1.8 : 0.8);
+    if (started && !paused && breathWas < 0.15 && v >= 0.15) sfx("groan");
+    breathWas = v; } }
   camera.updateProjectionMatrix();
   const sh = shake * shake * (fpBlend > 0.5 ? 0.08 : 0.3);
   camera.position.copy(camPos).add(v3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
@@ -1244,7 +1360,8 @@ function loop(now) {
   const lost = Wd.lostK();
   post.o.vig = 0.62 + lost * (0.33 - fpBlend * 0.1); post.o.vr = 0.95 - lost * (0.45 - fpBlend * 0.25);
   if (lost > 0.6 && started) hint("lostwood", "The trees close in behind you…", 3);
-  lantern.intensity = fpBlend * (1.0 + Math.sin(T * 5) * 0.05);
+  const lampK = bonus(s.p, "lantern") > 0 ? 2.4 : 1; lantern.distance = lampK > 1 ? 9 : 5; // (the Lantern Amulet)
+  lantern.intensity = fpBlend * lampK * (1.0 + Math.sin(T * 5) * 0.05);
   lantern.position.set(s.p.x - Math.cos(s.p.face) * 0.2, EYE - 0.2, s.p.y - Math.sin(s.p.face) * 0.2);
 
   // the wizard in HD-2D faces relative to the camera
@@ -1284,6 +1401,8 @@ function loop(now) {
   if (view === SIDE || (switching && from === SIDE)) sideView.draw(s, dt, T);
   if (view === TOP || (switching && from === TOP)) top.draw(s, dt, true);
   $("wardglow").style.opacity = s.p.ward > 0 && view === FP ? (s.p.ward > 1 ? 1 : 0.55) : 0;
+  { const lb = $("levbar"), lev = s.p.lev > 0 && started && !paused && !side; lb.style.opacity = lev ? 1 : 0; // how much Levitate you have left
+    if (lev) { lb.firstChild.style.width = Math.max(0, Math.min(100, 100 * s.p.lev / (s.p.levMax || 4))) + "%"; lb.classList.toggle("low", s.p.lev < 1.2); } }
   kb.endFrame();
   pad.prev = pad.cur;
   requestAnimationFrame(loop);

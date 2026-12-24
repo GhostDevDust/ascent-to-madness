@@ -369,6 +369,18 @@ const EGG = mirror([
   "......77", ".....778", "....7788", "....7a88", "...77888", "...7888a", "...78888", "...7a888", "....7788", ".....777",
   "........", "........", "........",
 ]);
+// a ring (gold band, a gem) and an amulet on its chain: the pixel ones, for the old handheld views (the 3D views draw
+// them smooth, gear-art.js)
+const GEAR_RING = mirror([
+  "........", "........", "........", "........",
+  ".......8", "......9a", "......ff", ".....f..", "....f...", "....f...", "....f...", ".....f..", "......ff",
+  "........", "........", "........",
+]);
+const GEAR_AMULET = mirror([
+  "........", "..7.....", "...7....", "....7...", ".....7..", "......7.", ".......f",
+  "......ff", ".....f9a", ".....f9a", ".....fab", "......ff", ".......f",
+  "........", "........", "........",
+]);
 // the familiar: a little winged imp in your colours (robe 2-4, magic 9-b)
 const FAM_A = mirror([
   "........", "........", "........",
@@ -391,7 +403,7 @@ export const SPRITES = {
   skeleton: [SKEL, SKEL_B], skeleton_atk: [SKEL_ATK], bones: [BONES],
   gargoyle: [GARG], gargoyle_atk: [GARG_ATK],
   warden: [WARDEN, shift(WARDEN, 11, 15, 1)], warden_atk: [WARDEN_ATK],
-  key: [KEY], heart: [HEART], heart_empty: [HEART_EMPTY], potion: [POTION], tome: [TOME],
+  key: [KEY], heart: [HEART], heart_empty: [HEART_EMPTY], potion: [POTION], tome: [TOME], gear: [GEAR_RING], amulet: [GEAR_AMULET],
   chest: [CHEST], chest_open: [CHEST_OPEN], urn: [URN], urn_broken: [URN_BROKEN],
   fire: FIRE, pfire: FIRE, bone: BONE, mana: [MANA], mana_empty: [MANA_EMPTY], scroll: [SCROLL],
   icon_fire: [ICON.fire], icon_lightning: [ICON.lightning], icon_heal: [ICON.heal], icon_levitate: [ICON.levitate], icon_disenchant: [ICON.disenchant], icon_enchant: [ICON.enchant],
@@ -713,6 +725,45 @@ export function sfx(kind) {
       case "bat": for (let i = 0; i < 5; i++) tone("square", 2200 + Math.random() * 900, 1800, 0.035, 0.03, i * 0.05 + Math.random() * 0.02); noise(0.25, 0.08, 3000, 1500); break;
       case "splat": noise(0.18, 0.2, 500, 150, "lowpass"); tone("sine", 180, 70, 0.15, 0.1); break;
       case "win": [0, 3, 7, 12, 15].forEach((n, i) => tone("triangle", 330 * 2 ** (n / 12), 330 * 2 ** (n / 12), 0.6, 0.1, i * 0.12)); break;
+      // the walls meet: a deep crunch of stone, and something giving way in it
+      case "crunch": noise(1.1, 0.55, 500, 40, "lowpass"); tone("sawtooth", 70, 25, 0.9, 0.3); tone("sine", 50, 22, 1.2, 0.35); for (let i = 0; i < 9; i++) tone("square", 200 + Math.random() * 700, 90, 0.05, 0.06, 0.05 + i * 0.045); break;
+      // a great weight of stone slamming home (the maze shutting behind you)
+      case "slam": noise(0.9, 0.5, 380, 40, "lowpass"); tone("sine", 65, 28, 0.9, 0.35); tone("sawtooth", 90, 40, 0.5, 0.12); break;
+      // falling into the dark: air rushing up past you
+      case "whoosh": noise(1.0, 0.3, 300, 2400, "bandpass"); noise(1.0, 0.18, 120, 600, "lowpass"); break;
+      // steel on steel: a struck plate, ringing (a knight's shield turning a blow, its guard breaking)
+      case "clang": noise(0.06, 0.32, 5200, 2400, "highpass"); [1, 2.76, 5.4].forEach((m, i) => tone("triangle", 520 * m, 516 * m, 0.55 - i * 0.12, 0.07 / (i + 1))); tone("square", 180, 90, 0.08, 0.06); break;
+      // water: something heavy hitting it, and the slap of a step in the shallows
+      case "splash": noise(0.55, 0.42, 2400, 300, "lowpass"); noise(0.35, 0.16, 5000, 1800, "highpass"); tone("sine", 140, 55, 0.3, 0.16); break;
+      case "wade": noise(0.16, 0.07, 1800 + Math.random() * 800, 500, "bandpass"); break;
+      case "ink": noise(0.25, 0.22, 900, 200, "lowpass"); tone("sine", 260, 90, 0.2, 0.08); break;
+      // the mourner: her breath drawn in, rising (the wind-up), then the keen itself, a long wavering wail
+      case "keenrise": { const a = audio(), t = a.currentTime, o = a.createOscillator(), v = a.createGain(), lfo = a.createOscillator(), lg = a.createGain();
+        o.type = "triangle"; o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(700, t + 1.35); lfo.frequency.value = 7; lg.gain.value = 14; lfo.connect(lg); lg.connect(o.frequency);
+        v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.06, t + 1.2); v.gain.exponentialRampToValueAtTime(0.0001, t + 1.45);
+        o.connect(v); v.connect(master); o.start(t); lfo.start(t); o.stop(t + 1.5); lfo.stop(t + 1.5); noise(1.4, 0.05, 600, 2600); break; }
+      case "keen": { const a = audio(), t = a.currentTime;
+        for (const [f0, f1, d] of [[760, 520, 1.3], [1140, 780, 1.1], [380, 260, 1.4]]) { const o = a.createOscillator(), v = a.createGain(), lfo = a.createOscillator(), lg = a.createGain();
+          o.type = "sawtooth"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d); lfo.frequency.value = 6.5; lg.gain.value = f0 * 0.03; lfo.connect(lg); lg.connect(o.frequency);
+          const fl = a.createBiquadFilter(); fl.type = "bandpass"; fl.frequency.value = f0 * 1.2; fl.Q.value = 4;
+          v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.12, t + 0.06); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
+          o.connect(fl); fl.connect(v); v.connect(master); o.start(t); lfo.start(t); o.stop(t + d + 0.05); lfo.stop(t + d + 0.05); }
+        noise(1.2, 0.18, 3000, 900); break; }
+      // a cinder: water hissing on it; fire it eats with a gulp of flame
+      case "hiss": noise(0.45, 0.16, 5200, 2600, "highpass"); break;
+      case "flare": noise(0.4, 0.22, 900, 2600); tone("sine", 90, 160, 0.3, 0.08); break;
+      // the kraken: a wet bellow from under the water
+      case "kroar": tone("sawtooth", 95, 38, 1.3, 0.2); tone("sawtooth", 97, 37, 1.3, 0.16); noise(1.3, 0.24, 320, 90, "lowpass"); noise(0.7, 0.12, 1600, 300); break;
+      // the breath of the place you're in: a long, low groan as the walls draw in
+      case "groan": {
+        const a = audio(), t = a.currentTime, o = a.createOscillator(), o2 = a.createOscillator(), f = a.createBiquadFilter(), v = a.createGain();
+        o.type = "sawtooth"; o2.type = "sawtooth"; o.frequency.setValueAtTime(52, t); o.frequency.linearRampToValueAtTime(44, t + 2.6); o2.frequency.setValueAtTime(52 * 1.012, t); o2.frequency.linearRampToValueAtTime(43, t + 2.6);
+        f.type = "bandpass"; f.Q.value = 3.5; f.frequency.setValueAtTime(220, t); f.frequency.linearRampToValueAtTime(420, t + 1.1); f.frequency.linearRampToValueAtTime(180, t + 2.6); // a vowel opening and closing
+        v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.11, t + 0.9); v.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+        o.connect(f); o2.connect(f); f.connect(v); v.connect(master); o.start(t); o2.start(t); o.stop(t + 2.9); o2.stop(t + 2.9);
+        noise(2.4, 0.05, 260, 120, "lowpass"); // and the air of it
+        break;
+      }
     }
   } catch {}
 }
@@ -747,5 +798,27 @@ export function music(mode) {
     }
     if (mode) mus.mode = mode;
   } catch {}
+}
+// sounds that go on while something lasts: "grind" (stone grinding as walls close; set(k) 0..1 makes it louder and
+// harder), "wind" (a draught up out of a chasm; set(k) is how close you are). loop(kind) -> { set(k), stop() }
+export function loop(kind) {
+  try {
+    const a = audio(), t = a.currentTime, out = a.createGain(); out.gain.value = 0.0001; out.connect(master);
+    if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const n = a.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+    const f = a.createBiquadFilter(); n.connect(f); f.connect(out); n.start(t);
+    const nodes = [n];
+    let lfo = null, hum = null;
+    if (kind === "grind") {
+      f.type = "lowpass"; f.frequency.value = 140; f.Q.value = 2;
+      hum = a.createOscillator(); hum.type = "sawtooth"; hum.frequency.value = 38; const hg = a.createGain(); hg.gain.value = 0.25; hum.connect(hg); hg.connect(f); hum.start(t); nodes.push(hum);
+      lfo = a.createOscillator(); lfo.frequency.value = 7; const lg = a.createGain(); lg.gain.value = 60; lfo.connect(lg); lg.connect(f.frequency); lfo.start(t); nodes.push(lfo); // the judder of stone on stone
+    } else { f.type = "bandpass"; f.frequency.value = 420; f.Q.value = 0.8; lfo = a.createOscillator(); lfo.frequency.value = 0.13; const lg = a.createGain(); lg.gain.value = 220; lfo.connect(lg); lg.connect(f.frequency); lfo.start(t); nodes.push(lfo); }
+    return {
+      set(k) { const now = a.currentTime; out.gain.setTargetAtTime(muted ? 0.0001 : (kind === "grind" ? 0.05 + 0.5 * k : 0.12 * k) + 0.0001, now, 0.15);
+        if (kind === "grind") { f.frequency.setTargetAtTime(120 + 260 * k, now, 0.2); hum.frequency.setTargetAtTime(34 + 22 * k, now, 0.3); lfo.frequency.setTargetAtTime(6 + 10 * k, now, 0.3); } },
+      stop() { const now = a.currentTime; out.gain.setTargetAtTime(0.0001, now, 0.12); setTimeout(() => { for (const x of nodes) try { x.stop(); } catch {} out.disconnect(); }, 900); },
+    };
+  } catch { return { set() {}, stop() {} }; }
 }
 export function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.9; return muted; }

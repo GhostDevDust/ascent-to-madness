@@ -1,16 +1,20 @@
 // The castle in 3D for the HD-2D and first-person views: map x -> X, map y -> Z, floor at Y = 0, 1 tile = 1 unit.
 // Pixel-art sprites stand in the world as lit billboards; a small post pipeline adds tilt-shift, bloom and a vignette.
 import * as THREE from "three";
-import { structAt, surfaces, topAt, bridgeActive, FLOAT_CLEAR, FLOAT_THICK } from "./game.js";
+import { structAt, surfaces, topAt, bridgeActive, FLOAT_CLEAR, FLOAT_THICK, bonus } from "./game.js";
+import { gearCanvas } from "./gear-art.js";
 import { PAL, sprite, staffItem, floorTile, rugTile, wallFace, wallTop, shelfTile, doorTile, slimeTile, exitTile, outdoorTile } from "./art.js";
 import { buildOutdoors } from "./outdoors.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, archmageSprite } from "./creatures.js";
-import { loadEnemyArt, enemyCanvas, skeletonKey, wraithKey, towardYou } from "./enemy-art.js";
+import { loadEnemyArt, enemyCanvas, skeletonKey, wraithKey, knightKey, cinderKey, mournerKey, towardYou } from "./enemy-art.js";
+import { drawHero, heroRig, FRAME as HERO_FRAME, CX as HERO_CX, FEET as HERO_FEET, HERO_SIZE, HERO_LIFT } from "./hero-rig.js";
+import { createKraken3D } from "./kraken3d.js";
 loadEnemyArt();
 import { paintedSquare, loadMorvaneArt } from "./morvane-art.js";
 loadMorvaneArt();
 import { stoneWall, contactShadow } from "./stone.js";
 import { createFireFx } from "./fire-fx.js";
+import { createFlames } from "./flames.js";
 import { createDragon3D } from "./dragon3d.js";
 import { loadSdSprites, sdCanvas } from "./sd-sprites.js";
 loadSdSprites();
@@ -24,9 +28,7 @@ const nearest = (tex) => { tex.magFilter = THREE.NearestFilter; tex.minFilter = 
 // World-space texturing for flat stone: the map and bump UVs come from where the surface is in the world (X/Z across,
 // Y up, picked by which way the face points), not from each box's own 0..1, so neighbouring blocks share one continuous
 // pattern and a wall cut lower keeps its courses level with the walls beside it. The texture's repeat sets the scale.
-export function worldUV(mat) {
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace("#include <fog_vertex>", `#include <fog_vertex>
+const WORLD_UV = `#include <fog_vertex>
       {
         vec4 wuvP = vec4(transformed, 1.0); vec3 wuvN = objectNormal;
         #ifdef USE_INSTANCING
@@ -40,10 +42,53 @@ export function worldUV(mat) {
         #ifdef USE_BUMPMAP
           vBumpMapUv = (bumpMapTransform * vec3(wuv, 1.0)).xy;
         #endif
-      }`);
-  };
+      }`;
+export function worldUV(mat) {
+  mat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace("#include <fog_vertex>", WORLD_UV); };
   mat.customProgramCacheKey = () => "worldUV";
   return mat;
+}
+// The walls' own shader (world-laid like the rest). Each instanced wall carries which of its sides face open floor
+// (aOpen: east, west, south, north). Where two of them meet at a corner that sticks out (a doorway's jamb, the end of a
+// wall), the corner is cut back on a curve: the vertical edge moves in by uRound, the face beside it turns its light
+// halfway round, so the cut shades like a rounded edge instead of a knife. (The box has an extra column of vertices
+// uRound in from each edge for this: cornerBox.) Where the floor moves its walls: aSq says which faces move into the room,
+// by uSq (the narrowing: every wall at once, like a rigid slab), plus, where the walls breathe, a slow swell rolling
+// through the building (uBreath at its fullest, strongest halfway up a wall, uBT its phase). A face's edges move with the
+// face beside it when that one moves too, so corners stay closed. UVs are picked by the face's own normal (faceN0), not
+// the turned one.
+const WORLD_UV_FACE = WORLD_UV.replace("vec3 wuvN = objectNormal;", "vec3 wuvN = faceN0;");
+function wallShader(mat, U, { move = false, breathe = false } = {}) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 aOpen; attribute vec4 aSq; uniform float uRound; uniform float uSq; uniform float uBreath; uniform float uBT; uniform vec2 uBC; uniform float uWallH;")
+      .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+        vec3 faceN0 = objectNormal; float cornerK = 0.0;
+        #ifdef USE_INSTANCING
+        { float ox = position.x > 0.0 ? aOpen.x : aOpen.y, oz = position.z > 0.0 ? aOpen.z : aOpen.w;
+          cornerK = (abs(position.x) > 0.499 && abs(position.z) > 0.499 && ox > 0.5 && oz > 0.5) ? 1.0 : 0.0;
+          if (cornerK > 0.5 && abs(objectNormal.z) > 0.5) objectNormal = vec3(sign(position.x), 0.0, 0.0); }
+        #endif`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        transformed.z -= sign(position.z) * uRound * cornerK;
+        ${move ? `{ vec3 wp0 = (instanceMatrix * vec4(position, 1.0)).xyz;
+          float d = uSq;
+          ${breathe ? "d += uBreath * (0.5 + 0.5 * sin(uBT - length(wp0.xz - uBC) * 0.11)) * (0.3 + 0.7 * sin(3.14159 * clamp(wp0.y / uWallH, 0.0, 1.0)));" : ""}
+          float ex = step(0.499, abs(position.x)) * (position.x > 0.0 ? aSq.x : aSq.y);
+          float ez = step(0.499, abs(position.z)) * (position.z > 0.0 ? aSq.z : aSq.w);
+          transformed.x += sign(position.x) * ex * d;
+          transformed.z += sign(position.z) * ez * d; }` : ""}
+        #endif`)
+      .replace("#include <fog_vertex>", WORLD_UV_FACE);
+  };
+  mat.customProgramCacheKey = () => "walls" + (move ? "M" : "") + (breathe ? "B" : "");
+  return mat;
+}
+// the same swell, where the shader can't reach (torches, buttons): how far a wall face at (x, z), h up, has come in
+export function breathPush(amp, phase, x, z, h, wallH, cx, cz) {
+  return amp * (0.5 + 0.5 * Math.sin(phase - Math.hypot(x - cx, z - cz) * 0.11)) * (0.3 + 0.7 * Math.sin(Math.PI * Math.max(0, Math.min(1, h / wallH))));
 }
 
 // nothing: black, a few faint violet motes, so the floor of the void reads as no floor at all
@@ -62,6 +107,14 @@ function painted(name, flip = false) {
   const cv = sdCanvas(name, flip); if (!cv) return null;
   let t = paintCache.get(cv);
   if (!t) { t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; paintCache.set(cv, t); }
+  return t;
+}
+
+// a ring or an amulet lying on the floor (gear-art.js), smooth
+const gearTexes = new Map();
+function gearTex(id) {
+  let t = gearTexes.get(id);
+  if (!t) { t = new THREE.CanvasTexture(gearCanvas(id, 128)); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; gearTexes.set(id, t); }
   return t;
 }
 
@@ -92,6 +145,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   scene.add(hemi);
   const keyLight = new THREE.DirectionalLight(0xc4b8ec, HD.key);
   keyLight.position.set(-0.55, 1, -0.35); scene.add(keyLight); scene.add(keyLight.target); // a direction only: no shadows
+  // every flame (torches, lamps, candles, your staff and cloak, conjured fire) is drawn by flames.js: layered noise-shaded
+  // flames, each with its own seed, so none of them flicker alike (they used to be three 8 px frames, all in step)
+  const F = createFlames(THREE, scene);
   const cell = (x, y) => m.cells[y]?.[x];
   const isWall = (x, y) => "#TSj".includes(cell(x, y) ?? "#");
   const open = (x, y) => { const c = cell(x, y); return c !== undefined && !"#TSb^OjK".includes(c); };
@@ -154,7 +210,24 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     for (let f = 0; f < 6; f++) if (f !== 2 && f !== 3) for (let i = 0; i < 4; i++) uv.setY(f * 4 + i, uv.getY(f * 4 + i) * h);
     return geo;
   };
-  const wallGeo = boxGeo(wallH), shelfGeo = boxGeo(1.5);
+  // the narrowing and the breathing floors: walls that move (movingWalls), a box cut finer where they breathe so they can swell
+  const NW = s.plan.narrow, BR = s.plan.breathe, moving = !!(NW || BR);
+  const U = { uSq: { value: 0 }, uBreath: { value: 0 }, uBT: { value: 0 }, uBC: { value: new THREE.Vector2(m.w / 2, m.h / 2) }, uWallH: { value: wallH }, uSag: { value: 0 } };
+  // a wall box with a column of vertices ROUND in from each vertical edge, so a corner can be cut back on a curve (cut finer
+  // up its height where the walls breathe, so they can swell)
+  const ROUND = 0.09;
+  const cornerBox = (h, hs) => { const g = new THREE.BoxGeometry(1, h, 1, 3, hs, 3), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) for (const ax of [0, 2]) { const v = p.getComponent(i, ax); if (Math.abs(Math.abs(v) - 1 / 6) < 1e-4) p.setComponent(i, ax, Math.sign(v) * (0.5 - ROUND)); }
+    return g; };
+  U.uRound = { value: ROUND };
+  const wallGeo = cornerBox(wallH, BR ? 12 : 1), shelfGeo = boxGeo(1.5);
+  const openOf = (x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => (open(x + dx, y + dy) ? 1 : 0)); // (for the rounded corners)
+  // which faces of the wall at (x, y) move: those looking into the room (on the narrowing, only into the maze)
+  const sqOf = (x, y) => {
+    const inside = (cx, cy) => !NW || (cx >= NW.x0 && cx <= NW.x1 && cy >= NW.y0 && cy <= NW.y1);
+    const f = (dx, dy) => (open(x + dx, y + dy) && cell(x + dx, y + dy) !== "_" && inside(x + dx, y + dy) ? 1 : 0);
+    return [f(1, 0), f(-1, 0), f(0, 1), f(0, -1)];
+  };
   const rep = (c) => { const t = nearest(new THREE.CanvasTexture(c)); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
   // carved stone: a detailed colour texture plus a height map, so light catches the stone faces and the mortar sits in shadow
   const bumpOf = (st) => { const t = new THREE.CanvasTexture(st.height); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; return t; };
@@ -173,7 +246,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const roundStoneMat = (i) => new THREE.MeshLambertMaterial({ map: faceTexes[i], bumpMap: bumpTexes[i], bumpScale: 2.2 });
   // the tops of the walls (what you look down on where they're cut away): the floor's slabs, darker, in world space
   const topMat = worldUV(new THREE.MeshLambertMaterial({ map: flagTex, bumpMap: flagBump, bumpScale: 1.2, color: 0x6c6680 }));
-  const wallMats = [0, 1, 2, 3].map(() => [masonry, masonry, topMat, topMat, masonry, masonry]);
+  const wallMason = wallShader(new THREE.MeshLambertMaterial({ map: masonTex, bumpMap: masonBump, bumpScale: 2.2 }), U, { move: moving, breathe: !!BR });
+  const wallTopMat = wallShader(new THREE.MeshLambertMaterial({ map: flagTex, bumpMap: flagBump, bumpScale: 1.2, color: 0x6c6680 }), U, { move: moving, breathe: !!BR });
+  const wallMats = [0, 1, 2, 3].map(() => [wallMason, wallMason, wallTopMat, wallTopMat, wallMason, wallMason]);
   // the top of a bookcase: dark oak boards (not stone)
   const plankTop = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"), W = RAMP_WOOD;
     for (let y = 0; y < 32; y += 8) { g.fillStyle = W[2 + ((y / 8) % 2)]; g.fillRect(0, y, 32, 8); g.fillStyle = W[0]; g.fillRect(0, y + 7, 32, 1); g.fillStyle = W[4]; g.fillRect(0, y, 32, 1);
@@ -195,18 +270,55 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     wallSlots[(x * 7 + y * 3) % 4].push({ x, y, ext: ext(x, y), low: open(x, y - 1) && !behind, minTop: behind ? behind + 0.8 : 0 });
   }
   const M4 = new THREE.Matrix4();
-  const batch = (geo, mat, slots, yOf) => {
+  const batch = (geo, mat, slots, yOf, attrs = null) => { // attrs: { name: (x, y) => [e, w, s, n] } per-wall data for the shader
     if (!slots.length) return null;
+    if (attrs) { geo = geo.clone(); for (const [name, fn] of Object.entries(attrs)) { const a = new Float32Array(slots.length * 4); slots.forEach((sl, i) => a.set(fn(sl.x, sl.y), i * 4)); geo.setAttribute(name, new THREE.InstancedBufferAttribute(a, 4)); } }
     const im = new THREE.InstancedMesh(geo, mat, slots.length);
     slots.forEach((sl, i) => im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, yOf(sl), sl.y + 0.5)));
     im.computeBoundingSphere(); scene.add(im);
     return im;
   };
-  const wallBatches = wallSlots.map((slots, i) => ({ slots, im: batch(wallGeo, wallMats[i], slots, () => wallH / 2) }));
+  const wallBatches = wallSlots.map((slots, i) => ({ slots, im: batch(wallGeo, wallMats[i], slots, () => wallH / 2, { aOpen: openOf, ...(moving ? { aSq: sqOf } : {}) }) }));
+  // ---- some of the stones stand proud of the wall: here and there a block of the masonry is built as a thin box exactly
+  // over its own picture (the same world-laid texture), a couple of centimetres out, so its edges catch the light. Not on
+  // walls that move, nor round torches and buttons, nor near a corner (it's rounded). Each belongs to its wall, and sinks
+  // with it in explore.
+  const PROUD = 0.13; // how many of the stones that could, do
+  const brickBase = [[], []]; // [stones on north/south faces, stones on east/west faces] (their sides differ)
+  { const PX = 64, TH = mason.height.height, gap = mason.gap, hsh = (a, b, c) => { const v = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return v - Math.floor(v); };
+    if (!moving) for (const sl of wallSlots.flat()) {
+      if (cell(sl.x, sl.y) !== "#") continue;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy], side) => {
+        if (!open(sl.x + dx, sl.y + dy) || cell(sl.x + dx, sl.y + dy) === "b") return;
+        const alongX = dy !== 0, u0 = (alongX ? sl.x : sl.y) + 0.1, u1 = u0 + 0.8; // the face, clear of its corners
+        const plane = dx === 1 ? sl.x + 1 : dx === -1 ? sl.x : dy === 1 ? sl.y + 1 : sl.y;
+        for (const st of mason.stones) for (let X0 = Math.floor(u0 / MASON) * MASON - MASON; X0 <= u1; X0 += MASON) {
+          const a = X0 + st.x0 / PX, b = X0 + (st.x0 + st.w - gap) / PX; if (a < u0 || b > u1) continue;
+          for (let Y0 = 0; Y0 < wallH; Y0 += MASON) {
+            const yb = Y0 + (TH - st.y0 - st.h + gap) / PX, yt = Y0 + (TH - st.y0) / PX; if (yb < 0.25 || yt > wallH - 0.35) continue;
+            if (hsh(sl.x * 3 + side, sl.y * 5 + st.id, X0 + Y0) > PROUD) continue;
+            const dep = 0.035 + hsh(st.id, sl.x, sl.y + side) * 0.04, out = dep / 2 - 0.006, cu = (a + b) / 2, cy = (yb + yt) / 2, inset = 0.012; // (a hair inside its mortar line)
+            const pos = alongX ? new THREE.Vector3(cu, cy, plane + dy * out) : new THREE.Vector3(plane + dx * out, cy, cu);
+            const sc = alongX ? new THREE.Vector3(b - a - inset, yt - yb - inset, dep) : new THREE.Vector3(dep, yt - yb - inset, b - a - inset);
+            const set = alongX ? 0 : 1; (sl.bricks ||= []).push([set, brickBase[set].length]); brickBase[set].push(new THREE.Matrix4().compose(pos, new THREE.Quaternion(), sc));
+          }
+        }
+      });
+    } }
+  // the face of a proud stone is the stone's own picture; its sides are the same stone a shade darker, so the edge reads
+  const brickFace = worldUV(new THREE.MeshLambertMaterial({ map: masonTex, bumpMap: masonBump, bumpScale: 2.2 }));
+  const brickSide = worldUV(new THREE.MeshLambertMaterial({ map: masonTex, bumpMap: masonBump, bumpScale: 2.2, color: 0x77708a }));
+  const brickIms = brickBase.map((list, set) => {
+    if (!list.length) return null;
+    const mats = set === 0 ? [brickSide, brickSide, brickSide, brickSide, brickFace, brickFace] : [brickFace, brickFace, brickSide, brickSide, brickSide, brickSide];
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mats, list.length);
+    list.forEach((mx, i) => im.setMatrixAt(i, mx)); im.computeBoundingSphere(); scene.add(im); return im;
+  });
+  const MB = new THREE.Matrix4();
   const wallSlotAt = new Map(wallSlots.flat().map((sl) => [`${sl.x},${sl.y}`, sl]));
   // set dressing: litter, candles, banners, moonlight (decor.js; only to look at)
-  const decor = addDecor(THREE, scene, s, { cell, open, wallSunk: (x, y) => (wallSlotAt.get(`${x},${y}`)?.near || 0) > 0.5 });
-  const ZERO_M4 = new THREE.Matrix4().makeScale(0, 0, 0);
+  const decor = addDecor(THREE, scene, s, { cell, open, flames: F, wallSunk: (x, y) => (wallSlotAt.get(`${x},${y}`)?.near || 0) > 0.5 });
+  const ZERO_M4 = new THREE.Matrix4().makeScale(0, 0, 0), MT = new THREE.Matrix4();
   shelfSlots.forEach((slots, i) => batch(shelfGeo, shelfMats[i], slots, () => 0.75));
   // sink walls into the floor for HD-2D (f = 0) and raise them to full height for first person (f = 1)
   const sinkFor = (top, f) => -(wallH - top) * (1 - f);
@@ -223,7 +335,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         sl.near = dt == null ? want : was + Math.sign(want - was) * Math.min(Math.abs(want - was), dt * 5);
         if (dt != null && sl.near === was) return;
         const k = sl.near * sl.near * (3 - 2 * sl.near), hi = sl.ext && extFull ? wallH : Math.max(sl.low ? cutLow : HD_WALL, sl.minTop), lo = sl.ext && extFull ? wallH : cutLow; // (a wall in front of you sinks all the way, even one kept tall for a balcony on its far side)
-        im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sinkFor(hi + (lo - hi) * k, f), sl.y + 0.5)); dirty = true;
+        const sink = sinkFor(hi + (lo - hi) * k, f);
+        im.setMatrixAt(i, M4.makeTranslation(sl.x + 0.5, wallH / 2 + sink, sl.y + 0.5)); dirty = true;
+        if (sl.bricks) for (const [set, j] of sl.bricks) { brickIms[set].setMatrixAt(j, MB.makeTranslation(0, sink, 0).multiply(brickBase[set][j])); brickIms[set].instanceMatrix.needsUpdate = true; } // (its proud stones go with it)
       });
       if (dirty) im.instanceMatrix.needsUpdate = true;
     }
@@ -242,7 +356,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const shadowFaces = [];
   for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
     if (!"#T".includes(cell(x, y) ?? "")) continue;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (open(x + dx, y + dy) && !s.struct[`${x + dx},${y + dy}`]) shadowFaces.push([x, y, dx, dy]);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (open(x + dx, y + dy) && !s.struct[`${x + dx},${y + dy}`] && cell(x + dx, y + dy) !== "_" && !moving) shadowFaces.push([x, y, dx, dy]);
   }
   const csTex = new THREE.CanvasTexture(contactShadow());
   const csMat = new THREE.MeshBasicMaterial({ map: csTex, transparent: true, depthWrite: false, fog: false });
@@ -270,9 +384,115 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   { const g = ceilAlpha.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, m.w, m.h); g.fillStyle = "#fff";
     for (let y = 0; y < m.h; y++) for (let x = m.ox; x < m.w; x++) if (!"wk".includes(cell(x, y))) g.fillRect(x, y, 1, 1); } // only over the castle
   const ceilAlphaTex = new THREE.CanvasTexture(ceilAlpha); ceilAlphaTex.magFilter = ceilAlphaTex.minFilter = THREE.NearestFilter; ceilAlphaTex.flipY = false;
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshLambertMaterial({ map: ceilTex, alphaMap: ceilAlphaTex, alphaTest: 0.5 }));
+  const ceilMat = new THREE.MeshLambertMaterial({ map: ceilTex, alphaMap: ceilAlphaTex, alphaTest: 0.5 });
+  if (BR) { // it sags as the walls swell (the plane lies flat with its y along the map's y, and its z pointing down)
+    ceilMat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uBT; uniform vec2 uBC; uniform float uSag;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          { vec2 wxz = vec2(position.x + ${(m.w / 2).toFixed(1)}, position.y + ${(m.h / 2).toFixed(1)}); transformed.z += uSag * (0.5 + 0.5 * sin(uBT - length(wxz - uBC) * 0.11)); }`);
+    };
+    ceilMat.customProgramCacheKey = () => "ceilBreath";
+  }
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h, BR ? m.w : 1, BR ? m.h : 1), ceilMat);
   ceiling.rotation.x = Math.PI / 2; ceiling.position.set(m.w / 2, wallH, m.h / 2); ceiling.visible = false;
   scene.add(ceiling);
+  let mazeCeil = null;
+  if (NW) {
+    const bw = NW.x1 - NW.x0 + 3 - 0.04, bd = NW.y1 - NW.y0 + 3 - 0.04, t = ceilTex.clone(); t.repeat.set(bw / 2, bd / 2); t.needsUpdate = true;
+    const vault = new THREE.MeshLambertMaterial({ map: t });
+    mazeCeil = new THREE.Mesh(new THREE.BoxGeometry(bw, wallH, bd), [masonry, masonry, vault, vault, masonry, masonry]); // (stone sides: a block of the tower coming down)
+    mazeCeil.position.set((NW.x0 + NW.x1 + 1) / 2, wallH * 1.5, (NW.y0 + NW.y1 + 1) / 2); mazeCeil.visible = false; scene.add(mazeCeil);
+  }
+
+  // ---- chasms ("_"): holes in the floor, and the stone going down, darkening, into a dark with a faint light far below
+  const chasms = [];
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) if (cell(x, y) === "_") chasms.push([x, y]);
+  const pitDepth = s.plan.chasm?.depth || 14;
+  let pitGlow = null, pitMist = [];
+  if (chasms.length) {
+    const hole = document.createElement("canvas"); hole.width = m.w; hole.height = m.h; const hg = hole.getContext("2d");
+    hg.fillStyle = "#fff"; hg.fillRect(0, 0, m.w, m.h); hg.fillStyle = "#000"; for (const [x, y] of chasms) hg.fillRect(x, y, 1, 1);
+    const holeTex = new THREE.CanvasTexture(hole); holeTex.magFilter = holeTex.minFilter = THREE.NearestFilter; holeTex.generateMipmaps = false;
+    flagMat.alphaMap = holeTex; flagMat.alphaTest = 0.5; flagMat.needsUpdate = true;
+    // the sides of the drop: a strip of masonry down each edge, facing in, lit at the top and black at the bottom
+    const pos = [], col = [], idx = [], D = pitDepth;
+    const BANDS = [[0, 1], [-0.25, 0.85], [-1.2, 0.32], [-3.5, 0.1], [-D, 0.015]]; // the lip catches the light; below it the stone falls away into black
+    const strip = (ax, az, bx, bz) => {
+      for (let b = 0; b < BANDS.length - 1; b++) {
+        const [y0, c0] = BANDS[b], [y1, c1] = BANDS[b + 1], i = pos.length / 3;
+        pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az); col.push(c0, c0, c0 * 1.05, c0, c0, c0 * 1.05, c1, c1 * 0.9, c1 * 1.2, c1, c1 * 0.9, c1 * 1.2); idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+      }
+    };
+    for (const [x, y] of chasms) {
+      if (cell(x + 1, y) !== "_") strip(x + 1, y + 1, x + 1, y);
+      if (cell(x - 1, y) !== "_") strip(x, y, x, y + 1);
+      if (cell(x, y + 1) !== "_") strip(x, y + 1, x + 1, y + 1);
+      if (cell(x, y - 1) !== "_") strip(x + 1, y, x, y);
+    }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); pg.setIndex(idx); pg.computeVertexNormals();
+    scene.add(new THREE.Mesh(pg, worldUV(new THREE.MeshLambertMaterial({ map: masonTex, bumpMap: masonBump, bumpScale: 2.2, vertexColors: true }))));
+    const bottom = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshBasicMaterial({ color: 0x020104 }));
+    bottom.rotation.x = -Math.PI / 2; bottom.position.set(m.w / 2, -D, m.h / 2); scene.add(bottom);
+    pitGlow = new THREE.PointLight(0x7a4aff, 0, 13, 1.3); scene.add(pitGlow); // something pale, very far down
+    // mist far down, in two layers that drift past each other: you see how deep it goes by how slowly they move
+    const mc = document.createElement("canvas"); mc.width = mc.height = 256; const mg = mc.getContext("2d");
+    for (let i = 0; i < 70; i++) { const x = Math.random() * 256, y = Math.random() * 256, r = 18 + Math.random() * 46, gr = mg.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, "rgba(255,255,255,.18)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      for (const [ox, oy] of [[0, 0], [256, 0], [-256, 0], [0, 256], [0, -256]]) { mg.fillStyle = gr; mg.save(); mg.translate(ox, oy); mg.fillRect(x - r, y - r, r * 2, r * 2); mg.restore(); } }
+    pitMist = [[-D * 0.28, 0x5a4890, 0.55, 0.02], [-D * 0.6, 0x3a2a6a, 0.4, -0.013]].map(([y, color, opacity, drift]) => {
+      const t = new THREE.CanvasTexture(mc); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(m.w / 9, m.h / 9);
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshBasicMaterial({ map: t, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }));
+      pl.rotation.x = -Math.PI / 2; pl.position.set(m.w / 2, y, m.h / 2); scene.add(pl); return { t, drift };
+    });
+  }
+
+  // ---- water (the drowned floor, plan.water): the deep pools (~) are holes in the floor down to dark water, with the
+  // stone going down into it; the shallows (y) are a skin of water over the flagstones. Both ripple (a scrolling normal
+  // map, so the torches glint on them as you move)
+  const WATER_Y = -0.32, wet = !!s.plan.water, pools = [], shallows = [], waterTex = [];
+  if (wet) for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) { if (cell(x, y) === "~") pools.push([x, y]); else if (cell(x, y) === "y") shallows.push([x, y]); }
+  function rippleTex(seed) { // a tileable normal map from a few crossing waves (whole numbers of them across, so it wraps)
+    const S = 128, c = document.createElement("canvas"); c.width = c.height = S; const g = c.getContext("2d"), img = g.createImageData(S, S);
+    const waves = Array.from({ length: 7 }, (_, i) => ({ kx: (1 + ((i * 7 + seed) % 4)) * (i % 2 ? 1 : -1), ky: 1 + ((i * 5 + seed * 3) % 5), ph: i * 1.3 + seed, a: 1 / (1 + i * 0.5) }));
+    const h = (x, y) => waves.reduce((acc, w) => acc + w.a * Math.sin((w.kx * x + w.ky * y) * 2 * Math.PI / S + w.ph), 0);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const nx = -(h(x + 1, y) - h(x - 1, y)) * 2.4, ny = -(h(x, y + 1) - h(x, y - 1)) * 2.4, l = Math.hypot(nx, ny, 1), i = (y * S + x) * 4;
+      img.data[i] = (nx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  }
+  if (pools.length) {
+    const hole = document.createElement("canvas"); hole.width = m.w; hole.height = m.h; const hg = hole.getContext("2d");
+    hg.fillStyle = "#fff"; hg.fillRect(0, 0, m.w, m.h); hg.fillStyle = "#000"; for (const [x, y] of [...chasms, ...pools]) hg.fillRect(x, y, 1, 1);
+    const holeTex = new THREE.CanvasTexture(hole); holeTex.magFilter = holeTex.minFilter = THREE.NearestFilter; holeTex.generateMipmaps = false;
+    flagMat.alphaMap = holeTex; flagMat.alphaTest = 0.5; flagMat.needsUpdate = true;
+    // the pool's sides: wet stone, lit at the lip, going down into black water
+    const pos = [], col = [], idx = [], BANDS = [[0, 0.95], [-0.3, 0.6], [-0.9, 0.2], [-2.8, 0.02]];
+    const strip = (ax, az, bx, bz) => { for (let b = 0; b < BANDS.length - 1; b++) { const [y0, c0] = BANDS[b], [y1, c1] = BANDS[b + 1], i = pos.length / 3; pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az); col.push(c0 * 0.9, c0, c0, c0 * 0.9, c0, c0, c1 * 0.8, c1, c1, c1 * 0.8, c1, c1); idx.push(i, i + 1, i + 2, i, i + 2, i + 3); } };
+    const isPool = (x, y) => cell(x, y) === "~";
+    for (const [x, y] of pools) {
+      if (!isPool(x + 1, y)) strip(x + 1, y + 1, x + 1, y);
+      if (!isPool(x - 1, y)) strip(x, y, x, y + 1);
+      if (!isPool(x, y + 1)) strip(x, y + 1, x + 1, y + 1);
+      if (!isPool(x, y - 1)) strip(x + 1, y, x, y);
+    }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); pg.setIndex(idx); pg.computeVertexNormals();
+    scene.add(new THREE.Mesh(pg, worldUV(new THREE.MeshLambertMaterial({ map: masonTex, bumpMap: masonBump, bumpScale: 2.2, vertexColors: true }))));
+    const nTex = rippleTex(1); nTex.repeat.set(m.w / 5, m.h / 5); waterTex.push([nTex, 0.011, 0.007]);
+    const deep = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshPhongMaterial({ color: 0x0b2123, emissive: 0x020b0b, specular: 0x8cbab2, shininess: 70, normalMap: nTex, normalScale: new THREE.Vector2(0.7, 0.7) }));
+    deep.rotation.x = -Math.PI / 2; deep.position.set(m.w / 2, WATER_Y, m.h / 2); scene.add(deep);
+  }
+  if (shallows.length) {
+    const P = 8, a = document.createElement("canvas"); a.width = m.w * P; a.height = m.h * P; const ag = a.getContext("2d");
+    ag.fillStyle = "#fff"; for (const [x, y] of shallows) ag.fillRect(x * P - 1, y * P - 1, P + 2, P + 2);
+    const b = document.createElement("canvas"); b.width = a.width; b.height = a.height; const bg = b.getContext("2d");
+    bg.fillStyle = "#000"; bg.fillRect(0, 0, b.width, b.height); bg.filter = `blur(${P * 0.22}px)`; bg.drawImage(a, 0, 0);
+    const mask = new THREE.CanvasTexture(b); mask.colorSpace = THREE.NoColorSpace;
+    const nTex = rippleTex(4); nTex.repeat.set(m.w / 3, m.h / 3); waterTex.push([nTex, -0.016, 0.012]);
+    const skin = new THREE.Mesh(new THREE.PlaneGeometry(m.w, m.h), new THREE.MeshPhongMaterial({ color: 0x1a3836, emissive: 0x031010, specular: 0xb6ded6, shininess: 120, normalMap: nTex, normalScale: new THREE.Vector2(0.45, 0.45), transparent: true, opacity: 0.68, alphaMap: mask, depthWrite: false }));
+    skin.rotation.x = -Math.PI / 2; skin.position.set(m.w / 2, 0.06, m.h / 2); skin.renderOrder = 1; scene.add(skin);
+  }
 
   // ---- pillars, slime, torches
   const pillarMat = roundStoneMat(1);
@@ -287,16 +507,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     g.fillStyle = PAL["4"]; for (const [x, y, w, h] of [[7, 0, 1, 5], [7, 5, 4, 1], [11, 5, 1, 5], [3, 11, 4, 1], [3, 11, 1, 5], [0, 7, 5, 1]]) g.fillRect(x, y, w, h);
     return nearest(new THREE.CanvasTexture(c)); })();
   const iceMat = new THREE.MeshLambertMaterial({ map: iceTex, transparent: true, opacity: 0.9, emissive: 0x1a1830 });
-  const flameMats = [0, 1, 2].map((f) => {
-    const c = document.createElement("canvas"); c.width = c.height = 8; const g = c.getContext("2d");
-    const P = (ch, x, y, w = 1, h = 1) => { g.fillStyle = PAL[ch]; g.fillRect(x, y, w, h); };
-    P("a", 2, 3 - (f === 1), 4, 5); P("9", 3, 2 - f % 2, 2, 5); P("8", 3, 5, 2, 2); P("a", 1 + f, 1, 1, 1);
-    return new THREE.SpriteMaterial({ map: spriteTex(c), fog: false });
-  });
-  const lampMats = flameMats.map((mt) => { const c = mt.clone(); c.fog = true; return c; });
   const flames = [], torchSpots = [], pillarSpots = [], capSpots = [], torchMeshes = [];
   // a torch on wall (x, y), facing open cell (x + dx, y + dy): builds its parts' matrices, returns where its flame burns
-  const TORCH_LEN = 0.62, TORCH_TILT = 0.5, torchParts = [];
+  const TORCH_LEN = s.plan.sconce ? 0.34 : 0.62, TORCH_TILT = s.plan.sconce ? 0.26 : 0.5, torchParts = []; // (a sconce, close to the wall, where the corridors are narrow)
   const UP = new THREE.Vector3(0, 1, 0), SC1 = new THREE.Vector3(1, 1, 1);
   // a torch on a wall that's cut away in explore (any wall with floor to its north) is hidden there: it would float in
   // the air over the cut wall. Its light still burns, so the room is lit the same.
@@ -308,7 +521,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const base = face.clone().addScaledVector(out, 0.05).setY(TORCH_Y - 0.36), tip = base.clone().addScaledVector(dir, TORCH_LEN);
     const mid = base.clone().addScaledVector(dir, TORCH_LEN / 2), head = tip.clone().addScaledVector(dir, -0.03);
     const band = face.clone().addScaledVector(out, 0.1).setY(base.y + 0.18), plate = face.clone().addScaledVector(out, 0.015).setY(base.y + 0.16);
-    torchParts.push({ x, y, cut: cutT(x, y), stick: new THREE.Matrix4().compose(mid, tilt, SC1), head: new THREE.Matrix4().compose(head, tilt, SC1),
+    torchParts.push({ x, y, dx, dy, cut: cutT(x, y), stick: new THREE.Matrix4().compose(mid, tilt, SC1), head: new THREE.Matrix4().compose(head, tilt, SC1),
       band: new THREE.Matrix4().compose(band, flat, SC1), plate: new THREE.Matrix4().compose(plate, flat, SC1) });
     return tip;
   }
@@ -318,24 +531,26 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       pillarSpots.push({ x, y });
       for (const yy of [0.09, wallH - 0.09]) capSpots.push({ x, y, yy });
     } else if (c === "~") {
-      const tex = nearest(new THREE.CanvasTexture(slimeTile(0, x * 7 + y * 13)));
+      const tex = wet ? null : nearest(new THREE.CanvasTexture(slimeTile(0, x * 7 + y * 13))); // (on the drowned floor it's water, drawn above)
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex }));
-      pl.rotation.x = -Math.PI / 2; pl.position.set(x + 0.5, 0.012, y + 0.5);
+      pl.rotation.x = -Math.PI / 2; pl.position.set(x + 0.5, 0.012, y + 0.5); pl.visible = !wet;
       const ice = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 1.02), iceMat.clone()); ice.rotation.x = -Math.PI / 2; ice.rotation.z = ((x * 3 + y) % 4) * Math.PI / 2;
       ice.position.set(x + 0.5, 0.022, y + 0.5); ice.visible = false; scene.add(ice);
       scene.add(pl); slimes.push({ tex, x, y, ice, key: `${x},${y}` });
     } else if (c === "T") {
-      const faces = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => open(x + dx, y + dy));
+      const tf = s.plan.torchFace?.[`${x},${y}`]; // (a floor can say which face of the wall the torch is on)
+      const faces = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => open(x + dx, y + dy) && (!tf || (tf[0] === dx && tf[1] === dy)));
       for (const [dx, dy] of faces) {
         const tip = torchAt(x, y, dx, dy);
-        const fl = new THREE.Sprite(flameMats[0]); fl.scale.set(0.42, 0.42, 1);
-        fl.position.set(tip.x, tip.y + 0.16, tip.z); scene.add(fl);
-        flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}`, cut: cutT(x, y) });
+        const fx = tip.x + dx * 0.02, fy = tip.y + 0.035, fz = tip.z + dy * 0.02; // on top of the wrapped head, so it burns round it
+        const fl = F.add({ x: fx, y: fy, z: fz, size: s.plan.sconce ? 0.52 : 0.62 });
+        const dr = s.plan.draft?.[`${x},${y},${dx},${dy}`]; if (dr) fl.lean = [dr[0] * 0.62, dr[1] * 0.62]; // (the narrowing: every flame leans toward the way out)
+        flames.push({ fl, key: `${x},${y}`, cut: cutT(x, y), wx: x, wy: y, dx, dy, at: [fx, fy, fz] });
       }
-      if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, ph: Math.random() * 10, key: `${x},${y}` }); }
+      if (faces.length) { const [dx, dy] = faces[0]; torchSpots.push({ x: x + 0.5 + dx * 0.9, y: TORCH_Y + 0.25, z: y + 0.5 + dy * 0.9, bx: x + 0.5 + dx * 0.9, bz: y + 0.5 + dy * 0.9, ph: Math.random() * 10, key: `${x},${y}`, dx, dy, wx: x, wy: y }); }
     } else if (c === "L") { // a lamp post on the road: a green flame in an iron cage
-      const fl = new THREE.Sprite(lampMats[0]); fl.scale.set(0.42, 0.42, 1); fl.position.set(x + 0.5, 2.48, y + 0.5); scene.add(fl);
-      flames.push({ fl, ph: Math.random() * 10, key: `${x},${y}`, mats: lampMats });
+      const fl = F.add({ x: x + 0.5, y: 2.3, z: y + 0.5, size: 0.4, fog: 1 });
+      flames.push({ fl, key: `${x},${y}` });
       torchSpots.push({ x: x + 0.5, y: 2.5, z: y + 0.5, ph: Math.random() * 10, key: `${x},${y}` });
     }
   }
@@ -346,8 +561,8 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     s.plan.stairLamps.forEach(([x, z, h], i) => {
       const post = new THREE.Mesh(postGeo, postMat); post.position.set(x, h - 0.5 + 0.65, z); scene.add(post); // (from under the slab up past the tread)
       const cage = new THREE.Mesh(cageGeo, cageMat); cage.position.set(x, h + 0.95, z); scene.add(cage);
-      const fl = new THREE.Sprite(lampMats[0]); fl.scale.set(0.34, 0.34, 1); fl.position.set(x, h + 0.98, z); scene.add(fl);
-      flames.push({ fl, ph: i * 0.7, key: "lamp", mats: lampMats, always: true });
+      const fl = F.add({ x, y: h + 0.86, z, size: 0.3, fog: 1 });
+      flames.push({ fl, key: "lamp", always: true });
       torchSpots.push({ x, y: h + 1.0, z, ph: i * 0.7, key: "lamp", always: true });
     });
   }
@@ -441,17 +656,14 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   const outdoors = m.ox > 0 ? buildOutdoors(scene, s, { wallH, stoneMat, roundStoneMat, boxGeo }) : null; // the deeper floors have no outdoors
   let outK = m.ox > 0 ? 1 : 0, lostK = 0; // how far outside you are (0 indoors, 1 out under the sky); how deep in the lost wood (smoothed)
   const selfLight = new THREE.PointLight(0xc8ffd8, 1, 3.2, 1.3); scene.add(selfLight);
-  // Ember Cloak: flames circling you
-  // your own flames (staff flame, ember cloak, wisps) burn in your colour
-  const myFlameCanvas = (f) => { const c = document.createElement("canvas"); c.width = c.height = 8; const g = c.getContext("2d"); const P = (ch, x, y, w = 1, h = 1) => { g.fillStyle = PAL[ch]; g.fillRect(x, y, w, h); }; P("U", 2, 3 - (f === 1), 4, 5); P("S", 3, 2 - f % 2, 2, 5); P("8", 3, 5, 2, 2); P("U", 1 + f, 1, 1, 1); return c; };
-  const myFlameMats = [0, 1, 2].map((f) => new THREE.SpriteMaterial({ map: nearest(new THREE.CanvasTexture(myFlameCanvas(f))), fog: false }));
-  const cloakFlames = [0, 1, 2, 3].map(() => { const f = new THREE.Sprite(myFlameMats[0]); f.scale.set(0.34, 0.34, 1); f.visible = false; scene.add(f); return f; });
+  // your own flames (staff flame, Ember Cloak, wisps) burn in your colour
+  const cloakFlames = [0, 1, 2, 3].map(() => { const f = F.add({ size: 0.34, palette: "theme" }); f.visible = false; return f; });
   // wisps (floating flames from the Fire + Levitate weave) and the ward bubble
   const wispLights = [0, 1].map(() => { const L = new THREE.PointLight(0x39ff6a, 0, 6, 1.3); scene.add(L); return L; });
-  const wispSprites = [];
+  const wispFlames = [];
   const wardBubble = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 12), new THREE.MeshBasicMaterial({ color: 0x9a86c4, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
   wardBubble.visible = false; scene.add(wardBubble);
-  const staffFlame = new THREE.Sprite(flameMats[0]); staffFlame.scale.set(0.36, 0.36, 1); staffFlame.visible = false; scene.add(staffFlame);
+  const staffFlame = F.add({ size: 0.32, palette: "theme" }); staffFlame.visible = false;
   // the glow of the crystal on the hero's staff (explore view)
   const orbGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.25, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(),
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); orbGlow.visible = false; scene.add(orbGlow);
@@ -509,7 +721,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       const mat = new THREE.MeshLambertMaterial({ map: runeTex, emissiveMap: runeTex, emissive: 0x39ff6a, emissiveIntensity: 1 });
       const stone = new THREE.Mesh(stoneGeo, [new THREE.MeshLambertMaterial({ color: 0x2a2433 }), mat, mat]); stone.rotation.x = Math.PI / 2; stone.position.z = 0.06; g.add(stone);
       const glow = new THREE.PointLight(0x39ff6a, 0.8, 2.2, 1.5); glow.position.z = 0.3; g.add(glow);
-      scene.add(g); buttons.push({ b, g, stone, mat, glow, wx: b.x, wy: b.y });
+      scene.add(g); buttons.push({ b, g, stone, mat, glow, wx: b.x, wy: b.y, dx, dy, at: g.position.clone() });
     }
   }
   // ---- bookcases that hide doorways: a full-height painted case under a stone lintel; Levitate slides it into the wall
@@ -653,7 +865,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   }
   const camRight = new THREE.Vector3(), camFwd = new THREE.Vector3();
   // the wyrm is a 3D model now (dragon3d.js); the old billboards only keep his shadow and the light in his mouth
-  let dragon3d = null, frameDt = 1 / 60;
+  let dragon3d = null, kraken3d = null, frameDt = 1 / 60;
   function drawDragon(e, t) {
     const D = dragonParts();
     dragon3d ||= createDragon3D(THREE, scene);
@@ -666,6 +878,51 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     D.mouth.intensity = (e.state === "rear" || e.state === "breath" || e.state === "coil") ? 3 + Math.sin(t * 30) * 0.4 : 0.3;
     
   }
+  // ---- the shade: the hero's own rig, in his pose, filled with dark; only his eyes burn (in your colour) ----
+  const SP = 2, shades = new Map();
+  function shadeTex(e, camX, camZ, t) {
+    let S = shades.get(e);
+    if (!S) {
+      const c = document.createElement("canvas"); c.width = c.height = HERO_FRAME * SP; const tmp = document.createElement("canvas"); tmp.width = tmp.height = c.width;
+      S = { c, g: c.getContext("2d"), tmp, tg: tmp.getContext("2d"), tex: new THREE.CanvasTexture(c), next: 0 }; S.tex.colorSpace = THREE.SRGBColorSpace; shades.set(e, S);
+    }
+    if (t < S.next || !heroRig()) return S.tex;
+    S.next = t + 1 / 20;
+    // which way it looks, seen from here: coming at you (its face), going away (its back), or across
+    const mx = e.mvx || 0, my = e.mvy || 0, moving = Math.hypot(mx, my) > 0.05, hx = moving ? mx : s.p.x - e.x, hy = moving ? my : s.p.y - e.y;
+    const tx = camX - e.x, tz = camZ - e.y, tl = Math.hypot(tx, tz) || 1, hl = Math.hypot(hx, hy) || 1, along = (hx * tx + hy * tz) / (hl * tl), across = (hx * -tz + hy * tx) / (hl * tl);
+    const dir = along > 0.55 ? "down" : along < -0.55 ? "up" : across > 0 ? "right" : "left";
+    e._walk = (e._walk || 0) + Math.hypot(mx, my) * (1 / 20) * 1.6;
+    const pose = { dir, moving, walk: e._walk, melee: e.state === "strike" ? 0.12 : e.state === "wind" ? 0.28 : 0, cast: 0, aim: { x: 0, y: 1 } };
+    const W = S.c.width, tg = S.tg; tg.clearRect(0, 0, W, W);
+    drawHero(tg, pose, { ppu: SP, t, eyes: 0 });
+    tg.globalCompositeOperation = "source-in"; tg.fillStyle = "#06040b"; tg.fillRect(0, 0, W, W); tg.globalCompositeOperation = "source-over";
+    const g = S.g; g.clearRect(0, 0, W, W); g.save(); g.shadowColor = "rgba(110,80,190,.5)"; g.shadowBlur = 6; g.drawImage(S.tmp, 0, 0); g.restore(); // a cold smoke round its edge
+    const R = heroRig(), view = dir === "down" ? "front" : dir === "up" ? "back" : "side", flip = dir === "left";
+    if (view !== "back") for (const [ex, eh] of R[view].eyes) {
+      const x = (HERO_CX + (flip ? -ex : ex)) * SP, y = (HERO_FEET - eh) * SP;
+      for (const [r, col, a] of [[5, theme.spell[5], 0.55], [2.2, theme.spell[6], 1], [1, "#ffffff", 1]]) { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, "rgba(0,0,0,0)"); g.globalAlpha = a; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+      g.globalAlpha = 1;
+    }
+    S.tex.needsUpdate = true;
+    return S.tex;
+  }
+  // ---- a cinder's own fire: green flames on its head and shoulders, out while it's frozen ----
+  const cinderFires = new Map();
+  function cinderFire(e, show, x, y, h, t) {
+    let L = cinderFires.get(e);
+    if (!L) { L = [[0, 1.62, 0.5], [-0.16, 1.38, 0.38], [0.17, 1.4, 0.36], [0.02, 1.15, 0.3]].map(([ox, oh, sz]) => ({ ox, oh, sz, f: F.add({ x, y: h + oh, z: y, size: sz, palette: "green" }) })); cinderFires.set(e, L); }
+    const k = 1 + Math.min(1, e.flare || 0) * 0.8; // (fed: it flares)
+    for (const q of L) { q.f.visible = show; if (!show) continue; q.f.x = x + q.ox * Math.cos(t * 0.7); q.f.z = y + q.ox * Math.sin(t * 0.7); q.f.y = h + q.oh * (e.state === "dead" ? 0.2 : 1); q.f.size = q.sz * k * (e.lift > 0 ? 0.7 : 1); }
+  }
+  // ---- the keen: a ring of sound going out through the walls ----
+  const keenRings = [];
+  const keenGeo = new THREE.RingGeometry(0.9, 1, 64);
+  function keenWave(x, y, r = 8.5) {
+    const m = new THREE.Mesh(keenGeo, new THREE.MeshBasicMaterial({ color: 0xcfc4ff, transparent: true, opacity: 0.7, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(x, 0.6, y); m.renderOrder = 5; scene.add(m); keenRings.push({ m, t: 0, r });
+  }
+
   const flipCache = new Map();
   function flipCanvas(cv, flip) {
     if (!flip) return cv;
@@ -676,17 +933,13 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   let cameraRef = null;
   const perchSink = () => 0;
 
-  // glowing fireball sprites
-  const fireSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("fire", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
-  // Morvane's fire is violet (as it is in every film): the same flame, its hue turned
-  const violetFireMats = [0, 1].map((f) => { const src = sprite("fire", f), c = document.createElement("canvas"); c.width = src.width; c.height = src.height;
-    const g = c.getContext("2d"); g.filter = "hue-rotate(150deg) saturate(1.3) brightness(1.15)"; g.drawImage(src, 0, 0);
-    return new THREE.SpriteMaterial({ map: nearest(new THREE.CanvasTexture(c)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }); });
-  const myFireMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: nearest(new THREE.CanvasTexture(sprite("pfire", f))), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const fireSprites = new Map();
-  const iceSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("ice", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const liftSpriteMats = [0, 1].map((f) => new THREE.SpriteMaterial({ map: spriteTex(sprite("liftorb", f)), fog: false, blending: THREE.AdditiveBlending, depthWrite: false }));
   const SHOT_COLOR = { ice: 0xc8c0ff, lift: 0x9a86c4 };
+  const KEEN_UP = 1.4; // (the mourner's wind-up, as game.js has it)
+  let inkC = null;
+  const inkBlob = () => inkC ||= (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d");
+    const gr = g.createRadialGradient(13, 12, 1, 16, 16, 13); gr.addColorStop(0, "#3a2a4a"); gr.addColorStop(0.35, "#120a1a"); gr.addColorStop(1, "#05030a"); g.fillStyle = gr;
+    g.beginPath(); for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI * 2, r = 11 + Math.sin(i * 2.7) * 2.2; g.lineTo(16 + Math.cos(a) * r, 16 + Math.sin(a) * r); } g.fill();
+    g.fillStyle = "rgba(200,190,230,.55)"; g.beginPath(); g.ellipse(12, 11, 3, 2, -0.6, 0, 7); g.fill(); return c; })();
 
   // ---- particles: little squares that fly and fall
   const puffGeo = new THREE.PlaneGeometry(1, 1);
@@ -741,6 +994,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     lowWalls.set(f);
     decor.blend(f);
     ceiling.visible = f > 0.9 && !s.plan.void; // (over the void there's only dark)
+    if (mazeCeil) mazeCeil.visible = f > 0.9;
     webs.visible = f > 0.9;
     contact.visible = f > 0.9;
     motes.material.size = L(HD.mote, FP.mote);
@@ -780,11 +1034,39 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     // a torch on a wall that's sunk out of the way (in explore) goes with it: hidden, though its light still burns
     const slotAt = (k) => wallSlotAt.get(k);
     const torchGone = (k, cut) => !fp && (cut || (slotAt(k)?.near || 0) > 0.5);
-    for (const f of flames) { f.fl.visible = (f.always || s.lit.has(f.key)) && !torchGone(f.key, f.cut); f.fl.material = (f.mats || flameMats)[Math.floor(t * 9 + f.ph) % 3]; }
+    for (const f of flames) {
+      f.fl.visible = (f.always || s.lit.has(f.key)) && !torchGone(f.key, f.cut);
+      if (f.fl.visible && Math.random() < dt * 1.2 && Math.abs(f.fl.x - cx) + Math.abs(f.fl.z - cz) < 14) fireFx.ember(f.fl.x, f.fl.y + 0.3, f.fl.z, undefined, undefined, f.fl.lean[0] * 1.4, f.fl.lean[1] * 1.4); // now and then an ember drifts up (with the draught, if there is one)
+    }
+    // walls that move: the narrowing (how far in they've come; when they meet, or when you get out, they slam) and the
+    // breathing (a slow swell rolling through the building); the ceiling comes down or sags with them
+    let pushOf = null;
+    if (moving) {
+      const nr = s.narrow; let kv = nr ? nr.k : 0;
+      if (nr?.state === "crushed") kv = 1 + Math.min(1, nr.t / 0.3) * 0.45;
+      if (nr?.state === "escaped") kv = Math.min(1.45, (nr.kEsc ??= nr.k) + nr.t * 1.6);
+      U.uSq.value = NW ? Math.min(0.34, 0.24 * kv) : 0;
+      if (mazeCeil) mazeCeil.position.y = Math.max(1.2, wallH - (wallH - 1.6) * Math.pow(kv, 1.2)) + wallH / 2;
+      if (BR) { U.uBT.value = (t / BR.period) * Math.PI * 2; U.uBreath.value = BR.amp; U.uSag.value = BR.sag; }
+      const inMaze = (x, y, dx, dy) => sqOf(x, y)[dx === 1 ? 0 : dx === -1 ? 1 : dy === 1 ? 2 : 3] === 1;
+      pushOf = (x, y, dx, dy, h) => (NW ? (inMaze(x, y, dx, dy) ? U.uSq.value : 0) : 0) + (BR ? breathPush(BR.amp, U.uBT.value, x + 0.5 + dx * 0.5, y + 0.5 + dy * 0.5, h, wallH, m.w / 2, m.h / 2) : 0);
+      for (const f of flames) if (f.at) { const k = pushOf(f.wx, f.wy, f.dx, f.dy, f.at[1]); f.fl.x = f.at[0] + f.dx * k; f.fl.z = f.at[2] + f.dy * k; }
+      for (const ts of torchSpots) if (ts.bx !== undefined) { const k = pushOf(ts.wx, ts.wy, ts.dx, ts.dy, ts.y); ts.x = ts.bx + ts.dx * k; ts.z = ts.bz + ts.dy * k; }
+      for (const bt of buttons) { const k = pushOf(bt.wx, bt.wy, bt.dx, bt.dy, 1.15); bt.g.position.set(bt.at.x + bt.dx * k, bt.at.y, bt.at.z + bt.dy * k); }
+    }
     let torchDirty = false;
-    torchParts.forEach((tp, i) => { const gone = torchGone(`${tp.x},${tp.y}`, tp.cut); if (gone === tp.gone) return; tp.gone = gone; torchDirty = true;
-      for (const [im, key] of torchMeshes) im.setMatrixAt(i, gone ? ZERO_M4 : tp[key]); });
+    torchParts.forEach((tp, i) => { const gone = torchGone(`${tp.x},${tp.y}`, tp.cut); if (gone === tp.gone && !pushOf) return; tp.gone = gone; torchDirty = true;
+      const k = pushOf && !gone ? pushOf(tp.x, tp.y, tp.dx, tp.dy, TORCH_Y) : 0;
+      if (k) MT.makeTranslation(tp.dx * k, 0, tp.dy * k);
+      for (const [im, key] of torchMeshes) im.setMatrixAt(i, gone ? ZERO_M4 : k ? M4.multiplyMatrices(MT, tp[key]) : tp[key]); });
     if (torchDirty) for (const [im] of torchMeshes) im.instanceMatrix.needsUpdate = true;
+    // over a chasm: a pale light very far down, and mist rising out of it
+    if (pitGlow) {
+      let near = null, nd = 1e9; for (const [x, y] of chasms) { const d = Math.abs(x + 0.5 - cx) + Math.abs(y + 0.5 - cz); if (d < nd) { nd = d; near = [x, y]; } }
+      pitGlow.position.set(near[0] + 0.5, -pitDepth * 0.5, near[1] + 0.5); pitGlow.intensity = 2.2 + Math.sin(t * 0.7) * 0.4;
+      for (const pm of pitMist) { pm.t.offset.x = t * pm.drift; pm.t.offset.y = t * pm.drift * 0.6; }
+      for (let k = 0; k < 2; k++) if (Math.random() < dt * 5) { const [x, y] = chasms[Math.floor(Math.random() * chasms.length)]; if (Math.abs(x - cx) + Math.abs(y - cz) < 16) fireFx.mist(x + Math.random(), -pitDepth * (0.15 + Math.random() * 0.3), y + Math.random()); }
+    }
     // the lit torches nearest the point the camera is looking at get the real lights (unlit ones stay dark)
     const fx = fp ? cx : s.p.x, fz = fp ? cz : s.p.y;
     const litSpots = torchSpots.filter((ts) => ts.always || s.lit.has(ts.key));
@@ -797,9 +1079,10 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     });
     if ((slimeT += dt) > 0.12) {
       slimeT = 0;
-      for (const sl of slimes) { sl.tex.image = slimeTile(t, sl.x * 7 + sl.y * 13); sl.tex.needsUpdate = true; }
+      for (const sl of slimes) if (sl.tex) { sl.tex.image = slimeTile(t, sl.x * 7 + sl.y * 13); sl.tex.needsUpdate = true; }
       for (const sl of slimes) { const left = s.ice[sl.key] || 0; sl.ice.visible = left > 0; if (left > 0) sl.ice.material.opacity = left < 2 ? 0.45 + 0.4 * (Math.floor(t * 8) % 2) : 0.9; }
     }
+    for (const [tx, vx, vy] of waterTex) tx.offset.set(t * vx, t * vy); // (the water moves)
     // the way out turns, breathes and sheds motes every frame
     exitPlane.rotation.z = t * 0.4; exitPlane.material.color.setHex(theme.hex); exitPlane.material.opacity = 0.75 + Math.sin(t * 3) * 0.2;
     if (Math.random() < dt * 30) fireFx.rise(exitPlane.position.x, exitPlane.position.y + 0.02, exitPlane.position.z, 0.45, 1);
@@ -835,13 +1118,13 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     tickBridges(dt, camYaw);
     decor.tick(t, dt);
     // wisps hover and bob, lighting the room
-    while (wispSprites.length < s.wisps.length) { const sp = new THREE.Sprite(myFlameMats[0]); sp.scale.set(0.5, 0.5, 1); scene.add(sp); wispSprites.push(sp); }
-    wispSprites.forEach((sp, i) => {
+    while (wispFlames.length < s.wisps.length) wispFlames.push(F.add({ size: 0.45, palette: "theme" }));
+    wispFlames.forEach((fl, i) => {
       const w = s.wisps[i];
-      sp.visible = !!w;
+      fl.visible = !!w;
       if (!w) return;
       const bob = Math.sin(w.t * 2.3 + i) * 0.12, fade = Math.min(1, w.life / 2);
-      sp.material = myFlameMats[Math.floor(t * 10 + i) % 3]; sp.position.set(w.x, w.h + bob, w.y); sp.scale.setScalar(0.5 * (0.7 + 0.3 * fade));
+      fl.x = w.x; fl.y = w.h + bob - 0.2; fl.z = w.y; fl.size = 0.45 * (0.7 + 0.3 * fade);
       if (Math.random() < 0.3) burst(w.x, w.y, 1, ["9", "a"], w.h + bob, 0.2, 0.04);
     });
     wispLights.forEach((L, i) => { const w = s.wisps[s.wisps.length - 1 - i]; L.intensity = w ? 6 * Math.min(1, w.life / 2) : 0; if (w) L.position.set(w.x, w.h, w.y); });
@@ -853,14 +1136,15 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const p = s.p;
     selfLight.position.set(p.x, p.h + 1.2, p.y);
     const blaze = p.torch || p.cloakT > 0;
-    selfLight.intensity = (blaze ? 9.5 + Math.sin(t * 17) * 1.0 : 1.3) * (fp && !blaze ? 0.6 : 1);
-    selfLight.distance = blaze ? 9 : 3.4;
+    const lamp = bonus(p, "lantern") > 0; // (the Lantern Amulet: a bright light of your own)
+    selfLight.intensity = (blaze ? 9.5 + Math.sin(t * 17) * 1.0 : lamp ? 4.5 : 1.3) * (fp && !blaze ? 0.6 : 1);
+    selfLight.distance = blaze ? 9 : lamp ? 7.5 : 3.4;
     selfLight.color.setHex(blaze ? theme.hex : 0xc8ffd8);
-    cloakFlames.forEach((f, i) => { f.material = myFlameMats[(Math.floor(t * 10) + i) % 3];
+    cloakFlames.forEach((f, i) => {
       f.visible = p.cloakT > 0 && !fp;
       if (!f.visible) return;
-      const a = t * 4 + i * Math.PI / 2; f.material = flameMats[Math.floor(t * 12 + i) % 3];
-      f.position.set(p.x + Math.cos(a) * 0.45, p.h + 0.5 + Math.sin(t * 6 + i) * 0.15, p.y + Math.sin(a) * 0.45);
+      const a = t * 4 + i * Math.PI / 2;
+      f.x = p.x + Math.cos(a) * 0.45; f.y = p.h + 0.3 + Math.sin(t * 6 + i) * 0.12; f.z = p.y + Math.sin(a) * 0.45;
     });
     if (p.cloakT > 0 && Math.random() < (fp ? 0.15 : 0.5)) burst(p.x + (Math.random() - 0.5) * 0.6, p.y + (Math.random() - 0.5) * 0.6, 1, ["S", "U"], p.h + 0.3, 0.4, 0.05);
     // the wizard (hidden in first person): the painted rig sets its own size on the texture (hero-rig.js); the pixel one is 1.65
@@ -874,7 +1158,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     const ob = HU.orb, ox = ob ? ob[0] : 0.45, oh = ob ? ob[1] : 1.55, toCam = Math.hypot(cx - p.x, cz - p.y) || 1;
     const orbX = p.x + Math.cos(camYaw) * ox + (cx - p.x) / toCam * 0.08, orbZ = p.y - Math.sin(camYaw) * ox + (cz - p.y) / toCam * 0.08, orbY = feetH + oh;
     staffFlame.visible = p.torch && !fp;
-    if (staffFlame.visible) { staffFlame.material = myFlameMats[Math.floor(t * 12) % 3]; staffFlame.position.set(orbX, orbY + (ob ? 0.12 : 0), orbZ); }
+    if (staffFlame.visible) { staffFlame.x = orbX; staffFlame.y = orbY - 0.06 + (ob ? 0.12 : 0); staffFlame.z = orbZ; }
     orbGlow.visible = !!ob && !fp && !(p.inv > 0 && Math.floor(p.inv * 20) % 2);
     if (orbGlow.visible) { const gk = HU.glow || 0.6; orbGlow.position.set(orbX, orbY, orbZ); orbGlow.scale.setScalar(0.5 + gk * 0.45); orbGlow.material.color.setHex(theme.hex); orbGlow.material.opacity = Math.min(1, 0.3 + gk * 0.4);
       if (Math.random() < dt * (4 + gk * 10)) fireFx.rise(orbX, orbY, orbZ, 0.12, 1); }   // motes drifting up off it
@@ -908,10 +1192,36 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         if (ring.visible) { const k = Math.min(1, Math.max(0, 1 - e.st / 0.6)); ring.scale.setScalar(0.75 * (0.5 + 0.5 * k)); ring.position.set(e.aimX, 0.03, e.aimY); ring.material.opacity = 0.4 + 0.5 * k; }
         continue;
       }
+      if (e.type === "kraken") { kraken3d ||= createKraken3D(THREE, scene, { water: WATER_Y }); kraken3d.update(e, t, frameDt, s.p); continue; }
+      if (e.type === "shade") { // its own billboard: the hero's outline, near invisible in the dark (only its eyes), solid in light; no shadow
+        const b = bbFor(e, HERO_SIZE, false), m = b.mesh.material;
+        if (!m.transparent) { m.transparent = true; m.alphaTest = 0.02; m.needsUpdate = true; }
+        if (!e.alive) { e._fade = Math.max(0, (e._fade ?? 1) - dt * 2.5); b.hide(e._fade <= 0); m.opacity = e._fade * 0.9; continue; }
+        b.hide(false); b.mesh.scale.set(HERO_SIZE, HERO_SIZE, 1);
+        b.set(shadeTex(e, cx, cz, t), e.x, e.y, (e.h || 0) - HERO_LIFT, faceCam(e.x, e.y)); b.mesh.position.y = HERO_SIZE / 2 + (e.h || 0) - HERO_LIFT;
+        const want = e.lit ? 0.96 : 0.2 + 0.06 * Math.sin(t * 3 + e.x); e._op = (e._op ?? want) + (want - (e._op ?? want)) * Math.min(1, dt * 6); m.opacity = e._op;
+        m.emissive.setHex(0xffffff); // (self-lit: the dark stays dark, its eyes burn)
+        if (!e.lit && Math.random() < 0.15) burst(e.x + (Math.random() - 0.5) * 0.4, e.y + (Math.random() - 0.5) * 0.4, 1, ["1", "2"], (e.h || 0) + 0.3 + Math.random() * 1.2, 0.2, 0.05); // it leaks dark
+        continue;
+      }
       if (e.type === "mirror") continue; // the liar is drawn with the other yous
-      const size = { hollow: 2.0, skeleton: 1.8, spider: 1.3, slime: e.small ? 0.75 : 1.2, archmage: 2.7 }[e.type] || 1.25;
+      const size = { hollow: 2.0, skeleton: 1.8, spider: 1.3, slime: e.small ? 0.75 : 1.2, archmage: 2.7, knight: 2.15, cinder: 1.85, mourner: 2.05 }[e.type] || 1.25;
       const b = bbFor(e, size);
       const thread = e.type === "spider" ? threadFor(e) : null;
+      if (e.type === "cinder") cinderFire(e, e.alive && !(e.frozen > 0), e.x, e.y, (e.h || 0) + (e.liftH || 0), t);
+      if (!e.alive && e.type === "cinder" && enemyCanvas("cinder", "ash")) { // it burns down to a heap of ash, and that stays
+        if (rings.has(e)) rings.get(e).visible = false;
+        b.hide(false); b.flash(false); b.mesh.scale.set(size, size, 1);
+        b.set(enemyCanvas("cinder", "ash"), e.x, e.y, (e.h || 0) - 0.05, faceCam(e.x, e.y)); b.sh.scale.setScalar(size * 0.4);
+        if (Math.random() < 0.05) fireFx.ember(e.x + (Math.random() - 0.5) * 0.6, (e.h || 0) + 0.15, e.y + (Math.random() - 0.5) * 0.6, "#8dffaa", "#0d5e2a");
+        continue;
+      }
+      if (!e.alive && e.type === "knight" && enemyCanvas("knight", "heap")) { // an empty suit of plate falls in a heap, and stays where it fell
+        if (rings.has(e)) rings.get(e).visible = false;
+        b.hide(false); b.flash(false); b.mesh.scale.set(size, size, 1);
+        b.set(enemyCanvas("knight", "heap"), e.x, e.y, (e.h || 0) - 0.06, faceCam(e.x, e.y)); b.sh.scale.setScalar(size * 0.55);
+        continue;
+      }
       if (!e.alive) {
         if (rings.has(e)) rings.get(e).visible = false; if (thread) thread.visible = false;
         // dying: a white flash as it squashes down into the floor and is gone (a third of a second; the last pose stays)
@@ -923,14 +1233,28 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       }
       e._seen = true; e._gone = 0; e._bot = null;
       b.hide(false); b.mesh.scale.set(size, size, 1);
-      const flip = !fp && e.face < 0, moving = e.state === "walk" || e.state === "leap";
+      let flip = !fp && e.face < 0; const moving = e.state === "walk" || e.state === "leap";
       let cv, lift = 0;
-      const front = (e.type === "hollow" || e.type === "skeleton") && towardYou(e, cx, cz, s.p.x, s.p.y); // coming at you: it faces you
-      if (e.type === "hollow") { cv = enemyCanvas("wraith", wraithKey(e, front), e.t) || hollowSprite(Math.floor(e.t * 5)); lift = 0.12 + Math.sin(e.t * 3) * 0.08; }
+      const front = (e.type === "hollow" || e.type === "skeleton" || e.type === "knight" || e.type === "cinder" || e.type === "mourner") && towardYou(e, cx, cz, s.p.x, s.p.y); // coming at you: it faces you
+      if (e.type === "hollow") { cv = enemyCanvas("wraith", wraithKey(e, front, e.t, Math.hypot(e.x - s.p.x, e.y - s.p.y)), e.t) || hollowSprite(Math.floor(e.t * 5)); lift = 0.12 + Math.sin(e.t * 3) * 0.08; }
       else if (e.type === "skeleton") {
         const heap = e.state === "bones" || (e.state === "rise" && Math.floor(e.st * 14) % 2);
         cv = enemyCanvas("skeleton", skeletonKey(e, e.state === "walk" ? e.t * 1.3 : 0, front)) || (heap ? skeletonSprite(0, "bones") : skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk"));
         lift = heap ? -0.12 : -0.04;
+      } else if (e.type === "cinder") {
+        e._walk = (e._walk || 0) + Math.hypot(e.mvx || 0, e.mvy || 0) * dt * 0.55;
+        cv = enemyCanvas("cinder", cinderKey(e, e._walk, front)) || skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk");
+        lift = -0.04;
+        if (e.frozen > 0 && Math.random() < 0.1) burst(e.x, e.y, 1, ["7", "8"], (e.h || 0) + 1.3, 0.3, 0.04); // (steam off the quenched fire)
+      } else if (e.type === "mourner") {
+        cv = enemyCanvas("mourner", mournerKey(e, front, e.t)) || hollowSprite(Math.floor(e.t * 5));
+        lift = 0.18 + Math.sin(e.t * 1.6) * 0.07 + (e.state === "wind" ? Math.min(1, (KEEN_UP - e.st) / KEEN_UP) * 0.35 : e.state === "strike" ? 0.35 : 0); // she rises as she draws the keen
+      } else if (e.type === "knight") {
+        e._walk = (e._walk || 0) + Math.hypot(e.mvx || 0, e.mvy || 0) * dt * 0.45; // (its steps keep pace with how far it goes)
+        cv = enemyCanvas("knight", knightKey(e, e._walk, front)) || skeletonSprite(Math.floor(e.t * 6), e.state === "wind" || e.state === "strike" ? "strike" : "walk");
+        lift = -0.05;
+        flip = e.fx * (cz - e.y) + e.fy * (e.x - cx) < 0; // (the painting faces right: turn it to the way it's facing, as you see it)
+        if (e.burn > 0 && Math.random() < 0.6) fireFx.ember(e.x + (Math.random() - 0.5) * 0.5, (e.h || 0) + 0.3 + Math.random() * 1.4, e.y + (Math.random() - 0.5) * 0.5, "#ffd27a", "#b8400e");
       } else if (e.type === "spider") {
         cv = painted(e.state === "wind" ? "spider-wind" : e.state === "leap" ? "spider-leap" : "spider-walk" + (Math.floor(e.t * (moving ? 8 : 2)) % 2), flip) || spiderSprite(Math.floor(e.t * (moving ? 12 : 3)), e.state === "wind" ? "wind" : e.state === "leap" ? "leap" : "walk");
         lift = -0.1;
@@ -956,13 +1280,19 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       const ring = ringFor(e);
       ring.visible = e.state === "wind" && e.type !== "archmage";
       if (ring.visible) {
-        const reach = e.type === "spider" ? 2.2 : 1.3, k = Math.min(1, Math.max(0, 1 - e.st / 0.45));
-        ring.scale.setScalar(reach * (0.6 + 0.4 * k)); ring.position.set(e.x, 0.03, e.y);
+        const kn = e.type === "knight", sm = kn && e.atk === "smash", wind = kn ? (sm ? 0.85 : e.atk === "charge" ? 0.65 : 0.4) : 0.45; // (the knight: a slash round it, a smash where its sword will land, a charge bracing)
+        const reach = e.type === "spider" ? 2.2 : kn ? (sm ? 1.75 : e.atk === "charge" ? 0.8 : 1.6) : 1.3, k = Math.min(1, Math.max(0, 1 - e.st / wind));
+        ring.material.color.setHex(kn ? 0xcfe2ff : 0x39ff6a);
+        ring.scale.setScalar(reach * (0.6 + 0.4 * k)); ring.position.set(e.x + (sm ? e.fx * 0.95 : 0), 0.03, e.y + (sm ? e.fy * 0.95 : 0));
         ring.material.opacity = 0.35 + 0.5 * k;
       }
       const windFlash = (e.state === "wind" || e.state === "volley") && Math.floor(t * 16) % 2;
       if (e.frozen > 0) b.flash(true, e.frozen < 0.8 && Math.floor(t * 10) % 2 ? 0x2a2a48 : 0x50508a);
       else b.flash((e.hurt > 0 && Math.floor(e.hurt * 30) % 2) || windFlash, windFlash ? 0x4aa05a : 0xc8ffd8); // (the flash lights the sprite itself now, so it goes near white)
+      if (e.type === "mourner") { // a ghost's own cold light, so black lace reads in a black room; pale motes drift off her
+        if (!(e.frozen > 0) && !(e.hurt > 0 && Math.floor(e.hurt * 30) % 2) && !windFlash) b.mesh.material.emissive.setHex(0x8e8aa4);
+        if (Math.random() < 0.3) burst(e.x + (Math.random() - 0.5) * 0.5, e.y + (Math.random() - 0.5) * 0.5, 1, ["7", "8"], (e.h || 0) + 0.4 + Math.random() * 1.5, 0.15, 0.035);
+      }
     }
 
     // bats: asleep under the ceiling (seen in first person), or fluttering through the room
@@ -983,12 +1313,12 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     // items, with a little light under the important ones
     let il = 0;
     for (const it of s.items) {
-      const b = bbFor(it, 0.8);
+      const b = bbFor(it, it.type === "gear" ? 0.55 : 0.8);
       if (it.taken) { b.hide(true); continue; }
       b.hide(false);
       const pop = it.pop ?? 1;
       const lift = 0.15 + Math.sin(t * 3 + it.x) * 0.06 + Math.sin(pop * Math.PI) * 0.6;
-      b.set(painted(it.type) || (it.type === "staff" ? staffItem() : sprite(it.type)), it.x, it.y, lift + (it.h || 0), faceCam(it.x, it.y));
+      b.set(it.type === "gear" ? gearTex(it.id) : painted(it.type) || (it.type === "staff" ? staffItem() : sprite(it.type)), it.x, it.y, lift + (it.h || 0), faceCam(it.x, it.y));
       b.sh.position.y = (it.h || 0) + 0.016;
       if (it.type !== "potion" && il < ITEM_LIGHTS) { const L = itemLights[il++]; L.position.set(it.x, (it.h || 0) + 0.7, it.y); L.intensity = 1.5; }
     }
@@ -1020,18 +1350,19 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         continue;
       }
       if (sh.kind === "flame" || sh.kind === "spit" || sh.kind === "fam") {
-        let spr = fireSprites.get(sh);
-        if (!spr) { spr = new THREE.Sprite(fireSpriteMats[0]); fireSprites.set(sh, spr); scene.add(spr); }
-        const mats = sh.by === "morvane" ? violetFireMats : sh.kind === "ice" ? iceSpriteMats : sh.kind === "lift" ? liftSpriteMats : sh.kind === "fire" || sh.kind === "fam" ? myFireMats : fireSpriteMats;
-        spr.material = mats[Math.floor(sh.t * 14) % 2];
-        const k = sh.kind === "flame" ? (fp ? 0.22 + sh.t * 0.4 : 0.35 + sh.t * 0.9) : sh.kind === "spit" ? 0.3 : sh.kind === "fam" ? 0.22 : sh.kind === "ice" ? 0.34 : sh.kind === "lift" ? 0.44 + Math.sin(sh.t * 12) * 0.04 : sh.lv > 1 ? 0.55 : 0.38; spr.scale.set(k, k, 1);
+        // the wyrm's breath, a gargoyle's spit, Morvane's violet fire, your familiar's bolts: real fire, in the same
+        // particles as your fireball (fire-fx.js), each in its own colours
         const fy = sh.kind === "flame" ? Math.max(0.35, (s.bossRef?.headH ?? 1.4) - sh.t * 1.4) : sh.h;
-        spr.position.set(sh.x, fy, sh.y);
         const near = Math.hypot(sh.x - cx, sh.y - cz);
-        spr.visible = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
-        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = sh.lv > 1 ? 5 : 3.5; L.color.setHex(sh.by === "morvane" ? 0xa95bff : SHOT_COLOR[sh.kind] ?? (sh.kind === "fire" || sh.kind === "fam" ? theme.hex : 0x39ff6a)); if (sh.kind === "fam") L.intensity = 1.6; }
-        if (sh.kind === "fire" && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, ["U", "S"], fy, 0.25, 0.05);
-        if ((sh.kind === "ice" || sh.kind === "lift") && Math.random() < 0.5 && (!fp || near > 1.2)) burst(sh.x, sh.y, 1, sh.kind === "ice" ? ["8", "7"] : ["4", "8"], fy, 0.2, 0.045);
+        const show = !fp || near > (sh.kind === "flame" ? 0.9 : 0.7); // in first person nothing blooms right in your face
+        const pal = sh.kind === "fam" ? "theme" : sh.by === "morvane" ? "violet" : "green";
+        const S = sh.kind === "flame" ? (fp ? 0.45 + sh.t * 0.8 : 0.7 + sh.t * 1.6) : sh.kind === "spit" ? 0.62 : 0.42;
+        fireFx.blob(sh, sh.x, fy, sh.y, show, dt, pal, S, sh.kind === "flame" ? 0.35 : 0.6);
+        if (sl < SHOT_LIGHTS) { const L = shotLights[sl++]; L.position.set(sh.x, fy + 0.1, sh.y); L.intensity = 3.5; L.color.setHex(sh.by === "morvane" ? 0xa95bff : sh.kind === "fam" ? theme.hex : 0x39ff6a); if (sh.kind === "fam") L.intensity = 1.6; }
+      } else if (sh.kind === "ink") { // the kraken's ink: a glossy black gob, dripping as it flies
+        const b = bbFor(sh, 0.55, false);
+        b.set(inkBlob(), sh.x, sh.y, sh.h - 0.27, faceCam(sh.x, sh.y));
+        if (Math.random() < 0.35) burst(sh.x, sh.y, 1, ["1", "2"], sh.h - 0.1, 0.25, 0.05);
       } else {
         const b = bbFor(sh, 0.5, false);
         b.set(sprite("bone", Math.floor(sh.t * 10)), sh.x, sh.y, 0.35, faceCam(sh.x, sh.y));
@@ -1039,13 +1370,14 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
     }
     for (; sl < SHOT_LIGHTS; sl++) shotLights[sl].intensity = 0;
     fireFx.tick(dt);
-    for (const [sh, spr] of fireSprites) if (!live.has(sh)) { scene.remove(spr); fireSprites.delete(sh); }
+    F.tick(t, camera, scene.fog);
     for (const [thing, b] of bbs) if (thing.kind && thing.life !== undefined && !live.has(thing)) { b.dispose(); bbs.delete(thing); }
 
     // lightning fades
     boltLight.intensity = Math.max(0, boltLight.intensity - dt * 60);
     bolts = bolts.filter((b) => { b.life -= dt; const o = Math.max(0, b.life / 0.22); boltMat.opacity = o; boltGlowMat.opacity = o * 0.5; if (b.life <= 0) { for (const m of b.meshes) scene.remove(m); return false; } return true; });
 
+    for (let i = keenRings.length - 1; i >= 0; i--) { const k = keenRings[i]; k.t += dt; const u = k.t / 0.7; k.m.scale.setScalar(0.5 + u * k.r); k.m.material.opacity = 0.7 * (1 - u); if (u >= 1) { scene.remove(k.m); k.m.material.dispose(); keenRings.splice(i, 1); } }
     // particles
     parts = parts.filter((q) => {
       q.life -= dt; q.v.y -= 6 * dt; q.p.position.addScaledVector(q.v, dt);
@@ -1075,7 +1407,7 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
         } else if (cj.kind === "slab") {
           const slab = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.1, 0.98), conjMat); slab.position.y = 0.05; o.group.add(slab);
         } else {
-          for (let i = 0; i < 3; i++) { const f = new THREE.Sprite(flameMats[i]); f.scale.set(0.5, 0.7, 1); f.position.set(-0.3 + i * 0.3, 0.35, (i - 1) * 0.2); o.group.add(f); o.flames.push(f); }
+          for (let i = 0; i < 3; i++) o.flames.push(F.add({ x: cj.x + 0.2 + i * 0.3, y: 0, z: cj.y + 0.3 + (i - 1) * 0.2, size: 0.7 }));
         }
         o.group.position.set(cj.x + 0.5, 0, cj.y + 0.5); scene.add(o.group); conj.set(cj, o);
         burst(cj.x + 0.5, cj.y + 0.5, 10, cj.kind === "fire" ? ["9", "a"] : ["4", "7", "9"], 0.2, 0.8, 0.07);
@@ -1085,9 +1417,9 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
       const k = Math.min(grow, fade), tremble = cj.life < 2 && cj.kind !== "fire" ? (Math.random() - 0.5) * 0.04 : 0;
       if (cj.kind === "wall") { o.group.scale.y = Math.max(0.02, k); o.group.position.x = cj.x + 0.5 + tremble; }
       else if (cj.kind === "slab") o.group.position.y = -0.1 * (1 - k);
-      else o.flames.forEach((f, i) => { f.material = flameMats[Math.floor(t * 10 + i) % 3]; f.scale.set(0.5, (0.6 + 0.2 * Math.sin(t * 9 + i)) * k, 1); });
+      else o.flames.forEach((f) => { f.k = k; });
     }
-    for (const [cj, o] of conj) if (!alive.has(cj)) { scene.remove(o.group); conj.delete(cj); }
+    for (const [cj, o] of conj) if (!alive.has(cj)) { scene.remove(o.group); for (const f of o.flames) f.remove(); conj.delete(cj); }
     runeGlowMat.opacity = 0.55 + 0.25 * Math.sin(t * 3);
     const fires = s.conjured.filter((c) => c.kind === "fire");
     flameLights.forEach((L, i) => { const f = fires[Math.floor(i * fires.length / 2)]; L.intensity = f ? 4 : 0; if (f) L.position.set(f.x + 0.5, 0.8, f.y + 0.5); });
@@ -1112,17 +1444,17 @@ export function buildWorld(s, { wallH = 3.6, torchLight = 5.5, cutLow = 0.45 } =
   function updraftFx(x, z, r, h = 0.1) { fireFx.updraft(x, h, z, r, Math.round(20 + r * 20)); }
 
   function retheme() {
-    fireFx.retheme();
+    fireFx.retheme(); F.retheme();
     for (const k of ["S", "U", "V", "W", "J", "K", "N"]) if (puffMats[k]) puffMats[k].color.set(PAL[k]);
-    myFireMats.forEach((m, f) => { m.map = nearest(new THREE.CanvasTexture(sprite("pfire", f))); m.needsUpdate = true; });
-    myFlameMats.forEach((m, f) => { m.map = nearest(new THREE.CanvasTexture(myFlameCanvas(f))); m.needsUpdate = true; });
     boltMat.color.set(theme.spell[7]); boltGlowMat.color.set(theme.spell[5]);
     wispLights.forEach((L) => L.color.setHex(theme.hex));
   }
   retheme();
   // the stairs out can move (the hall of mirrors puts them where the liar broke)
   function moveExit(x, y) { exitPlane.position.set(x + 0.5, surfaces(s, x + 0.5, y + 0.5)[0] + 0.013, y + 0.5); exitLight.position.set(x + 0.5, 0.6, y + 0.5); }
-  return { scene, tick, blend, burst, bolt, retheme, moveExit, fireBoom: (x, y, h, big, dx, dz) => fireFx.explode(x, h, y, { big, dx, dz }), fireTorch: (v, k) => fireFx.torch(v.x, v.y, v.z, k), iceBurst: (x, y, h) => fireFx.iceBurst(x, h, y), fireRing, frostRing, updraftFx, dispelWave, wallH, bridges, outK: () => outK, lostK: () => lostK, snap: () => outdoors?.snap(),
+  // water thrown up: fine pale droplets (the stone-chip particles read as paper squares)
+  const splash = (x, y, n = 16, h = 0.1, k = 1) => fireFx.spray(x, h, y, n, ["#d8f4ee", "#8cc8be", "#4a8a84"], 1.1 * k, 0.035 * Math.sqrt(k));
+  return { scene, tick, blend, burst, splash, keenWave, bolt, retheme, moveExit, fireBoom: (x, y, h, big, dx, dz) => fireFx.explode(x, h, y, { big, dx, dz }), fireTorch: (v, k) => fireFx.torch(v.x, v.y, v.z, k), iceBurst: (x, y, h) => fireFx.iceBurst(x, h, y), fireRing, frostRing, updraftFx, dispelWave, wallH, bridges, outK: () => outK, lostK: () => lostK, snap: () => outdoors?.snap(),
     // free the GPU side of this world (going down to a new floor)
     dispose() { scene.traverse((o) => { o.geometry?.dispose?.(); for (const mt of [].concat(o.material || [])) mt.dispose?.(); }); } };
 }

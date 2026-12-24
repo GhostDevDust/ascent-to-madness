@@ -22,7 +22,7 @@ const shot = async (name) => { await pg.screenshot({ path: `${out}/${name}.png` 
 const ev = (fn, ...a) => pg.evaluate(fn, ...a);
 
 await pg.goto("http://localhost:8091/game.html");
-await ev(() => { localStorage.setItem("dc-intro", "1"); });
+await ev(() => { (localStorage.setItem("dc-intro", "1"), localStorage.setItem("dc-nostory", "1")); });
 await pg.goto("http://localhost:8091/game.html?" + Date.now());
 await sleep(3500);
 await shot("00-title");
@@ -45,7 +45,7 @@ if (want(1)) {
     await shot(`f1-room${String(i).padStart(2, "0")}-${name.replace(/\W+/g, "_")}`);
   }
 }
-for (let n = 2; n <= 11; n++) {
+for (let n = 2; n <= 17; n++) { // (the designed ladder is 16 floors, then rolled)
   if (!want(n)) continue;
   await ev((n) => { const d = window.dc(); d.once.add("memory1"); d.once.add("memory2"); d.jumpFloor(n); }, n);
   await sleep(3500); await safe();

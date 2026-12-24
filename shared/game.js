@@ -17,8 +17,8 @@ export const SPELL_ORDER = ["heal", "disenchant", "enchant"];
 // Spell builds: an element plus a shape. Each of the three spell buttons holds one build; change them in the pause menu.
 export const ELEMENTS = { fire: { name: "Fire" }, ice: { name: "Ice" }, lightning: { name: "Lightning" }, levitate: { name: "Levitate" } };
 export const ELEMENT_ORDER = ["fire", "ice", "lightning", "levitate"];
-export const SHAPES = { projectile: { name: "Projectile", short: "Bolt" }, aoe: { name: "Area", short: "Area" }, self: { name: "Self", short: "Self" } };
-export const SHAPE_ORDER = ["projectile", "aoe", "self"];
+export const SHAPES = { projectile: { name: "Projectile", short: "Bolt" }, aoe: { name: "Area", short: "Area" }, self: { name: "Self", short: "Self" }, blade: { name: "Blade", short: "Blade" } };
+export const SHAPE_ORDER = ["projectile", "aoe", "self", "blade"];
 export const BUILDS = {
   "fire:projectile": { name: "Fireball", cost: 1, desc: "flies straight and lights torches; hold the button to raise a flame on your staff" },
   "fire:aoe": { name: "Fire Ring", cost: 3, desc: "a ring of fire around you; burns everything close, bones included" },
@@ -32,6 +32,12 @@ export const BUILDS = {
   "levitate:projectile": { name: "Lift", cost: 2, desc: "an orb that leaves its target floating helpless, then drops it; plucks gargoyles off their perches" },
   "levitate:aoe": { name: "Updraft", cost: 3, desc: "lifts every enemy around you, and floats broken walkways into place" },
   "levitate:self": { name: "Levitate", cost: 2, desc: "float for 4 s over slime; lifts broken walkways nearby" },
+  // Blade: the staff is enchanted into a sword for a while: heavier, longer strikes (the armoured dead can't shrug
+  // them off), each with its element's bite
+  "fire:blade": { name: "Flame Sword", cost: 3, desc: "your staff burns into a sword for 9 s: heavy strikes that set things alight, burn bones and light torches" },
+  "ice:blade": { name: "Frost Blade", cost: 3, desc: "a sword of ice for 9 s: heavy strikes that freeze what they hit" },
+  "lightning:blade": { name: "Storm Sword", cost: 3, desc: "a sword of lightning for 9 s: heavy strikes that stun, and leap to the next enemy" },
+  "levitate:blade": { name: "Gale Blade", cost: 3, desc: "a sword of wind for 9 s: heavy strikes that throw what they hit up into the air" },
 };
 export const buildKey = (b) => `${b.el}:${b.shape}`;
 export const DEFAULT_LOADOUT = [{ el: "fire", shape: "projectile" }, { el: "ice", shape: "projectile" }, { el: "fire", shape: "aoe" }];
@@ -41,6 +47,7 @@ export const PRESETS = [
   { name: "Spellblade", slots: [["fire", "projectile"], ["ice", "projectile"], ["lightning", "self"]] },
   { name: "Stormcaller", slots: [["lightning", "projectile"], ["lightning", "aoe"], ["ice", "self"]] },
   { name: "Skywalker", slots: [["levitate", "projectile"], ["levitate", "aoe"], ["levitate", "self"]] },
+  { name: "Knight-Breaker", slots: [["levitate", "projectile"], ["lightning", "blade"], ["ice", "self"]] }, // lift it, cut it, armour up
 ];
 const CONJURE_TIME = 10, FLAMEWALL_TIME = 6, DISPEL_RANGE = 4.5;
 const ICE_TIME = 10, CLOAK_TIME = 8, AOE_R = 2.5, FREEZE_TIME = 2.5, LIFT_TIME = 3;
@@ -60,53 +67,76 @@ const ENEMY = {
   slime: { hp: 3, r: 0.34, speed: 2.0 },   // hops at you; splits into two little ones when it dies
   archmage: { hp: 90, r: 0.42, speed: 0 }, // Morvane: blinks about his throne room, throws green fire, raises the dead
   mirror: { hp: 1, r: 0.3, speed: 2.1 },   // the reflection in the hall of mirrors that isn't you: copies you, then wanders off; harmless
+  knight: { hp: 13, r: 0.34, speed: 2.3 }, // an empty suit of plate: quicker than the dead, and spells glance off it
+  kraken: { hp: 64, r: 1.3, speed: 0 },     // the drowned kraken: arms out of the cistern's pool, a head that surfaces
+  cinder: { hp: 5, r: 0.3, speed: 1.6 },    // a dead thing walking in green fire: fire feeds it, staff and storm go through it, only cold puts it out
+  mourner: { hp: 4, r: 0.3, speed: 1.15 },  // a veiled widow: her keening goes through stone and can't be outrun; Ice Armor takes it and freezes her
+  shade: { hp: 4, r: 0.3, speed: 2.0 },     // your own outline: in the dark your blows pass through it; in light it's solid
 };
-const BIG = (e) => e.type === "dragon" || e.type === "archmage"; // too big (or too proud) to freeze, lift or knock back
+const BIG = (e) => e.type === "dragon" || e.type === "archmage" || e.type === "kraken"; // too big (or too proud) to freeze, lift or knock back
+const BLADE_TIME = 9;
 
 
-// ---------- growing stronger: experience, levels and perks ----------
-// Each level you pick one of three perks. Some stack (up to `max`).
-export const PERKS = {
-  vigor: { name: "Vigor", desc: "+1 heart", max: 5 },
-  well: { name: "Deep Well", desc: "+2 mana", max: 4 },
-  mind: { name: "Quick Mind", desc: "mana refills 25% faster", max: 3 },
-  heavy: { name: "Heavy Staff", desc: "staff strikes +1 damage", max: 3 },
-  reach: { name: "Long Reach", desc: "staff reaches 20% further", max: 2 },
-  spellblade: { name: "Spellblade", desc: "staff hits restore mana (half the time)", max: 1 },
-  might: { name: "Might", desc: "all your damage +20%", max: 3 },
-  swift: { name: "Swift Feet", desc: "move 8% faster", max: 3 },
-  leech: { name: "Leech", desc: "a kill heals a heart (1 in 5)", max: 2 },
-  fortune: { name: "Fortune", desc: "monsters drop items more often", max: 3 },
-  thorns: { name: "Thorns", desc: "whatever hurts you takes damage back", max: 3 },
-  secondwind: { name: "Second Wind", desc: "once per floor, survive a killing blow", max: 1 },
-  herbalist: { name: "Herbalist", desc: "potions heal one more heart", max: 2 },
-  echo: { name: "Echo", desc: "spells cost nothing 1 time in 5", max: 1 },
-  bond: { name: "Kindred", desc: "your familiar hits harder and fires faster", max: 3, needs: "familiar" },
+// ---------- what you wear: enchanted rings and an amulet (Azure Dreams-style; there are no levels) ----------
+// You grow by what you find. Rings and amulets turn up in chests (most floors have one), now and then where something
+// died or an urn broke, and the wyrm and Morvane each leave one. You wear two rings (one on each hand) and one amulet;
+// everything you've found stays with you (p.gear), and the pause menu puts things on and takes them off. Two of the same
+// ring stack. `b` is what it gives; bonus(p, key) adds up what you're wearing. `from`: the first floor it can turn up on.
+export const GEAR = {
+  oak: { kind: "ring", name: "Ring of the Oak", desc: "+1 heart", b: { vigor: 1 }, gem: "#5fbf4a", from: 1 },
+  well: { kind: "ring", name: "Ring of the Deep Well", desc: "+2 mana", b: { well: 1 }, gem: "#5a6aff", from: 1 },
+  quickmind: { kind: "ring", name: "Quickmind Ring", desc: "your mana refills half again as fast", b: { mind: 2 }, gem: "#8ad0ff", from: 1 },
+  iron: { kind: "ring", name: "Iron Knuckle", desc: "your staff strikes 1 harder", b: { heavy: 1 }, gem: "#b8b8c8", band: "iron", from: 1 },
+  hare: { kind: "ring", name: "Hare's Ring", desc: "you move a sixth faster", b: { swift: 2 }, gem: "#e8e4f0", from: 1 },
+  herbal: { kind: "ring", name: "Herbalist's Ring", desc: "potions heal one more heart", b: { herbalist: 1 }, gem: "#a8e070", from: 1 },
+  magpie: { kind: "ring", name: "Magpie Ring", desc: "the dead and the urns leave more behind", b: { fortune: 2 }, gem: "#e8c85a", from: 1 },
+  reach: { kind: "ring", name: "Ring of Long Reach", desc: "your staff reaches a third further", b: { reach: 1.6 }, gem: "#c8a878", from: 2 },
+  spellblade: { kind: "ring", name: "Spellblade Ring", desc: "staff hits give back mana, half the time", b: { spellblade: 1 }, gem: "#39c8ff", from: 2 },
+  blood: { kind: "ring", name: "Bloodstone", desc: "a kill heals a heart, one time in four", b: { leech: 1.25 }, gem: "#c0303a", from: 2 },
+  thorn: { kind: "ring", name: "Thorn Ring", desc: "whatever hurts you up close is hurt back", b: { thorns: 1 }, gem: "#4a8a3a", band: "iron", from: 2 },
+  ember: { kind: "ring", name: "Ember Ring", desc: "your fire spells burn 1 harder", b: { ember: 1 }, gem: "#ff6a2a", from: 2 },
+  frost: { kind: "ring", name: "Frost Ring", desc: "what you freeze stays frozen half again as long", b: { frost: 1 }, gem: "#a8e8ff", from: 2 },
+  feather: { kind: "ring", name: "Feather Ring", desc: "Levitate lasts two seconds longer", b: { feather: 1 }, gem: "#f4ecff", from: 2 },
+  storm: { kind: "ring", name: "Storm Ring", desc: "your lightning strikes 1 harder and leaps further", b: { storm: 1 }, gem: "#f0f080", from: 3 },
+  echo: { kind: "ring", name: "Echo Ring", desc: "a spell costs nothing, one time in five", b: { echo: 1 }, gem: "#beb0e0", from: 3 },
+  kindred: { kind: "ring", name: "Kindred Ring", desc: "your familiar hits harder and spits faster", b: { bond: 2 }, gem: "#ff9ad0", from: 3 },
+  heartwood: { kind: "amulet", name: "Heartwood Amulet", desc: "+2 hearts", b: { vigor: 2 }, gem: "#5fbf4a", from: 2 },
+  lantern: { kind: "amulet", name: "Lantern Amulet", desc: "you carry a bright light of your own", b: { lantern: 1 }, gem: "#fff0a8", from: 1 },
+  warden: { kind: "amulet", name: "Warden's Amulet", desc: "every floor, you arrive in Ice Armor", b: { warden: 1 }, gem: "#8ad0ff", from: 3 },
+  might: { kind: "amulet", name: "Amulet of Might", desc: "all your damage +30%", b: { might: 1.5 }, gem: "#ff4a6a", from: 3 },
+  wind: { kind: "amulet", name: "Amulet of Second Wind", desc: "once a floor, a blow that would kill you doesn't", b: { secondwind: 1 }, gem: "#d8ffe2", from: 3 },
 };
-export const xpToNext = (lvl) => Math.round(8 * Math.pow(lvl, 1.4));
-const KILL_XP = { hollow: 3, skeleton: 4, spider: 4, slime: 3, gargoyle: 6, dragon: 60, archmage: 120, mirror: 12 };
-export const perk = (p, id) => p.perks?.[id] || 0;
-// three different perks you could still take
-export function perkChoices(p) {
-  const pool = Object.keys(PERKS).filter((k) => perk(p, k) < PERKS[k].max && (!PERKS[k].needs || p[PERKS[k].needs]));
-  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  return pool.slice(0, 3);
+export const GEAR_MAX = 12; // how much you can carry (worn or not)
+export const RING_SLOTS = 2;
+const capOf = (kind) => (kind === "ring" ? RING_SLOTS : 1);
+// what you're wearing gives: the sum of `key` over everything worn
+export function bonus(p, key) { let n = 0; for (const g of p.gear || []) if (g.on) n += GEAR[g.id]?.b[key] || 0; return n; }
+export const worn = (p, kind) => (p.gear || []).filter((g) => g.on && (!kind || GEAR[g.id].kind === kind));
+// hearts and mana follow what you wear (putting a heart ring on gives you an empty heart to fill; taking it off takes one)
+export function applyGear(p) {
+  const hp = Math.round(bonus(p, "vigor")), mana = Math.round(bonus(p, "well") * 2);
+  p.maxHp += hp - (p.gearHp || 0); p.gearHp = hp;
+  p.maxMana += mana - (p.gearMana || 0); p.gearMana = mana;
+  p.hp = Math.min(p.hp, p.maxHp); p.mana = Math.min(p.mana, p.maxMana);
 }
-export function takePerk(s, id) {
-  const p = s.p;
-  p.perks[id] = perk(p, id) + 1;
-  if (id === "vigor") { p.maxHp++; p.hp++; }
-  if (id === "well") { p.maxMana += 2; p.mana += 2; }
-  p.pendingPerks = Math.max(0, (p.pendingPerks || 0) - 1);
-}
-export function gainXp(s, n) {
-  const p = s.p;
-  p.xp += Math.round(n);
-  while (p.xp >= xpToNext(p.lvl)) {
-    p.xp -= xpToNext(p.lvl); p.lvl++; p.pendingPerks = (p.pendingPerks || 0) + 1;
-    p.hp = p.maxHp; p.mana = p.maxMana;
-    ev(s, "levelup", { lvl: p.lvl }); sfx("win");
+// put on (or take off) the i-th thing you carry; a full hand gives up the ring that went on first
+export function toggleGear(s, i) {
+  const p = s.p, g = p.gear[i]; if (!g) return;
+  if (g.on) g.on = false;
+  else {
+    const kind = GEAR[g.id].kind, on = worn(p, kind).sort((a, b) => a.t - b.t);
+    if (on.length >= capOf(kind)) on[0].on = false;
+    g.on = true; g.t = p.gearT = (p.gearT || 0) + 1;
   }
+  applyGear(p);
+  ev(s, "wear", { id: g.id, on: g.on });
+}
+// something to find: mostly things you don't have yet, and only what can turn up this high
+export function rollGear(s, r = Math.random) {
+  const fl = Math.max(1, s.floor || 1), have = new Set((s.p.gear || []).map((g) => g.id));
+  const pool = Object.keys(GEAR).filter((k) => GEAR[k].from <= fl), fresh = pool.filter((k) => !have.has(k));
+  const from = fresh.length && r() < 0.85 ? fresh : pool;
+  return from[Math.floor(r() * from.length)];
 }
 
 // ---------- the satchel: things you carry and use (keys 7 8 9 0) ----------
@@ -122,7 +152,7 @@ export const ITEMS = {
 export const SATCHEL = 4;
 // what a monster (or an urn) might leave behind; deeper floors drop the better things
 function rollDrop(s, chance) {
-  if (Math.random() > chance * (1 + 0.5 * perk(s.p, "fortune"))) return null;
+  if (Math.random() > chance * (1 + 0.5 * bonus(s.p, "fortune"))) return null;
   const deep = s.floor || 1, r = Math.random();
   const table = [["potion", 34], ["ether", 24], ["flask", 12], ["elixir", deep >= 3 ? 7 : 2], ["waystone", 8], ["eye", 6], ["feather", deep >= 3 ? 4 : 1], ["egg", !s.p.familiar && deep >= 2 ? 5 : 0]];
   let t = r * table.reduce((a, [, w]) => a + w, 0);
@@ -142,7 +172,7 @@ export function useItem(s, i) {
     for (const e of s.enemies) {
       if (!e.alive || !hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < 3.5 + c.r)) continue;
       pts.push([e.x, e.y, (e.h || 0) + 0.6]);
-      if (e.state === "bones") burnBones(s, e); else { damageEnemy(s, e, 3, p.x, p.y, true, 5); if (e.alive) e.stun = 1.2; }
+      if (e.state === "bones") burnBones(s, e); else { s.dmgEl = "lightning"; damageEnemy(s, e, 3, p.x, p.y, true, 5); s.dmgEl = null; if (e.alive) e.stun = 1.2; }
     }
     for (const q of pts) ev(s, "bolt", { pts: [[p.x, p.y, p.h + 1], q], hits: 1, quiet: true });
     ev(s, "flask", { x: p.x, y: p.y });
@@ -191,7 +221,7 @@ function updateFamiliar(s, dt) {
     if (d < bd && sight(s, f.x, f.y, e.x, e.y, f.h, (e.h || 0) + 0.55)) { best = e; bd = d; }
   }
   if (!best) { f.cd = 0.3; return; }
-  const bond = perk(p, "bond"), lvl = p.familiar.lvl;
+  const bond = bonus(p, "bond"), lvl = p.familiar.lvl;
   const eh = best.type === "dragon" ? 1.2 : (best.h || 0) + 0.55, sp = 7, dx = best.x - f.x, dy = best.y - f.y, d = Math.hypot(dx, dy) || 1;
   s.shots.push({ kind: "fam", mine: true, fam: true, x: f.x, y: f.y, h: f.h, vh: (eh - f.h) / (d / sp), vx: dx / d * sp, vy: dy / d * sp, r: 0.16, dmg: 1 + Math.floor(lvl / 2) + bond, life: 1.5, t: 0 });
   f.cd = Math.max(0.55, 1.5 - lvl * 0.12 - bond * 0.15);
@@ -247,6 +277,29 @@ function updatePlan(s, dt) {
       p.face = sn.face ?? p.face; p.kx = p.ky = 0;
       ev(s, "lightsup", { kind: sn.kind });
     }
+  }
+  // the narrowing: a few steps into the maze the gate drops behind you and the walls begin to close (how far: k, 0..1,
+  // which the views draw and the rules slow you with). Out of the far side before they meet, or crushed: a heart, and
+  // you wake in the antechamber while they draw back
+  const nw = pl.narrow;
+  if (nw) {
+    const st = (s.narrow ||= { state: "idle", t: 0, k: 0, crushes: 0 });
+    const gate = ([x, y]) => s.doors[`${x},${y}`];
+    const inMaze = p.x >= nw.x0 && p.x < nw.x1 + 1 && p.y >= nw.y0 && p.y < nw.y1 + 1;
+    if (st.state === "idle" && inMaze && p.y < nw.y1 - 0.2 && !p.falling) { st.state = "closing"; st.t = 0; if (gate(nw.gateIn)) gate(nw.gateIn).open = false; ev(s, "closing", { n: st.crushes }); sfx("gate"); }
+    else if (st.state === "closing") {
+      st.t += dt; st.k = Math.min(1, Math.pow(st.t / nw.dur, 1.5));
+      if (p.y < nw.exitY) { st.state = "escaped"; st.t = 0; if (gate(nw.gateOut)) gate(nw.gateOut).open = false; ev(s, "escaped", { left: nw.dur - st.t }); sfx("gate"); }
+      else if (st.k >= 1) { st.state = "crushed"; st.t = 0; st.crushes++; p.torch = false; ev(s, "crush", { n: st.crushes }); }
+    } else if (st.state === "crushed") {
+      if ((st.t += dt) > 1.3) {
+        shiftPlayer(s, nw.start[0] + 0.5 - p.x, nw.start[1] + 0.5 - p.y, -p.h, "crush");
+        p.face = -Math.PI / 2; p.kx = p.ky = 0; st.state = "reset"; st.t = 0;
+        if (gate(nw.gateIn)) gate(nw.gateIn).open = true;
+        ev(s, "uncrush", { n: st.crushes }); p.inv = 0; hurtPlayer(s, p.x, p.y);
+      }
+    } else if (st.state === "reset") { st.k = Math.max(0, st.k - dt * 0.6); if (st.k <= 0) st.state = "idle"; }
+    else if (st.state === "escaped") st.t += dt;
   }
   // close to a bookcase that hides a doorway, or a button: a word about it, once
   for (const sh of Object.values(s.shelves)) if (!sh.moved && !s.hints.has("shelf") && Math.hypot(sh.x + 0.5 - p.x, sh.y + 0.5 - p.y) < 2.4) { s.hints.add("shelf"); ev(s, "nearshelf", { x: sh.x + 0.5, y: sh.y + 0.5 }); }
@@ -354,16 +407,16 @@ export function newGame(level = { ...LEVEL1, floor: 1, tier: 0 }, carry = null) 
       let c = MAP[y][x];
       const at = { x: x + 0.5, y: y + 0.5 }, out = x < OX;
       if (c === "P") { s.p = carry ? arrive(carry.p, at.x, at.y) : newPlayer(at.x, at.y); s.checkpoint = [at.x, at.y]; if (out) s.p.face = 0; c = out ? "," : "."; }
-      else if (c === "h" || c === "s" || c === "W" || c === "g" || c === "x" || c === "m" || c === "M" || c === "Y") {
-        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle", x: "spider", m: "slime", M: "archmage", Y: "mirror" }[c];
+      else if (c === "h" || c === "s" || c === "W" || c === "g" || c === "x" || c === "m" || c === "M" || c === "Y" || c === "E" || c === "Q" || c === "a" || c === "V" || c === "d") {
+        const type = { h: "hollow", s: "skeleton", W: "dragon", g: "gargoyle", x: "spider", m: "slime", M: "archmage", Y: "mirror", E: "knight", Q: "kraken", a: "cinder", V: "mourner", d: "shade" }[c];
         const e = newEnemy(type, at.x, at.y, s.enemies.length, s.tier);
         e.h = e.hh = topAt(s, at.x, at.y);
         if (type === "spider") { e.floorH = e.h; e.h = e.hh = e.h + 2.5; } // up on its thread
         s.enemies.push(e);
-        c = out ? "," : MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : MAP[y][x - 1] === "Z" || MAP[y][x + 1] === "Z" ? "Z" : ".";
+        c = out ? "," : type === "kraken" ? "~" : MAP[y][x - 1] === "r" || MAP[y][x + 1] === "r" ? "r" : MAP[y][x - 1] === "Z" || MAP[y][x + 1] === "Z" ? "Z" : (MAP[y][x - 1] === "_" && MAP[y][x + 1] === "_" && MAP[y - 1]?.[x] === "_") ? "_" : MAP[y][x - 1] === "y" || MAP[y][x + 1] === "y" ? "y" : ".";
       }
       else if (c === "L") s.lit.add(key(x, y)); // lamp posts along the road are always burning
-      else if (c === "p") { s.items.push({ type: "potion", ...at }); c = "."; }
+      else if (c === "p") { s.items.push({ type: "potion", ...at }); c = MAP[y][x - 1] === "y" || MAP[y][x + 1] === "y" ? "y" : "."; }
       else if (c === "q") { s.items.push({ type: "potion", ...at }); c = "~"; } // floating over a slime pit
       else if (c === "v") { s.items.push({ type: "scroll", spell: "levitate", ...at }); c = "."; }
       else if (c === "l") { s.items.push({ type: "scroll", spell: "lightning", ...at }); c = "."; }
@@ -525,7 +578,7 @@ function newPlayer(x, y) {
   return { h: 0, vh: 0, falling: false, fallFrom: 0, torch: false, charging: -1, chargeSlot: 0, torchT: 0, ward: 0, wardT: 0, quickT: 0, cloakT: 0, mapT: 0, x, y, face: -Math.PI / 2, dir: "up", hp: 3, maxHp: 3, mana: 6, maxMana: 6, manaT: 0,
     spells: ["heal", "disenchant"], spell: "heal", elements: ["fire", "ice"], loadout: DEFAULT_LOADOUT.map((b) => ({ ...b })), lev: 0, safeX: x, safeY: y, inv: 0, melee: 0, cast: 0, fireCd: 0,
     walk: 0, moving: false, kx: 0, ky: 0, aim: { x: 0, y: -1 }, hasKey: false, potions: 0, staffLv: 1, fireLv: 1, meleeId: 0,
-    lvl: 1, xp: 0, perks: {}, pendingPerks: 0, bag: [], familiar: null, windUsed: false };
+    bag: [], familiar: null, windUsed: false, gear: [], gearT: 0, gearHp: 0, gearMana: 0 };
 }
 // ---------- small details: bats roosting under the ceiling, cobwebs in the corners ----------
 function addDetails(s) {
@@ -578,7 +631,8 @@ function updateBats(s, dt) {
 // down the stairs: same wizard, same gear, fresh on their feet in a new place
 function arrive(p, x, y) {
   return Object.assign(p, { x, y, h: 0, vh: 0, falling: false, safeX: x, safeY: y, safeH: 0, kx: 0, ky: 0, inv: 1.5, melee: 0, cast: 0, fireCd: 0, lev: 0, torch: false, charging: -1,
-    hasKey: false, face: -Math.PI / 2, heading: null, cloakT: 0, quickT: 0, windUsed: false });
+    hasKey: false, face: -Math.PI / 2, heading: null, cloakT: 0, quickT: 0, windUsed: false, pit: 0, pitDone: false, blade: null,
+    ...(bonus(p, "warden") ? { ward: 2, wardT: 45 } : {}) }); // (the Warden's Amulet: every floor, you arrive in Ice Armor)
 }
 // tier: how much tougher the dead are on this floor (more health, a little faster, and from tier 3 they hit for two hearts)
 function newEnemy(type, x, y, i, tier = 0) {
@@ -586,6 +640,7 @@ function newEnemy(type, x, y, i, tier = 0) {
   const e = { type, x, y, hx: x, hy: y, hp, maxHp: hp, spd: 1 + 0.07 * tier, dmg: tier >= 3 ? 2 : 1, tier, r: ENEMY[type].r, alive: true, state: BIG({ type }) ? "idle" : type === "spider" ? "hang" : "walk",
     st: 0, hurt: 0, kx: 0, ky: 0, t: i * 1.7, hit: -1, aggro: false, cd: 0, face: 1 };
   if (type === "dragon") resetDragon(e);
+  if (type === "knight") { e.fx = 0; e.fy = 1; e.guardT = 0; }
   return e;
 }
 
@@ -611,6 +666,7 @@ function solveNeck(e) {
 }
 // everything you can hit on an enemy: one circle for most, body + neck + head for the dragon
 export function hitCircles(e) {
+  if (e.type === "kraken") return krakenCircles(e);
   if (e.type !== "dragon") return [{ x: e.x, y: e.y, r: e.r, mul: 1 }];
   const out = [{ x: e.x, y: e.y, r: 0.85, mul: 1 }];
   for (let i = 3; i < NECK; i += 2) out.push({ x: e.neck[i].x, y: e.neck[i].y, r: 0.3, mul: 1 });
@@ -652,7 +708,7 @@ function updateArchmage(s, e, dt, d, dx, dy) {
         if (solidAt(s, x, y)) continue;
         const m = newEnemy(Math.random() < 0.5 ? "skeleton" : "hollow", x, y, s.enemies.length, s.tier);
         Object.assign(m, { raised: true, aggro: true, hh: 0 }); s.enemies.push(m);
-        ev(s, "raise", { x, y });
+        ev(s, "summon", { x, y }); // (Morvane raising the dead: not the Levitate "raise")
       }
     }
     sfx("cast"); ev(s, "mcast", { x: e.x, y: e.y, spell: e.spell });
@@ -729,6 +785,251 @@ function updateDragon(s, e, dt, d, dx, dy) {
   return [vx, vy];
 }
 
+// ---------- the armoured knight: an empty suit of plate, quick and hard to hurt ----------
+// Its armour turns spells (a fifth of what a bolt or a burst would do, less if its shield is toward them) and its shield
+// turns the staff from the front (a third). What it can't stand: a blade (an enchanted staff: half again, and it breaks
+// its guard so it reels), or being helpless (lifted or frozen: the staff does double). Ice Armor takes its blows. It
+// slashes up close, brings its sword down overhead (a wide ring shows where), and from further off lowers its shield and
+// charges; run into a wall and it reels.
+function knightTakes(s, e, dmg, fx, fy) {
+  const src = s.dmgSrc || "spell", helpless = e.lift > 0 || e.frozen > 0 || e.state === "stagger" || s.dmgCrit; // (dmgCrit: it was frozen and the staff just shattered the ice)
+  if (src === "sword") { if (!helpless && e.state !== "strike") { e.state = "stagger"; e.st = 0.75; ev(s, "guardbreak", { x: e.x, y: e.y }); sfx("clang"); } return dmg * 1.5; }
+  if (helpless) return src === "staff" ? dmg * 2 : dmg * 0.5;
+  if (e.stun > 0 && src === "staff") return dmg * 1.5; // (dazed by lightning: its guard is down)
+  if (src === "burn") return dmg * 0.5;
+  const ax = fx - e.x, ay = fy - e.y, al = Math.hypot(ax, ay) || 1, front = (ax * e.fx + ay * e.fy) / al > 0.25;
+  if (front && e.state !== "charge" && !(e.state === "strike" && e.atk === "smash")) { e.guardT = 0.55; ev(s, "deflect", { x: e.x + e.fx * 0.4, y: e.y + e.fy * 0.4, staff: src === "staff" }); sfx("clang"); return dmg * (src === "staff" ? 0.35 : 0.12); }
+  return dmg * (src === "staff" ? 1 : 0.25);
+}
+function updateKnight(s, e, dt, d, dx, dy, level, sees) {
+  const p = s.p, sp = ENEMY.knight.speed * (e.spd || 1);
+  e.st -= dt; e.guardT = Math.max(0, (e.guardT || 0) - dt);
+  if (e.state !== "charge" && e.state !== "strike") { const tx = dx / d, ty = dy / d, k = Math.min(1, dt * 8); e.fx += (tx - e.fx) * k; e.fy += (ty - e.fy) * k; const fl = Math.hypot(e.fx, e.fy) || 1; e.fx /= fl; e.fy /= fl; } // (it turns to face you)
+  let vx = 0, vy = 0;
+  if (e.state === "stagger") { if (e.st <= 0) { e.state = "walk"; e.cd = 0.4; } }
+  else if (e.state === "wind") {
+    if (e.st <= 0) {
+      if (e.atk === "slash") { e.state = "strike"; e.st = 0.24; if (d < 1.6 && level && (dx * e.fx + dy * e.fy) / d > 0.2) hurtPlayer(s, e.x, e.y, e.dmg); ev(s, "kslash", { x: e.x, y: e.y }); sfx("swing"); }
+      else if (e.atk === "smash") { e.state = "strike"; e.st = 0.95; const ix = e.x + e.fx * 0.95, iy = e.y + e.fy * 0.95; if (Math.hypot(p.x - ix, p.y - iy) < 1.75 && level) hurtPlayer(s, ix, iy, e.dmg + 1); ev(s, "ksmash", { x: ix, y: iy }); sfx("boom"); }
+      else { e.state = "charge"; e.st = 0.8; e.hitP = false; ev(s, "kcharge", { x: e.x, y: e.y }); sfx("gate"); }
+    }
+  } else if (e.state === "strike") { if (e.st <= 0) { e.state = "walk"; e.cd = e.atk === "smash" ? 1.2 : 0.65; } }
+  else if (e.state === "charge") {
+    vx = e.fx * 7.2; vy = e.fy * 7.2;
+    if (!e.hitP && d < e.r + R + 0.25 && level) { e.hitP = true; const hp0 = p.hp; hurtPlayer(s, e.x, e.y, e.dmg); if (p.hp < hp0) { p.kx += e.fx * 5; p.ky += e.fy * 5; } }
+    if (solidAt(s, e.x + e.fx * (e.r + 0.15), e.y + e.fy * (e.r + 0.15))) { e.state = "stagger"; e.st = 1.5; vx = vy = 0; ev(s, "kwall", { x: e.x, y: e.y }); sfx("door"); } // into the wall: it reels
+    else if (e.st <= 0) { e.state = "walk"; e.cd = 1.0; }
+  } else {
+    if (e.aggro) {
+      if (e.cd <= 0 && level && d < 1.45) { e.state = "wind"; e.atk = Math.random() < 0.62 ? "slash" : "smash"; e.st = e.atk === "slash" ? 0.4 : 0.85; }
+      else if (e.cd <= 0 && level && d > 2.8 && d < 7.5 && sees && Math.random() < dt * 0.9) { e.state = "wind"; e.atk = "charge"; e.st = 0.65; }
+      else if (d > 1.1) { vx = dx / d * sp; vy = dy / d * sp; }
+    }
+    if (e.hurt > 0) vx = vy = 0;
+  }
+  return [vx, vy];
+}
+// a blade strike's bite: fire sets it burning, ice freezes, lightning stuns and leaps on, wind throws it in the air
+function bladeHit(s, e, c, el) {
+  if (el === "fire") { e.burn = Math.max(e.burn || 0, 2.4); e.frozen = 0; }
+  else if (el === "ice") freezeEnemy(s, e, 1.8);
+  else if (el === "lightning") {
+    e.stun = Math.max(e.stun || 0, BIG(e) ? 0.35 : 1.0);
+    const next = s.enemies.filter((o) => o !== e && o.alive && o.state !== "bones" && Math.hypot(o.x - c.x, o.y - c.y) < 3.2).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
+    if (next) { ev(s, "bolt", { pts: [[c.x, c.y, 1.0], [next.x, next.y, (next.h || 0) + 0.6]], hits: 1, quiet: true }); s.dmgSrc = "sword"; s.dmgEl = "lightning"; damageEnemy(s, next, 2, c.x, c.y, true, 3); s.dmgSrc = s.dmgEl = null; if (next.alive) next.stun = Math.max(next.stun || 0, 0.8); }
+  } else if (el === "levitate") liftEnemy(s, e, 1.8);
+  ev(s, "bladehit", { el, x: c.x, y: c.y, h: c.h });
+}
+
+// ---------- the cinder: a corpse that walks in green fire ----------
+// Fire feeds it (whatever fire would have done, it heals), and the staff, a non-ice blade and lightning go straight
+// through the flames. Cold is what it fears: ice does half again, a frozen cinder is quenched, and the staff breaks it
+// (the shatter). Shallow water hisses and eats at it. It walks at you burning (its touch burns) and throws green fire.
+function cinderTakes(s, e, dmg) {
+  if (s.dmgCrit) return dmg;                                               // frozen, and the staff broke the ice: it breaks with it
+  const el = s.dmgEl;
+  if (el === "ice") return dmg * 1.5;
+  if (el === "fire") { const was = e.hp; e.hp = Math.min(e.maxHp, e.hp + Math.max(1, dmg)); e.flare = 1.4; e.frozen = 0; ev(s, "cinderfeed", { x: e.x, y: e.y, healed: e.hp - was }); return 0; }
+  ev(s, "cinderthrough", { x: e.x, y: e.y, src: s.dmgSrc || "spell" }); return 0;
+}
+function updateCinder(s, e, dt, d, dx, dy, level, sees) {
+  const p = s.p, sp = ENEMY.cinder.speed * (e.spd || 1); let vx = 0, vy = 0;
+  e.st -= dt; e.flare = Math.max(0, (e.flare || 0) - dt);
+  if (e.state === "wind") { // gathering fire in its hand, then the throw
+    if (e.st <= 0) {
+      const sh0 = (e.h || 0) + 1.0, th = p.h + 0.6, spd = 5.2, tt = d / spd;
+      s.shots.push({ kind: "spit", x: e.x + dx / d * 0.4, y: e.y + dy / d * 0.4, h: sh0, vh: (th - sh0) / tt, vx: dx / d * spd, vy: dy / d * spd, r: 0.2, life: 3, t: 0, dmg: e.dmg });
+      ev(s, "cinderthrow", { x: e.x, y: e.y }); sfx("cast"); e.state = "strike"; e.st = 0.3;
+    }
+  } else if (e.state === "strike") { if (e.st <= 0) { e.state = "walk"; e.cd = 2.2 + Math.random(); } }
+  else {
+    if (e.aggro) {
+      if (e.cd <= 0 && sees && level && d > 2.2 && d < 7) { e.state = "wind"; e.st = 0.55; }
+      else if (d > 0.7) { vx = dx / d * sp; vy = dy / d * sp; }
+    }
+    if (d < e.r + R + 0.05 && level) hurtPlayer(s, e.x, e.y, e.dmg);          // its touch burns
+    if (e.hurt > 0) vx = vy = 0;
+  }
+  if (cellAt(s, e.x, e.y) === "y" && (e.hissT = (e.hissT || 0) - dt) <= 0) { e.hissT = 0.5; s.dmgEl = "ice"; damageEnemy(s, e, 1, e.x, e.y, false, 0); s.dmgEl = null; ev(s, "hiss", { x: e.x, y: e.y }); } // water eats at it
+  return [vx, vy];
+}
+
+// ---------- the mourner: a veiled widow who keens ----------
+// She keeps her distance (closer than three tiles and she drifts back, further than five and she follows) and keens
+// every few seconds: a rising wail (she lifts her arms, KEEN_WIND), then the keen itself, which goes through stone and
+// reaches KEEN_R: it can't be outrun or hidden from. Ice Armor takes it, and the cold goes back down her throat (she
+// freezes). Lightning's stun cuts the keen off. She's frail: anything hurts her.
+const KEEN_R = 8.5, KEEN_WIND = 1.4;
+function updateMourner(s, e, dt, d, dx, dy) {
+  const p = s.p, sp = ENEMY.mourner.speed * (e.spd || 1); let vx = 0, vy = 0;
+  e.st -= dt;
+  if (d < KEEN_R && !e.aggro && d < 6.5) { e.aggro = true; ev(s, "spot", { kind: e.type }); } // (she knows you're there, wall or no wall)
+  if (e.state === "wind") {
+    if (e.st <= 0) {
+      e.state = "strike"; e.st = 0.9; ev(s, "keen", { x: e.x, y: e.y, r: KEEN_R }); sfx("keen");
+      if (d < KEEN_R && !s.dead) {
+        if (p.ward > 0) { p.ward--; p.inv = Math.max(p.inv, 0.4); ev(s, "wardblock", { left: p.ward }); ev(s, "keenward", { x: e.x, y: e.y }); freezeEnemy(s, e, 2.8); } // the cold goes back down her scream
+        else if (p.inv <= 0 && !globalThis.__noHurt) { hurtPlayer(s, e.x, e.y, e.dmg); ev(s, "keenhit"); }
+      }
+    }
+  } else if (e.state === "strike") { if (e.st <= 0) { e.state = "walk"; e.cd = 4.5 + Math.random() * 2; } }
+  else {
+    if (e.aggro) {
+      const want = d < 3 ? -1 : d > 5 ? 1 : 0;
+      vx = dx / d * sp * want; vy = dy / d * sp * want;
+      if (e.cd <= 0 && d < KEEN_R) { e.state = "wind"; e.st = KEEN_WIND; ev(s, "keenwarn", { x: e.x, y: e.y }); sfx("keenrise"); }
+    } else { vx = (e.hx + Math.cos(e.t * 0.5) * 0.8 - e.x) * 0.6; vy = (e.hy + Math.sin(e.t * 0.6) * 0.6 - e.y) * 0.6; }
+    if (e.hurt > 0) vx = vy = 0;
+  }
+  return [vx, vy];
+}
+
+// ---------- the shade: your own outline ----------
+// In the dark your blows pass through it, and it's quick. In light it's solid, slower, and hurts like anything else.
+// Light: a lit torch near it, or your own light near it (the flame held on your staff, Ember Cloak, the Lantern Amulet).
+export function litAt(s, x, y) {
+  const p = s.p;
+  if ((p.torch || p.cloakT > 0 || bonus(p, "lantern")) && Math.hypot(p.x - x, p.y - y) < 3.4) return true;
+  for (const t of s.m.torches) if (Math.abs(t.x + 0.5 - x) < 3.8 && Math.abs(t.y + 0.5 - y) < 3.8 && s.lit.has(`${t.x},${t.y}`) && Math.hypot(t.x + 0.5 - x, t.y + 0.5 - y) < 3.8) return true;
+  return !!s.room?.outdoor && Math.hypot(p.x - x, p.y - y) < 12;
+}
+function shadeTakes(s, e, dmg) {
+  if (litAt(s, e.x, e.y)) return dmg;
+  ev(s, "shadethrough", { x: e.x, y: e.y }); return 0;
+}
+function updateShade(s, e, dt, d, dx, dy, level) {
+  e.st -= dt; e.lit = litAt(s, e.x, e.y);
+  const sp = (e.lit ? 1.35 : 2.5) * (e.spd || 1); let vx = 0, vy = 0;
+  if (e.state === "wind") { if (e.st <= 0) { e.state = "strike"; e.st = 0.25; if (d < 1.35 && level) hurtPlayer(s, e.x, e.y, e.dmg); ev(s, "shadestrike", { x: e.x, y: e.y }); } }
+  else if (e.state === "strike") { if (e.st <= 0) { e.state = "walk"; e.cd = 0.9; } }
+  else {
+    if (e.aggro) { if (d < 1.1 && e.cd <= 0 && level) { e.state = "wind"; e.st = 0.4; } else if (d > 0.8) { vx = dx / d * sp; vy = dy / d * sp; } }
+    if (e.hurt > 0) vx = vy = 0;
+  }
+  if (e.lit && !e.wasLit) ev(s, "shadelit", { x: e.x, y: e.y });
+  e.wasLit = e.lit;
+  return [vx, vy];
+}
+
+// ---------- the kraken: it lives in the drowned cistern's pool (plan.kraken: the pool, its arms' roots) ----------
+// Its arms come up out of the water: one rises over you and slams down where you stand (a ring shows where), then lies
+// on the stone a moment (strike it then and it recoils into the deep); one close by coils and sweeps along the walkway.
+// Every few blows the head surfaces at the edge nearest you, spits ink, and can be hit hard; then it goes under. At
+// half its life it's quicker, and three arms come at you at once.
+function resetKraken(s, e) {
+  const k = s.plan?.kraken; if (!k) return;
+  e.pool = k.pool; e.shore = k.shore;
+  e.arms = k.arms.map(([ax, ay], i) => ({ i, ax: ax + 0.5, ay: ay + 0.5, st: "idle", t: Math.random() * 6, tx: ax + 0.5, ty: ay + 0.5, th: 2.4, ox: 0, oy: 0 }));
+  for (const a of e.arms) { const [cx, cy] = [(e.pool[0] + e.pool[2] + 1) / 2, (e.pool[1] + e.pool[3] + 1) / 2], ox = a.ax - cx, oy = a.ay - cy, ol = Math.hypot(ox, oy) || 1; a.ox = ox / ol; a.oy = oy / ol; }
+  e.head = { x: e.x, y: e.y, h: -2.6, st: "under", t: 0, taken: 0 }; e.blows = 0; e.recoils = 0; e.cd = 1.5; e.state = "idle";
+}
+// where an arm's tip rests, and the points along it (the views draw it through these; the rules hit-test near the tip)
+export function armPoints(a, n = 9) {
+  const up = a.st === "stuck" || a.st === "sweep" || a.st === "coil" ? 0.9 : Math.max(-0.6, Math.min(2.6, a.th + 0.4)), x0 = a.ax, y0 = a.ay, pts = [];
+  const x2 = a.tx + (x0 - a.tx) * 0.3, y2 = a.ty + (y0 - a.ty) * 0.3, h2 = a.th + Math.max(0, up - a.th) * 0.5;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t, b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+    pts.push({ x: (b0 + b1) * x0 + b2 * x2 + b3 * a.tx, y: (b0 + b1) * y0 + b2 * y2 + b3 * a.ty, h: b0 * -0.6 + b1 * up + b2 * h2 + b3 * a.th });
+  }
+  return pts;
+}
+function krakenCircles(e) {
+  const out = [];
+  if (e.head && e.head.h > -0.4) out.push({ x: e.head.x, y: e.head.y, r: 1.3, mul: 1.6, head: true, h: e.head.h + 0.8 });
+  for (const a of e.arms || []) { if (a.st === "recoil" || a.st === "under") continue; const pts = armPoints(a, 6); for (const k of [4, 5, 6]) if (pts[k].h > -0.2) out.push({ x: pts[k].x, y: pts[k].y, r: 0.42, mul: a.st === "stuck" ? 1 : 0.6, arm: a.i, h: pts[k].h }); }
+  if (!out.length) out.push({ x: -1e6, y: -1e6, r: 0, mul: 0, h: -9 }); // (all under: nothing anything can reach)
+  return out;
+}
+function krakenTakes(s, e, dmg, part) {
+  if (part?.arm !== undefined) { const a = e.arms[part.arm]; if (a && a.st !== "recoil" && (a.st === "stuck" || s.dmgSrc === "sword")) { a.st = "recoil"; a.t = 2.4; e.recoils = (e.recoils || 0) + 1; ev(s, "krecoil", { x: part.x, y: part.y }); } }
+  if (part?.head) { e.head.taken += dmg; if (e.head.taken >= 9 && e.head.st === "up") { e.head.st = "dive"; e.head.t = 0.7; ev(s, "kflinch", { x: e.head.x, y: e.head.y }); } }
+  return dmg;
+}
+function updateKraken(s, e, dt, d) {
+  const p = s.p, angry = e.hp <= e.maxHp / 2, H = e.head;
+  if (!e.arms) resetKraken(s, e);
+  if (s.boss !== "fight") { for (const a of e.arms) { a.t += dt; a.st = "idle"; a.tx = a.ax - a.ox * 1.2 + Math.sin(a.t * 0.6) * 0.3; a.ty = a.ay - a.oy * 1.2 + Math.cos(a.t * 0.5) * 0.3; a.th = -1.6 + Math.max(0, Math.sin(a.t * 0.4 + a.i * 2)) * 1.45; } return; } // (under the water: now and then a tip breaks the surface)
+  e.cd -= dt;
+  const reach = (a) => Math.hypot(p.x - a.ax, p.y - a.ay);
+  const busy = e.arms.filter((a) => !["idle", "under"].includes(a.st)).length;
+  for (const a of e.arms) {
+    a.t += dt;
+    if (a.st === "idle") { // standing up out of the water by its root, swaying, leaning in over the pool (and a little toward you)
+      const lean = Math.min(0.7, reach(a) * 0.15), ux = (p.x - a.ax) / (reach(a) || 1), uy = (p.y - a.ay) / (reach(a) || 1);
+      a.tx += (a.ax - a.ox * 1.5 + ux * lean + Math.sin(a.t * 1.3 + a.i) * 0.4 - a.tx) * Math.min(1, dt * 2); a.ty += (a.ay - a.oy * 1.5 + uy * lean + Math.cos(a.t * 1.1 + a.i) * 0.4 - a.ty) * Math.min(1, dt * 2);
+      a.th += (2.5 + Math.sin(a.t * 1.7 + a.i) * 0.5 - a.th) * Math.min(1, dt * 1.6);
+    } else if (a.st === "rise") { // up over where you stand...
+      a.tx += (a.aimX - a.tx) * Math.min(1, dt * 5); a.ty += (a.aimY - a.ty) * Math.min(1, dt * 5); a.th += (4.4 - a.th) * Math.min(1, dt * 4);
+      if ((a.st2 -= dt) <= 0) { a.st = "slam"; a.st2 = 0.16; }
+    } else if (a.st === "slam") { // ...and down
+      a.th = Math.max(0.12, a.th - dt * 30); a.tx = a.aimX; a.ty = a.aimY;
+      if ((a.st2 -= dt) <= 0) { a.st = "stuck"; a.st2 = angry ? 1.1 : 1.5; a.th = 0.12; ev(s, "kslam", { x: a.tx, y: a.ty }); sfx("boom"); sfx("splash"); if (Math.hypot(p.x - a.tx, p.y - a.ty) < 0.95 && p.h < 0.8) hurtPlayer(s, a.tx, a.ty, e.tier >= 3 ? 2 : 1); e.blows++; }
+    } else if (a.st === "stuck") { a.th = 0.12; if ((a.st2 -= dt) <= 0) { a.st = "idle"; } }
+    else if (a.st === "coil") { // drawn back to one side, low...
+      a.tx += (a.ax + Math.cos(a.sw0) * 2.5 - a.tx) * Math.min(1, dt * 6); a.ty += (a.ay + Math.sin(a.sw0) * 2.5 - a.ty) * Math.min(1, dt * 6); a.th += (0.6 - a.th) * Math.min(1, dt * 5);
+      if ((a.st2 -= dt) <= 0) { a.st = "sweep"; a.st2 = 0.6; a.hitP = false; sfx("swing"); }
+    } else if (a.st === "sweep") { // ...then across the walkway
+      const k = 1 - a.st2 / 0.6, ang = a.sw0 + (a.sw1 - a.sw0) * k;
+      a.tx = a.ax + Math.cos(ang) * 2.5; a.ty = a.ay + Math.sin(ang) * 2.5; a.th = 0.55;
+      if (!a.hitP && p.h < 0.9) for (const q of armPoints(a, 6).slice(3)) if (Math.hypot(p.x - q.x, p.y - q.y) < 0.7) { a.hitP = true; hurtPlayer(s, q.x, q.y, e.tier >= 3 ? 2 : 1); break; }
+      if ((a.st2 -= dt) <= 0) { a.st = "idle"; e.blows++; }
+    } else if (a.st === "recoil") { a.th += (-1.5 - a.th) * Math.min(1, dt * 4); a.tx += (a.ax - a.ox - a.tx) * Math.min(1, dt * 3); a.ty += (a.ay - a.oy - a.ty) * Math.min(1, dt * 3); if ((a.t -= dt * 2) <= 0) { a.st = "idle"; a.t = 0; } }
+  }
+  // another blow: the arm nearest you that can reach (one at a time, two when it's angry, three below half)
+  const due = e.blows >= 3 || (e.recoils || 0) >= 2; // (three blows struck, or two arms beaten back: its head comes up next)
+  if (e.cd <= 0 && busy < (angry ? 3 : 2) && H.st === "under" && !due) {
+    const free = e.arms.filter((a) => a.st === "idle" && a.th > 1.2 && reach(a) < 8.5).sort((a, b) => reach(a) - reach(b)); // (risen, and in reach)
+    if (free.length) {
+      // a sweep from an arm close by, or one rising to come down on you; never the same twice running, mostly
+      const near = free[0], sweep = reach(near) < 3.4 && (e.lastAtk !== "sweep" ? Math.random() < 0.6 : Math.random() < 0.2);
+      if (sweep) { const a = near; a.st = "coil"; a.st2 = 0.7; const toP = Math.atan2(p.y - a.ay, p.x - a.ax), side = Math.random() < 0.5 ? 1 : -1; a.sw0 = toP - side * 1.2; a.sw1 = toP + side * 1.2; ev(s, "kcoil", { x: a.ax, y: a.ay }); }
+      else { const a = free[Math.min(free.length - 1, Math.floor(Math.random() * 2))]; a.st = "rise"; a.st2 = angry ? 0.6 : 0.8; a.aimX = p.x; a.aimY = p.y; ev(s, "krise", { x: p.x, y: p.y }); }
+      e.lastAtk = sweep ? "sweep" : "slam"; e.cd = angry ? 0.8 : 1.4;
+    }
+  }
+  // the head: after a few blows (or when its arms are down), it surfaces at the edge near you
+  const [px0, py0, px1, py1] = e.pool;
+  if (H.st === "under" && due && e.arms.every((a) => a.st === "idle" || a.st === "recoil")) {
+    e.blows = 0; e.recoils = 0; H.st = "rise"; H.t = 1.0; H.taken = 0;
+    H.x = Math.max(px0 + 1.45, Math.min(px1 - 0.45, p.x)); H.y = Math.max(py0 + 1.45, Math.min(py1 - 0.45, p.y)); // (inside the pool, as near you as it comes: a staff's reach from the edge)
+    ev(s, "ksurface", { x: H.x, y: H.y }); sfx("kroar");
+  } else if (H.st === "rise") { H.h += (0.15 - H.h) * Math.min(1, dt * 4); if ((H.t -= dt) <= 0) { H.st = "up"; H.t = angry ? 3.0 : 3.6; H.ink = 0; H.warned = false; } }
+  else if (H.st === "up") {
+    H.t -= dt; H.h = 0.15 + Math.sin(e.t * 3) * 0.06;
+    // ink: a moment after it comes up (a window to strike), and again; each time its beak gapes first (a gurgle), and
+    // the fan comes slow enough to step out of
+    const every = angry ? 1.3 : 1.7;
+    if ((H.ink += dt) > every - 0.45 && !H.warned) { H.warned = true; ev(s, "kinkwarn", { x: H.x, y: H.y }); sfx("splat"); }
+    if (H.ink > every) {
+      H.ink = 0; H.warned = false; const toP = Math.atan2(p.y - H.y, p.x - H.x), n = angry ? 5 : 3;
+      for (let i = 0; i < n; i++) { const a = toP + (i - (n - 1) / 2) * 0.24, sp = 4.2; s.shots.push({ kind: "ink", x: H.x + Math.cos(a) * 1.0, y: H.y + Math.sin(a) * 1.0, h: 1.0, vh: -0.12, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 0.24, life: 3, t: 0, dmg: 1 }); }
+      ev(s, "kink", { x: H.x, y: H.y }); sfx("ink");
+    }
+    if (H.t <= 0) { H.st = "dive"; H.t = 0.8; }
+  } else if (H.st === "dive") { H.h += (-2.6 - H.h) * Math.min(1, dt * 3); if ((H.t -= dt) <= 0) { H.st = "under"; H.h = -2.6; e.cd = 0.8; ev(s, "kdive", { x: H.x, y: H.y }); } }
+  return [0, 0];
+}
+
 // ---------- the grid ----------
 export const cellAt = (s, x, y) => s.m.cells[Math.floor(y)]?.[Math.floor(x)];
 export const structAt = (s, x, y) => s.struct[`${Math.floor(x)},${Math.floor(y)}`];
@@ -737,6 +1038,7 @@ const angDiff = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Mat
 // an illusory bridge exists only in its view (HD-2D ones also need the camera turned to the right angle)
 export function bridgeActive(s, st) {
   if (st.raisedT > 0) return true; // floated into place by Levitate
+  if (st.view === "lev") return false; // (a walkway over a chasm: only while Levitate holds its stones up)
   if (st.view === "hd") return s.view === 1 && angDiff(s.camYaw, st.yaw) < 0.12;
   if (st.view === "top") return s.view === 0;
   return true;
@@ -792,6 +1094,7 @@ export function solidAt(s, x, y, fly = false, h = 0, drop = false) {
   if (cj?.kind === "wall") return true;
   const c = cellAt(s, x, y);
   if (c === "~") return !fly && cj?.kind !== "slab" && !iceAt(s, x, y); // levitating, a conjured slab or frozen slime carries you over it
+  if (c === "_") { if (fly || drop) return false; const st = structAt(s, x, y); return !(st?.kind === "bridge" && bridgeActive(s, st)); } // a chasm: nothing stops you walking off the edge (the dead won't); float over it, or walk a lifted walkway
   if (c === undefined || "#T|b^tf+LOkj".includes(c)) return true;
   if (c === "S") return !secretAt(s, x, y).open;
   if (c === "D" || c === "G" || c === "B" || c === "J") return !doorAt(s, x, y).open;
@@ -806,7 +1109,7 @@ export function solidAt(s, x, y, fly = false, h = 0, drop = false) {
 function shotSolid(s, x, y, h = 0.6) {
   if (conjuredAt(s, x, y)?.kind === "wall" && h < 2.2) return true;
   const c = cellAt(s, x, y);
-  if (c === "~" || c === "u" && propAt(s, x, y).broken || c === "f" || c === "L") return false; // shots slip between fence bars and past lamp posts
+  if (c === "~" || c === "_" || c === "u" && propAt(s, x, y).broken || c === "f" || c === "L") return false; // shots fly over slime and chasms, slip between fence bars and past lamp posts
   if (c === "+") return h < 0.85; // over a gravestone
   if (c === undefined || "#T|buC^tOkj".includes(c)) return h < WALL_H || c === undefined;
   if (c === "S") return !secretAt(s, x, y).open;
@@ -839,8 +1142,12 @@ const ev = (s, type, extra) => s.events.push({ type, ...extra });
 
 // ---------- damage ----------
 function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
-  dmg *= 1 + 0.2 * perk(s.p, "might");
+  dmg *= 1 + 0.2 * bonus(s.p, "might");
   if (!e.alive || e.state === "bones" || e.state === "rise") return;
+  if (e.type === "knight") dmg = knightTakes(s, e, dmg, fromX, fromY);
+  if (e.type === "kraken") dmg = krakenTakes(s, e, dmg, part);
+  if (e.type === "cinder") { dmg = cinderTakes(s, e, dmg); if (dmg <= 0) return; }
+  if (e.type === "shade") { dmg = shadeTakes(s, e, dmg); if (dmg <= 0) return; }
   e.hp -= dmg; e.hurt = 0.22; e.aggro = true;
   if (part?.head) ev(s, "headhit", { x: part.x, y: part.y });
   const dx = e.x - fromX, dy = e.y - fromY, d = Math.hypot(dx, dy) || 1;
@@ -860,12 +1167,12 @@ function damageEnemy(s, e, dmg, fromX, fromY, byFire, knock, part) {
 }
 function kill(s, e, byFire) {
   e.alive = false; e.state = "dead"; s.stats.kills++;
-  // experience, maybe a dropped item, maybe a stolen heart
-  gainXp(s, (KILL_XP[e.type] || 3) * (e.small ? 0.4 : 1) * (1 + 0.5 * (e.tier || 0)));
+  // maybe a dropped item (now and then a ring), maybe a stolen heart
   if (s.lastHitByFam) { familiarKill(s); s.lastHitByFam = false; }
-  const drop = BIG(e) ? null : rollDrop(s, e.type === "gargoyle" ? 0.3 : 0.14);
+  const drop = BIG(e) ? null : rollDrop(s, e.type === "gargoyle" ? 0.3 : e.type === "knight" ? 0.45 : 0.14);
   if (drop) dropItem(s, drop, e.x, e.y, e.type === "gargoyle" ? 0 : e.h || 0);
-  if (perk(s.p, "leech") && Math.random() < 0.2 * perk(s.p, "leech") && s.p.hp < s.p.maxHp) { s.p.hp++; ev(s, "leech"); }
+  else if (!BIG(e) && !e.small && Math.random() < 0.015 * (1 + 0.5 * bonus(s.p, "fortune"))) s.items.push({ type: "gear", id: rollGear(s), x: e.x, y: e.y, h: e.type === "gargoyle" ? 0 : e.h || 0, pop: 0 });
+  if (bonus(s.p, "leech") && Math.random() < 0.2 * bonus(s.p, "leech") && s.p.hp < s.p.maxHp) { s.p.hp++; ev(s, "leech"); }
   if (e.type === "slime" && !e.small) { // it bursts into two little slimes
     for (const sx of [-1, 1]) {
       const kid = newEnemy("slime", e.x + sx * 0.3, e.y + sx * 0.15, s.enemies.length, e.tier || 0);
@@ -877,16 +1184,25 @@ function kill(s, e, byFire) {
     ev(s, "split", { x: e.x, y: e.y });
   }
   ev(s, "kill", { x: e.x, y: e.y, kind: e.type, fire: byFire }); sfx(e.type === "skeleton" ? "bones" : "kill");
+  if (e.type === "knight" && Math.random() < 0.08 * (1 + 0.5 * bonus(s.p, "fortune"))) s.items.push({ type: "gear", id: rollGear(s), x: e.x + 0.3, y: e.y, pop: 0 });
+  if (e.type === "kraken") {
+    s.boss = "done";
+    const sh = e.shore || [e.x, e.y + 3], [d1, d2] = s.plan?.kraken?.drops || [[sh[0] - 0.6, sh[1]], [sh[0] + 0.6, sh[1]]];
+    s.items.push({ type: "heart", x: d1[0], y: d1[1], pop: 0 }, { type: "gear", id: rollGear(s), x: d2[0], y: d2[1], pop: 0 });
+    for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true;
+    ev(s, "krakendown", { x: e.x, y: e.y }); sfx("gate"); music("explore");
+  }
   if (e.type === "archmage") {
     s.boss = "done";
     for (const m of s.enemies) if (m.raised && m.alive) { m.alive = false; m.state = "dead"; ev(s, "kill", { x: m.x, y: m.y, kind: m.type }); }
-    s.items.push({ type: "heart", x: e.x - 0.6, y: e.y, pop: 0 }, { type: "elixir", x: e.x + 0.6, y: e.y, pop: 0 });
+    const amulets = Object.keys(GEAR).filter((k) => GEAR[k].kind === "amulet" && !s.p.gear.some((g) => g.id === k));
+    s.items.push({ type: "heart", x: e.x - 0.6, y: e.y, pop: 0 }, { type: "elixir", x: e.x + 0.6, y: e.y, pop: 0 }, { type: "gear", id: amulets.includes("might") ? "might" : amulets[0] || rollGear(s), x: e.x, y: e.y + 0.6, pop: 0 });
     s.stats.morvane = true;
     ev(s, "morvanedown", { x: e.x, y: e.y }); sfx("gate"); music("explore");
   }
   if (e.type === "dragon") {
     s.boss = "done";
-    s.items.push({ type: "key", x: e.x, y: e.y, pop: 0 });
+    s.items.push({ type: "key", x: e.x, y: e.y, pop: 0 }, { type: "gear", id: s.p.gear.some((g) => g.id === "oak") ? rollGear(s) : "oak", x: e.x + 0.7, y: e.y + 0.3, pop: 0 }); // the key, and the first ring you find
     for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true;
     ev(s, "bossdown", { x: e.x, y: e.y }); sfx("gate"); music("explore");
   }
@@ -895,16 +1211,16 @@ function hurtPlayer(s, fromX, fromY, dmg = 1) {
   const p = s.p;
   if (p.inv > 0 || s.dead || globalThis.__noHurt) return; // (__noHurt: screenshot tools)
   // Thorns: whatever hurt you (if it's close) gets hurt back
-  if (perk(p, "thorns")) for (const e of s.enemies) if (e.alive && e.state !== "bones" && Math.hypot(e.x - fromX, e.y - fromY) < 0.6 && Math.hypot(e.x - p.x, e.y - p.y) < 2) { damageEnemy(s, e, perk(p, "thorns"), p.x, p.y, false, 4); break; }
-  if (p.hp - dmg <= 0) {
-    if (perk(p, "secondwind") && !p.windUsed) { p.windUsed = true; p.hp = 1; p.inv = 2; ev(s, "secondwind"); sfx("power"); return; }
-    const fi = p.bag.indexOf("feather");
-    if (fi >= 0) { p.bag.splice(fi, 1); p.hp = p.maxHp; p.inv = 2.5; ev(s, "phoenix"); sfx("win"); return; }
-  }
+  if (bonus(p, "thorns")) for (const e of s.enemies) if (e.alive && e.state !== "bones" && Math.hypot(e.x - fromX, e.y - fromY) < 0.6 && Math.hypot(e.x - p.x, e.y - p.y) < 2) { damageEnemy(s, e, bonus(p, "thorns"), p.x, p.y, false, 4); break; }
   if (p.ward > 0) { // the ice armor takes it, and freezes whoever struck
     p.ward--; p.inv = 0.6; ev(s, "wardblock", { left: p.ward }); sfx("hit");
     for (const e of s.enemies) if (e.alive && hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < 1.6 + c.r)) freezeEnemy(s, e, 1.5);
     return;
+  }
+  if (p.hp - dmg <= 0) {
+    if (bonus(p, "secondwind") && !p.windUsed) { p.windUsed = true; p.hp = 1; p.inv = 2; ev(s, "secondwind"); sfx("power"); return; }
+    const fi = p.bag.indexOf("feather");
+    if (fi >= 0) { p.bag.splice(fi, 1); p.hp = p.maxHp; p.inv = 2.5; ev(s, "phoenix"); sfx("win"); return; }
   }
   p.hp -= dmg; p.inv = 1.1;
   const dx = p.x - fromX, dy = p.y - fromY, d = Math.hypot(dx, dy) || 1;
@@ -916,7 +1232,8 @@ function breakProp(s, pr) {
   if (pr.kind !== "urn" || pr.broken) return;
   pr.broken = true; ev(s, "urn", { x: pr.x + 0.5, y: pr.y + 0.5 }); sfx("urn");
   if (pr.potion) s.items.push({ type: "potion", x: pr.x + 0.5, y: pr.y + 0.5, pop: 0 });
-  else { const d = rollDrop(s, 0.18); if (d) s.items.push({ type: d, x: pr.x + 0.5, y: pr.y + 0.5, pop: 0 }); }
+  else { const d = rollDrop(s, 0.18); if (d) s.items.push({ type: d, x: pr.x + 0.5, y: pr.y + 0.5, pop: 0 });
+    else if (Math.random() < 0.012 * (1 + 0.5 * bonus(s.p, "fortune"))) s.items.push({ type: "gear", id: rollGear(s), x: pr.x + 0.5, y: pr.y + 0.5, pop: 0 }); } // (once in a long while, a ring in the dust)
 }
 function openSecret(s, sec) {
   if (!sec || sec.open) return;
@@ -938,10 +1255,11 @@ export function update(s, dt, input) {
   const mapping = !!input.map, wdt = mapping ? dt * MAP_SLOW : dt;
   if (mapping) {
     p.manaT = 0;
-    if ((p.mapT += dt) >= MAP_DRAIN * (perk(p, "farsight") ? 2 : 1)) { p.mapT = 0; p.mana = Math.max(0, p.mana - 1); if (p.mana === 0) ev(s, "mapfade"); }
+    if ((p.mapT += dt) >= MAP_DRAIN * (bonus(p, "farsight") ? 2 : 1)) { p.mapT = 0; p.mana = Math.max(0, p.mana - 1); if (p.mana === 0) ev(s, "mapfade"); }
   }
   p.quickT = Math.max(0, p.quickT - dt);
   if (p.wardT > 0 && (p.wardT -= dt) <= 0) { p.ward = 0; ev(s, "wardend"); }
+  if (p.blade && (p.blade.t -= dt) <= 0) { ev(s, "bladeend", { el: p.blade.el }); p.blade = null; } // the sword fades back into a staff
   for (const sec of Object.values(s.secrets)) if (!sec.open && !sec.noticed && Math.hypot(sec.x + 0.5 - p.x, sec.y + 0.5 - p.y) < 2.6) sec.noticed = true;
   // remember what you've seen, for the map
   { const cx = Math.floor(p.x), cy = Math.floor(p.y), W = s.m.w;
@@ -949,6 +1267,7 @@ export function update(s, dt, input) {
 
   // walking and facing
   let { mx = 0, my = 0 } = input;
+  if (p.pit || s.narrow?.state === "crushed") mx = my = 0; // falling into a chasm, or crushed: no walking
   const len = Math.hypot(mx, my);
   if (len > 1) { mx /= len; my /= len; }
   p.moving = len > 0.05;
@@ -956,7 +1275,10 @@ export function update(s, dt, input) {
   else if (p.moving && p.melee <= 0) p.face = Math.atan2(my, mx);
   p.dir = dirOf(p.face);
   if (p.moving) p.walk += dt * 7;
-  const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1) * (p.quickT > 0 ? 1.4 : 1) * (1 + 0.08 * perk(p, "swift"));
+  const squeeze = s.narrow?.state === "closing" ? 1 - 0.3 * s.narrow.k * s.narrow.k : 1; // (the walls closing in slow you down)
+  const wet = !p.lev && p.h < 0.3 && cellAt(s, p.x, p.y) === "y"; // (wading through shallow water)
+  if (wet && p.moving && (p.wadeT = (p.wadeT || 0) - dt) <= 0) { p.wadeT = 0.36; ev(s, "wade", { x: p.x, y: p.y }); }
+  const slow = (p.melee > 0 ? 0.45 : 1) * (p.lev > 0 ? 1.2 : 1) * (p.quickT > 0 ? 1.4 : 1) * (1 + 0.08 * bonus(p, "swift")) * squeeze * (wet ? 0.74 : 1);
   const px0 = p.x, py0 = p.y;
   move(s, p, mx * SPEED * slow * dt + p.kx * dt, my * SPEED * slow * dt + p.ky * dt, R, p.lev > 0, true);
   if (p.moving) p.heading = [mx / (Math.hypot(mx, my) || 1), my / (Math.hypot(mx, my) || 1)];
@@ -965,10 +1287,22 @@ export function update(s, dt, input) {
   const under = structAt(s, p.x, p.y);
   if (under?.kind === "bridge" && !bridgeActive(s, under) && p.h > 0.6 && !p.falling) ev(s, "illusion", { x: p.x, y: p.y });
   const g = groundAt(s, p.x, p.y, p.h) ?? 0;
-  if (p.falling || p.h - g > STEP) {
+  if (p.pit > 0) { // down into a chasm: you drop out of sight, and the dark takes you a whole floor down (game.html makes it)
+    p.pit += dt; p.h = -0.5 * GRAV * 0.6 * p.pit * p.pit; p.falling = true;
+    if (p.pit > 1.05 && !p.pitDone) {
+      p.pitDone = true;
+      const below = (s.floor || 1) - 1;
+      if (below >= 2) ev(s, "pitdown", { floor: below });
+      else { // (nowhere below to fall to: the tower puts you back on the edge, a heart lighter)
+        p.pit = 0; p.pitDone = false; p.falling = false; p.vh = 0; p.lev = 0; p.kx = p.ky = 0;
+        p.x = p.safeX; p.y = p.safeY; p.h = p.safeH || 0;
+        ev(s, "pitout"); p.inv = 0; hurtPlayer(s, p.x, p.y);
+      }
+    }
+  } else if (p.falling || p.h - g > STEP) {
     if (!p.falling) { p.falling = true; p.vh = 0; p.fallFrom = p.h; }
     p.vh -= GRAV * dt; p.h += p.vh * dt;
-    if (p.h <= g) { const f = p.fallFrom - g; p.h = g; p.falling = false; p.vh = 0; ev(s, "land", { fall: f }); if (f > 1.8 && !s.plan.softFall) { p.inv = 0; hurtPlayer(s, p.x, p.y); } }
+    if (p.h <= g) { const f = p.fallFrom - g; p.h = g; p.falling = false; p.vh = 0; ev(s, "land", { fall: f, fell: !!p.softLanding }); if (f > 1.8 && !s.plan.softFall && !p.softLanding) { p.inv = 0; hurtPlayer(s, p.x, p.y); } p.softLanding = false; }
   } else p.h = g;
   // levitation: remember the last solid ground; if it runs out over slime you drop in
   if (p.lev > 0) {
@@ -980,12 +1314,14 @@ export function update(s, dt, input) {
   }
   // standing over slime with nothing holding you up (the ice melted, the slab faded): in you go
   if (!p.lev && !p.falling && cellAt(s, p.x, p.y) === "~" && solidAt(s, p.x, p.y, false, p.h)) { p.x = p.safeX; p.y = p.safeY; p.h = p.safeH || 0; ev(s, "fall"); p.inv = 0; hurtPlayer(s, p.x, p.y); }
-  if (!p.falling && under?.kind !== "bridge" && cellAt(s, p.x, p.y) !== "~" && !solidAt(s, p.x - R, p.y - R, false, p.h) && !solidAt(s, p.x + R, p.y + R, false, p.h) && !solidAt(s, p.x + R, p.y - R, false, p.h) && !solidAt(s, p.x - R, p.y + R, false, p.h)) { p.safeX = p.x; p.safeY = p.y; p.safeH = p.h; }
+  // over a chasm with nothing holding you up (Levitate ran out, the walkway's stones fell): down you go
+  if (!p.lev && !p.pit && cellAt(s, p.x, p.y) === "_" && solidAt(s, p.x, p.y, false, 0)) { p.pit = 1e-4; p.torch = false; p.charging = -1; ev(s, "pitfall", { x: p.x, y: p.y }); sfx("swing"); }
+  if (!p.falling && !p.pit && under?.kind !== "bridge" && cellAt(s, p.x, p.y) !== "~" && cellAt(s, p.x, p.y) !== "_" && !solidAt(s, p.x - R, p.y - R, false, p.h) && !solidAt(s, p.x + R, p.y + R, false, p.h) && !solidAt(s, p.x + R, p.y - R, false, p.h) && !solidAt(s, p.x - R, p.y + R, false, p.h)) { p.safeX = p.x; p.safeY = p.y; p.safeH = p.h; }
   p.kx *= Math.pow(0.001, dt); p.ky *= Math.pow(0.001, dt);
   p.inv = Math.max(0, p.inv - dt);
   p.cast = Math.max(0, p.cast - dt);
   p.fireCd = Math.max(0, p.fireCd - dt);
-  if (p.mana < p.maxMana && (p.manaT += dt) >= MANA_REGEN / (1 + 0.25 * perk(p, "mind"))) { p.mana++; p.manaT = 0; }
+  if (p.mana < p.maxMana && (p.manaT += dt) >= MANA_REGEN / (1 + 0.25 * bonus(p, "mind"))) { p.mana++; p.manaT = 0; }
 
   const meleeAim = input.aim || DIRV[p.dir];
   const fireAim = input.aim || { x: Math.cos(p.face), y: Math.sin(p.face) };
@@ -994,8 +1330,9 @@ export function update(s, dt, input) {
   if (mapping) { input = { ...input, melee: false, slot: -1, slotDown: null, rite: false }; }
   // staff strike
   if (input.melee && p.melee <= 0 && p.cast <= 0) {
-    p.melee = MELEE; p.meleeId++; ev(s, "swing"); sfx("swing");
+    p.melee = MELEE; p.meleeId++; ev(s, "swing", { blade: p.blade?.el }); sfx("swing");
     const st = STAFF[p.staffLv];
+    if (p.blade?.el === "fire") for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - p.x - meleeAim.x * 1.3, t.y + 0.5 - p.y - meleeAim.y * 1.3) < 1.4) lightTorch(s, t.x, t.y); // (a flame sword lights what it passes)
     for (const r of [0.6, 1.0]) {
       const x = p.x + meleeAim.x * r, y = p.y + meleeAim.y * r;
       if (cellAt(s, x, y) === "S" && !secretAt(s, x, y).open) ev(s, "thud", { x, y }); // too strong to smash: it needs unmaking
@@ -1006,10 +1343,12 @@ export function update(s, dt, input) {
   }
   if (p.melee > 0) {
     p.melee -= dt;
-    const st0 = STAFF[p.staffLv], st = { ...st0, dmg: st0.dmg + perk(p, "heavy"), reach: st0.reach * (1 + 0.2 * perk(p, "reach")) };
+    const st0 = STAFF[p.staffLv], bl = p.blade;
+    const st = { ...st0, dmg: st0.dmg + bonus(p, "heavy") + (bl ? 2 : 0), reach: st0.reach * (1 + 0.2 * bonus(p, "reach")) + (bl ? 0.45 : 0), cone: bl ? st0.cone - 0.2 : st0.cone, knock: st0.knock + (bl ? 4 : 0) };
     for (const e of s.enemies) {
       if (!e.alive || e.hit === p.meleeId) continue;
-      if (e.type !== "dragon" && Math.abs((e.h || 0) - p.h) > 0.8) continue; // can't reach things on another level
+      if (e.type !== "dragon" && e.type !== "kraken" && Math.abs((e.h || 0) - p.h) > 0.8) continue; // can't reach things on another level
+      if (bl?.el === "fire" && e.state === "bones" && Math.hypot(e.x - p.x, e.y - p.y) < st.reach + 0.3) { e.hit = p.meleeId; burnBones(s, e); continue; }
       for (const c of hitCircles(e)) {
         const dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy);
         if (d < st.reach + c.r * 0.6 && (dx * meleeAim.x + dy * meleeAim.y) / (d || 1) > st.cone) {
@@ -1017,11 +1356,12 @@ export function update(s, dt, input) {
           // a frozen enemy shatters for double damage; Quickening makes every strike shock
           const frozen = e.frozen > 0, shock = p.quickT > 0;
           if (frozen) { e.frozen = 0; ev(s, "shatter", { x: c.x, y: c.y }); }
-          s.dmgSrc = "staff"; s.dmgCrit = frozen;
-          damageEnemy(s, e, (st.dmg + (shock ? 1 : 0)) * (frozen ? 2 : 1) * c.mul, p.x, p.y, false, st.knock, c);
-          s.dmgSrc = null; s.dmgCrit = false;
+          s.dmgSrc = bl ? "sword" : "staff"; s.dmgCrit = frozen; s.dmgEl = bl?.el || null;
+          damageEnemy(s, e, (st.dmg + (shock ? 1 : 0)) * (frozen ? 2 : 1) * c.mul, p.x, p.y, bl?.el === "fire", st.knock, c);
+          s.dmgSrc = null; s.dmgCrit = false; s.dmgEl = null;
+          if (bl && e.alive) bladeHit(s, e, c, bl.el);
           if (shock && e.alive) { e.stun = 1.0; ev(s, "shock", { x: c.x, y: c.y }); }
-          if (perk(p, "spellblade") && Math.random() < 0.5 && p.mana < p.maxMana) { p.mana++; ev(s, "spellblade"); }
+          if (bonus(p, "spellblade") && Math.random() < 0.5 && p.mana < p.maxMana) { p.mana++; ev(s, "spellblade"); }
           break;
         }
       }
@@ -1035,7 +1375,7 @@ export function update(s, dt, input) {
       if (!e.alive || (e.type !== "dragon" && Math.abs((e.h || 0) - p.h) > 0.8)) continue;
       if (!hitCircles(e).some((c) => Math.hypot(c.x - p.x, c.y - p.y) < R + c.r + 0.35)) continue;
       if (e.state === "bones") { burnBones(s, e); continue; }
-      if ((e.cloakHitT = (e.cloakHitT || 0) - dt) <= 0) { e.cloakHitT = 0.5; e.frozen = 0; damageEnemy(s, e, 1, p.x, p.y, true, 6); }
+      if ((e.cloakHitT = (e.cloakHitT || 0) - dt) <= 0) { e.cloakHitT = 0.5; e.frozen = 0; s.dmgEl = "fire"; damageEnemy(s, e, 1 + bonus(p, "ember"), p.x, p.y, true, 6); s.dmgEl = null; }
     }
   }
 
@@ -1071,7 +1411,7 @@ export function update(s, dt, input) {
 
   // potion
   if (input.drink) {
-    if (p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + POTION_HEAL + perk(p, "herbalist")); s.stats.potions++; ev(s, "drink"); sfx("potion"); }
+    if (p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + POTION_HEAL + bonus(p, "herbalist")); s.stats.potions++; ev(s, "drink"); sfx("potion"); }
     else ev(s, p.potions > 0 ? "fullhp" : "nopotion");
   }
 
@@ -1108,7 +1448,7 @@ function castBuild(s, i, input, aim) {
   if (!b || !p.elements.includes(b.el)) { p.fireCd = 0.25; ev(s, "emptyslot", { slot: i }); sfx("empty"); return; }
   const key = buildKey(b), B = BUILDS[key];
   if (p.mana < B.cost) { p.fireCd = 0.25; ev(s, "nomana"); sfx("empty"); return; }
-  const free = perk(p, "echo") && Math.random() < 0.2;
+  const free = bonus(p, "echo") && Math.random() < 0.2;
   if (!free) p.mana -= B.cost; else ev(s, "echo");
   p.fireCd = FIRE_CD; p.cast = CAST; p.aim = aim;
   ev(s, "build", { key, name: B.name, slot: i, el: b.el });
@@ -1117,7 +1457,7 @@ function castBuild(s, i, input, aim) {
   const shoot = (kind, speed, extra) => s.shots.push({ kind, mine: true, x: p.x + aim.x * 0.35, y: p.y + aim.y * 0.35, h: eye, vh: Math.sin(pitch) * speed,
     vx: aim.x * speed * cp, vy: aim.y * speed * cp, t: 0, ...extra });
   switch (key) {
-    case "fire:projectile": { const f = FIRE[p.fireLv]; shoot("fire", f.speed, { r: f.r, dmg: f.dmg, blast: f.blast, life: 1.5, lv: p.fireLv }); ev(s, "cast"); sfx("cast"); break; }
+    case "fire:projectile": { const f = FIRE[p.fireLv]; shoot("fire", f.speed, { r: f.r, dmg: f.dmg + bonus(p, "ember"), blast: f.blast, life: 1.5, lv: p.fireLv }); ev(s, "cast"); sfx("cast"); break; }
     case "fire:aoe": fireRing(s); break;
     case "fire:self": p.cloakT = CLOAK_TIME; ev(s, "cloak"); sfx("power"); break;
     case "ice:projectile": shoot("ice", 9, { r: 0.18, dmg: 1, life: 1.4 }); ev(s, "cast"); sfx("cast"); break;
@@ -1128,8 +1468,10 @@ function castBuild(s, i, input, aim) {
     case "lightning:self": p.quickT = 6; ev(s, "quick"); sfx("power"); break;
     case "levitate:projectile": shoot("lift", 5.5, { r: 0.24, life: 2.2 }); ev(s, "cast"); sfx("cast"); break;
     case "levitate:aoe": updraft(s); break;
+    case "fire:blade": case "ice:blade": case "lightning:blade": case "levitate:blade":
+      p.blade = { el: b.el, t: BLADE_TIME, name: B.name }; ev(s, "blade", { el: b.el, name: B.name }); sfx("power"); break;
     case "levitate:self":
-      p.lev = LEVITATE_TIME; ev(s, "levitate"); sfx("power");
+      p.lev = LEVITATE_TIME + 2 * bonus(p, "feather"); p.levMax = p.lev; ev(s, "levitate"); sfx("power");
       raiseWalkways(s);
       break;
   }
@@ -1142,7 +1484,7 @@ function around(s, r) {
 }
 function fireRing(s) {
   const p = s.p;
-  for (const e of around(s, AOE_R)) { e.frozen = 0; if (e.state === "bones") burnBones(s, e); else damageEnemy(s, e, 2, p.x, p.y, true, 6); }
+  for (const e of around(s, AOE_R)) { e.frozen = 0; if (e.state === "bones") burnBones(s, e); else { s.dmgEl = "fire"; damageEnemy(s, e, 2 + bonus(p, "ember"), p.x, p.y, true, 6); s.dmgEl = null; } }
   for (const t of s.m.torches) if (Math.hypot(t.x + 0.5 - p.x, t.y + 0.5 - p.y) < AOE_R + 0.6) lightTorch(s, t.x, t.y);
   for (const pr of Object.values(s.props)) if (Math.hypot(pr.x + 0.5 - p.x, pr.y + 0.5 - p.y) < 1.6) breakProp(s, pr);
   for (const k of Object.keys(s.ice)) { const [x, y] = k.split(",").map(Number); if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < AOE_R) s.ice[k] = Math.min(s.ice[k], 0.01); } // it melts your own ice
@@ -1150,7 +1492,7 @@ function fireRing(s) {
 }
 function frostNova(s) {
   const p = s.p;
-  for (const e of around(s, AOE_R)) { if (e.state === "bones") continue; damageEnemy(s, e, 1, p.x, p.y, false, 2); freezeEnemy(s, e, FREEZE_TIME + 0.5); }
+  for (const e of around(s, AOE_R)) { if (e.state === "bones") continue; s.dmgEl = "ice"; damageEnemy(s, e, 1, p.x, p.y, false, 2); s.dmgEl = null; freezeEnemy(s, e, FREEZE_TIME + 0.5); }
   freezeSlimeAround(s, p.x, p.y, AOE_R + 0.3);
   ev(s, "nova", { x: p.x, y: p.y }); sfx("cast"); sfx("urn");
 }
@@ -1160,14 +1502,14 @@ function thunderclap(s, eye, aim) {
   for (const e of s.enemies) {
     if (!e.alive) continue;
     const c = hitCircles(e).reduce((a, b) => (Math.hypot(b.x - p.x, b.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? b : a));
-    const d = Math.hypot(c.x - p.x, c.y - p.y), eh = e.type === "dragon" ? (c.head ? e.headH : 1.2) : (e.h || 0) + 0.55;
+    const d = Math.hypot(c.x - p.x, c.y - p.y), eh = e.type === "dragon" ? (c.head ? e.headH : 1.2) : e.type === "kraken" ? c.h : (e.h || 0) + 0.55;
     if (d > 4.5 || !sight(s, p.x, p.y, c.x, c.y, eye, eh)) continue;
     hit.push({ d, e, c, eh });
   }
   hit.sort((a, b) => a.d - b.d);
   for (const { e, c, eh } of hit.slice(0, 4)) {
     ev(s, "bolt", { pts: [[p.x, p.y, eye], [c.x, c.y, eh]], hits: 1, quiet: true });
-    if (e.state === "bones") burnBones(s, e); else { damageEnemy(s, e, 2 * c.mul, p.x, p.y, true, 3, c); if (e.alive) e.stun = 1.2; }
+    if (e.state === "bones") burnBones(s, e); else { s.dmgEl = "lightning"; damageEnemy(s, e, (2 + bonus(p, "storm")) * c.mul, p.x, p.y, true, 3, c); s.dmgEl = null; if (e.alive) e.stun = 1.2; }
   }
   if (!hit.length) ev(s, "bolt", { pts: [[p.x, p.y, eye], [p.x + aim.x * 0.3, p.y + aim.y * 0.3, WALL_H - 0.1]], hits: 0, quiet: true });
   ev(s, "thunder", { x: p.x, y: p.y, hits: hit.length }); sfx("boom"); sfx("cast");
@@ -1182,7 +1524,7 @@ function updraft(s) {
 // any broken walkway close by: its stones float up and lock together for a while
 function raiseWalkways(s) {
   const p = s.p;
-  for (const st of s.bridgeList) if (st.cells.some(([x, y]) => Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < RAISE_RANGE)) { st.raisedT = RAISE_TIME; st.warned = false; ev(s, "raise", { x: st.cells[0][0] + 0.5, y: st.cells[0][1] + 0.5 }); }
+  for (const st of s.bridgeList) if (st.cells.some(([x, y]) => Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < RAISE_RANGE)) { st.raisedT = st.raise || RAISE_TIME; st.warned = false; ev(s, "raise", { x: st.cells[0][0] + 0.5, y: st.cells[0][1] + 0.5 }); }
   for (const sh of Object.values(s.shelves)) if (!sh.moved && Math.hypot(sh.x + 0.5 - p.x, sh.y + 0.5 - p.y) < 3.2) moveShelf(s, sh); // (a bookcase close by floats aside)
 }
 // frozen: can't move or attack (the dragon is too big to freeze; it just staggers)
@@ -1190,7 +1532,7 @@ function freezeEnemy(s, e, t) {
   if (!e.alive || e.state === "bones" || e.state === "rise") return;
   if (BIG(e)) { e.stun = Math.max(e.stun || 0, e.type === "archmage" ? 0.4 : 0.8); return; }
   if (!(e.frozen > 0)) ev(s, "freeze", { x: e.x, y: e.y });
-  e.frozen = Math.max(e.frozen || 0, t);
+  e.frozen = Math.max(e.frozen || 0, t * (1 + 0.5 * bonus(s.p, "frost")));
 }
 // lifted: floats up helpless, then drops (and takes a knock); a gargoyle plucked off its perch shatters on the floor
 function liftEnemy(s, e, t) {
@@ -1256,7 +1598,7 @@ function castEnchant(s, aim, kind) {
   let made = 0;
   for (const [x, y] of cells) {
     const c = s.m.cells[y]?.[x];
-    if (c === undefined || "#TSb|uCDGB".includes(c) || s.struct[`${x},${y}`] || conjuredAt(s, x + 0.5, y + 0.5)) continue;
+    if (c === undefined || "#TSb|uCDGB_".includes(c) || s.struct[`${x},${y}`] || conjuredAt(s, x + 0.5, y + 0.5)) continue; // (stone conjured over a chasm just falls)
     if (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) < 0.9) continue; // never inside you
     const k = kind === "fire" ? "fire" : c === "~" ? "slab" : "wall";
     if (k === "wall" && s.enemies.some((e) => e.alive && e.type !== "dragon" && Math.hypot(e.x - x - 0.5, e.y - y - 0.5) < 0.55)) continue;
@@ -1273,7 +1615,7 @@ function updateConjured(s, dt) {
       for (const e of s.enemies) {
         if (!e.alive || (e.h || 0) > 0.8 || !hitCircles(e).some((c) => Math.abs(c.x - cj.x - 0.5) < 0.5 + c.r * 0.5 && Math.abs(c.y - cj.y - 0.5) < 0.5 + c.r * 0.5)) continue;
         if (e.state === "bones") { burnBones(s, e); continue; }
-        if ((e.flameT = (e.flameT || 0) - dt) <= 0) { e.flameT = 0.5; damageEnemy(s, e, 1, cj.x + 0.5, cj.y + 0.5, true, 3); }
+        if ((e.flameT = (e.flameT || 0) - dt) <= 0) { e.flameT = 0.5; s.dmgEl = "fire"; damageEnemy(s, e, 1, cj.x + 0.5, cj.y + 0.5, true, 3); s.dmgEl = null; }
       }
     }
     if (cj.life < 2 && !cj.warned && cj.kind !== "fire") { cj.warned = true; ev(s, "conjurewarn"); }
@@ -1309,7 +1651,7 @@ function chainFrom(s, x, y, h) {
     if (!best) break;
     hit.add(best); const bh = best.type === "dragon" ? 1.2 : (best.h || 0) + 0.55;
     pts.push([best.x, best.y, bh]);
-    if (best.state === "bones") burnBones(s, best); else { damageEnemy(s, best, 2, cx, cy, true, 3); if (best.alive) best.stun = 1.0; }
+    if (best.state === "bones") burnBones(s, best); else { s.dmgEl = "lightning"; damageEnemy(s, best, 2, cx, cy, true, 3); s.dmgEl = null; if (best.alive) best.stun = 1.0; }
     cx = best.x; cy = best.y; ch = bh;
   }
   if (pts.length > 1) ev(s, "bolt", { pts, hits: hit.size });
@@ -1327,12 +1669,12 @@ function castLightning(s, aim, pitch) {
       for (const c of hitCircles(e)) {
         const dx = c.x - fx, dy = c.y - fy, d = Math.hypot(dx, dy);
         if (d > bd || (cone && (dx * aim.x + dy * aim.y) / (d || 1) < 0.45)) continue;
-        if (e.type !== "dragon") {
+        if (e.type !== "dragon" && e.type !== "kraken") {
           if (cone) { if (Math.abs(Math.atan2(eh - fh, d) - (pitch || 0)) > 0.35) continue; }
           else if (Math.abs(eh - fh) > 1.0) continue;
         }
-        if (!sight(s, fx, fy, c.x, c.y, fh, e.type === "dragon" ? fh : eh)) continue;
-        best = { e, c, h: e.type === "dragon" ? null : eh }; bd = d;
+        if (!sight(s, fx, fy, c.x, c.y, fh, e.type === "dragon" ? fh : e.type === "kraken" ? c.h : eh)) continue;
+        best = { e, c, h: e.type === "dragon" ? null : e.type === "kraken" ? c.h : eh }; bd = d;
       }
     }
     return best;
@@ -1342,8 +1684,8 @@ function castLightning(s, aim, pitch) {
     hit.add(cur.e); pts.push([cur.c.x, cur.c.y, cur.h]);
     const e = cur.e;
     if (e.state === "bones") burnBones(s, e);
-    else { damageEnemy(s, e, BOLT_DMG * cur.c.mul, p.x, p.y, true, 3, cur.c); if (e.alive) e.stun = e.type === "dragon" ? 1.2 : 1.0; }
-    cur = nearest(cur.c.x, cur.c.y, cur.h ?? eye, BOLT_CHAIN, false);
+    else { s.dmgEl = "lightning"; damageEnemy(s, e, (BOLT_DMG + bonus(p, "storm")) * cur.c.mul, p.x, p.y, true, 3, cur.c); s.dmgEl = null; if (e.alive) e.stun = e.type === "dragon" ? 1.2 : 1.0; }
+    cur = nearest(cur.c.x, cur.c.y, cur.h ?? eye, BOLT_CHAIN * (1 + 0.4 * bonus(p, "storm")), false);
   }
   if (pts.length === 1) { // nothing to hit: the bolt cracks into the dark ahead
     const sp = Math.sin(pitch || 0), cp = Math.cos(pitch || 0);
@@ -1361,7 +1703,7 @@ function explode(s, sh) {
     for (const e of s.enemies) {
       if (!e.alive) continue;
       const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < sh.blast + c.r);
-      if (c) { if (e.state === "bones") burnBones(s, e); else if (e !== sh.hitEnemy) damageEnemy(s, e, 1, sh.x, sh.y, true, 6, c); }
+      if (c) { if (e.state === "bones") burnBones(s, e); else if (e !== sh.hitEnemy) { s.dmgEl = "fire"; damageEnemy(s, e, 1, sh.x, sh.y, true, 6, c); s.dmgEl = null; } }
     }
     for (const pr of Object.values(s.props)) if (Math.hypot(pr.x + 0.5 - sh.x, pr.y + 0.5 - sh.y) < sh.blast) breakProp(s, pr);
   }
@@ -1379,7 +1721,7 @@ function updateShots(s, dt) {
     if (shotSolid(s, sh.x, sh.y, sh.h)) { sh.life = 0; ev(s, "famhit", { x: sh.x, y: sh.y }); continue; }
     for (const e of s.enemies) {
       if (!e.alive || e.state === "bones") continue;
-      if (e.type !== "dragon" && Math.abs((e.h || 0) + 0.55 - sh.h) > 0.9) continue;
+      if (e.type !== "dragon" && e.type !== "kraken" && Math.abs((e.h || 0) + 0.55 - sh.h) > 0.9) continue;
       const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < c.r + sh.r);
       if (c) { s.lastHitByFam = true; damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, true, 3, c); if (e.alive) s.lastHitByFam = false; sh.life = 0; ev(s, "famhit", { x: sh.x, y: sh.y }); break; }
     }
@@ -1414,27 +1756,28 @@ function updateShots(s, dt) {
         if (mine && sh.kind === "lift" && cellAt(s, sh.x, sh.y) === "K") moveShelf(s, shelfAt(s, sh.x, sh.y));
         if (mine) strikeMirrorAt(s, sh.x, sh.y, sh.x - sh.vx * dt / steps, sh.y - sh.vy * dt / steps, sh.h, sh.kind);
         sh.x -= sh.vx * dt / steps; sh.y -= sh.vy * dt / steps;
-        if (mine) end(); else { sh.life = 0; if (sh.kind === "flame") ev(s, "flamewall", { x: sh.x, y: sh.y }); else ev(s, "clatter", { x: sh.x, y: sh.y }); }
+        if (mine) end(); else { sh.life = 0; if (sh.kind === "flame") ev(s, "flamewall", { x: sh.x, y: sh.y }); else if (sh.kind === "ink") ev(s, "inksplat", { x: sh.x, y: sh.y, h: sh.h }); else ev(s, "clatter", { x: sh.x, y: sh.y }); }
         break;
       }
       if (mine) {
         for (const e of s.enemies) {
           if (!e.alive) continue;
-          if (e.type !== "dragon" && !(e.type === "gargoyle" && s.view !== 2) && Math.abs((e.h || 0) + 0.55 - sh.h) > (e.type === "gargoyle" ? 0.8 : 0.65)) continue; // flew over or under it (outside first person you can't aim up, so spells find a perched gargoyle)
+          if (e.type !== "dragon" && e.type !== "kraken" && !(e.type === "gargoyle" && s.view !== 2) && Math.abs((e.h || 0) + 0.55 - sh.h) > (e.type === "gargoyle" ? 0.8 : 0.65)) continue; // flew over or under it (outside first person you can't aim up, so spells find a perched gargoyle)
           const c = hitCircles(e).find((c) => Math.hypot(c.x - sh.x, c.y - sh.y) < c.r + sh.r);
           if (!c) continue;
           if (sh.kind === "fire") {
             e.frozen = 0; // fire thaws
             if (e.state === "bones") burnBones(s, e);
-            else damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, true, 5, c);
+            else { s.dmgEl = "fire"; damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, true, 5, c); s.dmgEl = null; }
             sh.hitEnemy = e;
           } else if (sh.kind === "ice") {
-            if (e.state !== "bones") { damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, false, 2, c); freezeEnemy(s, e, FREEZE_TIME); }
+            if (e.state !== "bones") { s.dmgEl = "ice"; damageEnemy(s, e, sh.dmg * c.mul, sh.x - sh.vx, sh.y - sh.vy, false, 2, c); s.dmgEl = null; freezeEnemy(s, e, FREEZE_TIME); }
           } else if (sh.kind === "lift") liftEnemy(s, e, LIFT_TIME);
           end(); break;
         }
       } else if (Math.hypot(p.x - sh.x, p.y - sh.y) < R + sh.r && Math.abs(p.h + 0.6 - sh.h) < 0.9) {
-        hurtPlayer(s, sh.x - sh.vx, sh.y - sh.vy, sh.dmg || 1); sh.life = 0;
+        const hp0 = p.hp; hurtPlayer(s, sh.x - sh.vx, sh.y - sh.vy, sh.dmg || 1); sh.life = 0;
+        if (sh.kind === "ink" && p.hp < hp0) ev(s, "inked"); // (a face full of ink: it's dark for a moment)
       }
     }
   }
@@ -1446,24 +1789,28 @@ function updateEnemies(s, dt) {
   for (const e of s.enemies) {
     if (!e.alive) continue;
     e.t += dt; e.hurt = Math.max(0, e.hurt - dt); e.cd = Math.max(0, e.cd - dt);
+    if (e.burn > 0) { e.burn -= dt; if ((e.burnT = (e.burnT || 0) - dt) <= 0) { e.burnT = 0.6; s.dmgSrc = "burn"; s.dmgEl = "fire"; damageEnemy(s, e, 1, e.x, e.y, true, 0); s.dmgSrc = s.dmgEl = null; ev(s, "burning", { x: e.x, y: e.y }); if (!e.alive) continue; } } // (set alight by a flame sword)
     // lifted by Levitate: floats up helpless, then drops
     if (e.lift > 0) {
       e.liftH = Math.min(1.1, (e.liftH || 0) + dt * 2.5);
-      if (e.state === "wind" || e.state === "strike") e.state = "walk";
+      if (e.state === "wind" || e.state === "strike" || e.state === "charge") e.state = "walk";
       if ((e.lift -= dt) <= 0) {
         e.lift = 0; ev(s, "drop", { x: e.x, y: e.y, kind: e.type });
+        if (e.type === "knight") { e.state = "stagger"; e.st = 1.2; sfx("clang"); } // (all that iron comes down hard)
         if (e.type === "gargoyle") { e.h = 0; kill(s, e, false); } else damageEnemy(s, e, 1, e.x, e.y, false, 0);
       }
       continue;
     }
     e.liftH = Math.max(0, (e.liftH || 0) - dt * 6);
     // frozen solid by ice: can't move or attack until it thaws (fire thaws it at once; the staff shatters it)
-    if (e.frozen > 0) { e.frozen -= dt; if (e.state === "wind" || e.state === "strike") e.state = "walk"; continue; }
+    if (e.frozen > 0) { e.frozen -= dt; if (e.state === "wind" || e.state === "strike" || e.state === "charge") e.state = "walk"; continue; }
     // stunned by lightning: frozen in place (the dragon drops whatever it was doing and its head sags)
     if (e.stun > 0) {
       if (e.type === "dragon") { if (e.state !== "idle") { e.state = "recover"; e.st = Math.max(e.st, e.stun); e.mouth = 0; } e.stun = 0; }
-      else { if (e.type === "archmage") e.stun = Math.min(e.stun, 0.6); e.stun -= dt; if (e.state === "wind" || e.state === "strike") e.state = "walk"; continue; }
+      else { if (e.type === "archmage" || e.type === "kraken") e.stun = Math.min(e.stun, 0.6); e.stun -= dt; if (e.state === "wind" || e.state === "strike" || e.state === "charge") e.state = "walk"; continue; }
     }
+    if (e.type === "shade") e.lit = litAt(s, e.x, e.y); // (in light or not: the views draw it by this, even when it's held)
+    if (globalThis.__still) { e.mvx = e.mvy = 0; continue; } // (tests: the enemies hold still and do nothing, but can still be hurt)
     const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy) || 0.001;
     if (Math.abs(dx) > 0.05) e.face = dx > 0 ? 1 : -1;
     const eh = e.h || 0, level = Math.abs(eh - p.h) < 0.8; // on the same level as you?
@@ -1536,6 +1883,16 @@ function updateEnemies(s, dt) {
       [vx, vy] = updateDragon(s, e, dt, d, dx, dy);
     } else if (e.type === "archmage") {
       updateArchmage(s, e, dt, d, dx, dy);
+    } else if (e.type === "knight") {
+      [vx, vy] = updateKnight(s, e, dt, d, dx, dy, level, sees);
+    } else if (e.type === "kraken") {
+      updateKraken(s, e, dt, d);
+    } else if (e.type === "cinder") {
+      [vx, vy] = updateCinder(s, e, dt, d, dx, dy, level, sees);
+    } else if (e.type === "mourner") {
+      [vx, vy] = updateMourner(s, e, dt, d, dx, dy);
+    } else if (e.type === "shade") {
+      [vx, vy] = updateShade(s, e, dt, d, dx, dy, level);
     } else if (e.type === "gargoyle") {
       // perched high: spits green fire down at you whenever it can see you
       e.st -= dt;
@@ -1550,6 +1907,7 @@ function updateEnemies(s, dt) {
       e.kx = e.ky = 0;
     }
 
+    if (cellAt(s, e.x, e.y) === "y" && !BIG(e) && e.type !== "hollow" && e.type !== "mourner" && (e.h || 0) < 0.3) { vx *= 0.75; vy *= 0.75; }
     move(s, e, vx * dt + e.kx * dt, vy * dt + e.ky * dt, e.r);
     e.mvx = vx; e.mvy = vy; // which way it's heading (the views turn the painted enemies to face you when it's at you)
     if (!BIG(e) && e.type !== "gargoyle" && !(e.type === "spider" && (e.state === "hang" || e.state === "drop"))) e.h = groundAt(s, e.x, e.y, e.h || 0) ?? e.h;
@@ -1584,7 +1942,7 @@ function updateWorld(s, dt) {
   }
   s.room = room || s.room;
   // the boss fight starts when you step past the pillars, and the portcullis drops behind you
-  const inBoss = room?.boss === "throne" ? p.x > room.x0 + 1.5 && p.x < room.x1 - 0.5 && p.y > room.y0 + 1.5 && p.y < room.y1 - 0.5 : p.x > room?.x0 + 1.2;
+  const inBoss = room?.boss === "throne" || room?.boss === "kraken" ? p.x > room.x0 + 1.5 && p.x < room.x1 - 0.5 && p.y > room.y0 + 1.5 && p.y < room.y1 - 0.5 : p.x > room?.x0 + 1.2;
   if (room?.boss && s.boss === "idle" && inBoss && s.bossRef?.alive) {
     s.boss = "fight"; s.bossRef.state = s.bossRef.type === "archmage" ? "speak" : "walk"; s.bossRef.aggro = true; s.bossRef.cd = s.bossRef.type === "archmage" ? 3.2 : 1.8;
     for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = false;
@@ -1604,6 +1962,12 @@ function updateWorld(s, dt) {
     } else if (ITEMS[it.type]) {
       if (p.bag.length < SATCHEL) { p.bag.push(it.type); it.taken = true; ev(s, "item", { id: it.type, name: ITEMS[it.type].name, desc: ITEMS[it.type].desc }); sfx("pickup"); }
       else if (s.time > (s.fullBagT || 0)) { s.fullBagT = s.time + 3; ev(s, "bagfull"); }
+    } else if (it.type === "gear") {
+      if (p.gear.length >= GEAR_MAX) { if (s.time > (s.fullBagT || 0)) { s.fullBagT = s.time + 3; ev(s, "gearfull"); } continue; }
+      const id = (it.id ||= rollGear(s)), G = GEAR[id], g = { id, on: false };
+      p.gear.push(g); it.taken = true; s.stats.gear = (s.stats.gear || 0) + 1;
+      if (worn(p, G.kind).length < capOf(G.kind)) { g.on = true; g.t = p.gearT = (p.gearT || 0) + 1; applyGear(p); }
+      ev(s, "gear", { id, on: g.on }); sfx("power");
     } else if (it.type === "key") { p.hasKey = true; it.taken = true; ev(s, "key"); sfx("key"); }
     else if (it.type === "tome") { p.fireLv = 2; it.taken = true; s.stats.upgrades++; ev(s, "tome"); sfx("power"); }
     else if (it.type === "heart") { p.maxHp++; p.hp = p.maxHp; it.taken = true; s.stats.upgrades++; ev(s, "heartup"); sfx("power"); }
@@ -1629,7 +1993,7 @@ function updateWorld(s, dt) {
     if (pr.kind !== "chest" || pr.open) continue;
     if (Math.hypot(p.x - pr.x - 0.5, p.y - pr.y - 0.5) < 1.0 && Math.abs((pr.h || 0) - p.h) < 0.6) {
       pr.open = true; ev(s, "chest", { x: pr.x + 0.5, y: pr.y + 0.5, h: pr.h || 0 }); sfx("chest");
-      s.items.push({ type: pr.content, x: pr.x + 0.5, y: pr.y + 1.35, h: pr.h || 0, pop: 0 });
+      s.items.push({ type: pr.content, ...(pr.content === "gear" ? { id: rollGear(s) } : {}), x: pr.x + 0.5, y: pr.y + 1.35, h: pr.h || 0, pop: 0 });
     }
   }
   // the locked door
@@ -1638,7 +2002,7 @@ function updateWorld(s, dt) {
     if (d.kind === "D" && !d.open && !p.hasKey && Math.hypot(p.x - d.x - 0.5, p.y - d.y - 0.5) < 1.0 && s.time > (s.lockedT || 0)) { s.lockedT = s.time + 4; ev(s, "locked"); }
   }
   const ex = s.m.exit;
-  const sealed = (s.bossRef?.type === "archmage" && s.bossRef.alive) || (s.plan.mirror && !s.plan.mirror.broken);
+  const sealed = ((s.bossRef?.type === "archmage" || s.bossRef?.type === "kraken") && s.bossRef.alive) || (s.plan.mirror && !s.plan.mirror.broken);
   if (sealed && Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.6 && s.time > (s.sealT || 0)) { s.sealT = s.time + 4; ev(s, "sealed"); }
   if (!sealed && Math.hypot(p.x - ex.x - 0.5, p.y - ex.y - 0.5) < 0.5) { s.won = true; ev(s, "win"); sfx("win"); music("explore"); }
 }
@@ -1656,8 +2020,13 @@ export function respawn(s) {
     e.state = BIG(e) ? "idle" : e.type === "spider" ? "hang" : "walk";
     if (e.type === "dragon") resetDragon(e);
     if (e.type === "archmage") { e.vis = 1; e.cd = 2; e.casts = 0; }
+    if (e.type === "kraken") resetKraken(s, e);
+    if (e.type === "knight") { e.guardT = 0; e.burn = 0; }
   }
+  p.blade = null;
   s.enemies = s.enemies.filter((e) => !e.raised);
+  p.pit = 0; p.pitDone = false;
+  if (s.narrow && s.narrow.state !== "escaped") { s.narrow.state = "reset"; s.narrow.t = 0; const g = s.doors[s.plan.narrow.gateIn.join(",")]; if (g) g.open = true; }
   if (s.boss === "fight") { s.boss = "idle"; for (const d of Object.values(s.doors)) if (d.kind === "G") d.open = true; music("explore"); }
   s.dead = false;
 }

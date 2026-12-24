@@ -1,14 +1,14 @@
 // The painted floor: somewhere up the tower it turns on its side. A side-scrolling stage along a ruined battlement,
 // drawn like an old ink print: a red-orange world (twin suns, cloud banks, a ruined castle far off, stone in reds) with
 // heavy black linework, hatching and grain, and the dead in mint teal. You keep your colour, your hearts, mana, spells
-// and perks. Walk east to the door in the far wall and the tower lets you go on up.
+// and the rings you wear. Walk east to the door in the far wall and the tower lets you go on up.
 //
 // createSide(canvas, s, hooks) -> { update(dt, input), draw(dt), respawn(), dispose() }
 //   input: { mx, down, jump, jumpHeld, melee, slot (0-2 or -1), rite, drink }
 //   hooks: { toast, hint, banner, narrate, onExit }
 import { theme } from "./theme.js";
 import { sfx } from "./art.js";
-import { BUILDS, buildKey, SPELLS, perk, gainXp } from "./game.js";
+import { BUILDS, buildKey, SPELLS, bonus } from "./game.js";
 import { loadDust, dustReady, drawDust, createTrail } from "./dust-sprite.js";
 import { loadEnemyArt, enemyArt, drawEnemy, skeletonKey, wraithKey } from "./enemy-art.js";
 
@@ -519,7 +519,7 @@ export function createSide(canvas, s, hooks = {}) {
   const wallAhead = (e, dir) => solid(e.x + dir * 14, e.y - 20);
 
   // ---------- damage ----------
-  const mightK = () => 1 + 0.2 * perk(p, "might");
+  const mightK = () => 1 + 0.2 * bonus(p, "might");
   function hurtEnemy(e, dmg, el = null, fromX = P.x) {
     if (!e.alive || e.state === "bones") {
       if (e.state === "bones" && (el === "fire" || el === "lightning")) { e.alive = false; e.state = "dead"; burst(e.x, e.y - 6, 20, [C.yellow, C.org2, C.t2, C.ink], 220); sfx("kill"); xp(e); hooks.hint?.("burned", "Burned. That one stays down."); }
@@ -542,18 +542,17 @@ export function createSide(canvas, s, hooks = {}) {
     burst(e.x, e.y - 24, 18, [C.t2, C.t4, C.ink, C.t1], 240);
     xp(e);
   }
-  function xp(e) {
+  function xp(e) { // (a kill: there's no experience any more, only what the rings do)
     s.stats.kills++;
-    gainXp(s, ({ skel: 3, bat: 2, hollow: 4 }[e.type] || 2) * (1 + 0.25 * tier));
-    if (perk(p, "leech") && Math.random() < 0.2 * perk(p, "leech") && p.hp < p.maxHp) { p.hp++; hooks.toast?.("Leech: +1 heart", 1.4); }
-    if (Math.random() < 0.18 + 0.06 * perk(p, "fortune")) drops.push({ kind: Math.random() < 0.6 ? "heart" : "mana", x: e.x, y: e.y - 20, vy: -200, t: 0 });
+    if (bonus(p, "leech") && Math.random() < 0.2 * bonus(p, "leech") && p.hp < p.maxHp) { p.hp++; hooks.toast?.("Leech: +1 heart", 1.4); }
+    if (Math.random() < 0.18 + 0.06 * bonus(p, "fortune")) drops.push({ kind: Math.random() < 0.6 ? "heart" : "mana", x: e.x, y: e.y - 20, vy: -200, t: 0 });
   }
   function hurtPlayer(fromX, dmg = 1, attacker = null) {
     if (P.inv > 0 || s.dead || exitT >= 0 || globalThis.__dcStill) return; // __dcStill: screenshot tool, nothing hurts
-    if (perk(p, "thorns") && attacker && attacker.alive) hurtEnemy(attacker, perk(p, "thorns"), null, P.x);
+    if (bonus(p, "thorns") && attacker && attacker.alive) hurtEnemy(attacker, bonus(p, "thorns"), null, P.x);
     if (p.ward > 0) { p.ward--; P.inv = 0.6; sfx("hit"); if (attacker) attacker.frozen = 1.5; hooks.toast?.(`Ice armor holds (${p.ward} left)`, 1.4); return; }
     if (p.hp - dmg <= 0) {
-      if (perk(p, "secondwind") && !p.windUsed) { p.windUsed = true; p.hp = 1; P.inv = 2; sfx("power"); hooks.toast?.("Second wind!", 1.6); return; }
+      if (bonus(p, "secondwind") && !p.windUsed) { p.windUsed = true; p.hp = 1; P.inv = 2; sfx("power"); hooks.toast?.("Second wind!", 1.6); return; }
       const fi = p.bag.indexOf("feather");
       if (fi >= 0) { p.bag.splice(fi, 1); p.hp = p.maxHp; P.inv = 2.5; sfx("win"); hooks.toast?.("The phoenix feather burns, and you rise.", 2.2); return; }
     }
@@ -571,7 +570,7 @@ export function createSide(canvas, s, hooks = {}) {
   function cast(slot) {
     const b = p.loadout[slot]; if (!b) return;
     if (!p.elements.includes(b.el)) { hooks.toast?.("You haven't learned that element yet.", 1.6); return; }
-    const B = BUILDS[buildKey(b)], free = perk(p, "echo") && Math.random() < 0.2;
+    const B = BUILDS[buildKey(b)], free = bonus(p, "echo") && Math.random() < 0.2;
     if (p.mana < B.cost && !free) { sfx("empty"); hooks.toast?.("Not enough mana", 1); return; }
     if (!free) { p.mana -= B.cost; p.manaT = 0; }
     P.cast = 0.25; sfx("cast");
@@ -610,10 +609,10 @@ export function createSide(canvas, s, hooks = {}) {
     if (s.dead) return;
     P.inv = Math.max(0, P.inv - dt); P.stun = Math.max(0, P.stun - dt); P.swing = Math.max(0, P.swing - dt); P.cast = Math.max(0, P.cast - dt);
     p.cloakT = Math.max(0, (p.cloakT || 0) - dt); p.quickT = Math.max(0, (p.quickT || 0) - dt); P.hoverT = Math.max(0, P.hoverT - dt);
-    if (p.mana < p.maxMana && (p.manaT = (p.manaT || 0) + dt) >= 1.1 * 1.6 / (1 + 0.25 * perk(p, "mind"))) { p.mana++; p.manaT = 0; }
-    P.reach = 1 + 0.2 * perk(p, "reach");
+    if (p.mana < p.maxMana && (p.manaT = (p.manaT || 0) + dt) >= 1.1 * 1.6 / (1 + 0.25 * bonus(p, "mind"))) { p.mana++; p.manaT = 0; }
+    P.reach = 1 + 0.2 * bonus(p, "reach");
     // walking and jumping (a little air control, coyote time, a buffered jump, a shorter hop if you let go)
-    const speed = 205 * (1 + 0.08 * perk(p, "swift")) * (p.quickT > 0 ? 1.4 : 1);
+    const speed = 205 * (1 + 0.08 * bonus(p, "swift")) * (p.quickT > 0 ? 1.4 : 1);
     P.crouch = inp.down && P.onGround && !inp.jump;
     const want = P.stun > 0 ? P.vx : P.crouch ? 0 : clamp(inp.mx, -1, 1) * speed;
     const acc = P.onGround ? 2200 : 1300;
@@ -640,11 +639,11 @@ export function createSide(canvas, s, hooks = {}) {
     if (inp.melee && P.swing <= 0 && P.stun <= 0) { P.swing = 0.3; P.swingId++; sfx("swing"); }
     if (P.swing > 0.06 && P.swing < 0.22) {
       const reach = 64 * P.reach, hb = P.face > 0 ? [P.x, P.y - 66, P.x + reach, P.y - (P.crouch ? 4 : 18)] : [P.x - reach, P.y - 66, P.x, P.y - (P.crouch ? 4 : 18)];
-      const dmg = p.staffLv + perk(p, "heavy") + (p.quickT > 0 ? 1 : 0);
+      const dmg = p.staffLv + bonus(p, "heavy") + (p.quickT > 0 ? 1 : 0);
       for (const e of enemies) if (e.alive && e.state !== "bones" && e.hitBy !== P.swingId && overlap(hb, box(e))) {
         e.hitBy = P.swingId; hurtEnemy(e, dmg, p.cloakT > 0 ? "fire" : null);
         if (p.quickT > 0) e.stun = 0.8;
-        if (perk(p, "spellblade") && Math.random() < 0.5 && p.mana < p.maxMana) p.mana++;
+        if (bonus(p, "spellblade") && Math.random() < 0.5 && p.mana < p.maxMana) p.mana++;
       }
       for (const e of enemies) if (e.state === "bones" && e.hitBy !== P.swingId && p.cloakT > 0 && overlap(hb, box(e))) { e.hitBy = P.swingId; hurtEnemy(e, 1, "fire"); }
       for (const c of st.candles) if (!c.broken && overlap(hb, [c.x - 8, c.y - 60, c.x + 8, c.y])) breakCandle(c);
@@ -655,7 +654,7 @@ export function createSide(canvas, s, hooks = {}) {
       if (!p.spells.includes("heal")) hooks.toast?.("You don't know a rite to cast here.", 1.4);
       else { const c = SPELLS.heal.cost; if (p.hp >= p.maxHp) hooks.toast?.("Already whole", 1); else if (p.mana < c) sfx("empty"); else { p.mana -= c; p.hp++; sfx("potion"); burst(P.x, P.y - 30, 14, [theme.spell[5], C.pale]); hooks.toast?.("Heal: +1 heart", 1.4); } }
     }
-    if (inp.drink) { if (p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + 2 + perk(p, "herbalist")); s.stats.potions++; sfx("potion"); } else hooks.toast?.(p.potions > 0 ? "Already whole" : "No potions", 1); }
+    if (inp.drink) { if (p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + 2 + bonus(p, "herbalist")); s.stats.potions++; sfx("potion"); } else hooks.toast?.(p.potions > 0 ? "Already whole" : "No potions", 1); }
     // the braziers: light one and the tower starts you there after a fall
     for (const b of st.braziers) if (!b.lit && Math.abs(P.x - b.x) < 30 && Math.abs(P.y - b.y) < 40) { b.lit = true; checkpoint = [b.x, b.y]; sfx("power"); hooks.toast?.("The brazier takes your flame. You'll wake here if you fall.", 2.6); }
     // the door
@@ -709,7 +708,7 @@ export function createSide(canvas, s, hooks = {}) {
   }
   function breakCandle(c) {
     c.broken = true; sfx("urn"); burst(c.x, c.y - 50, 10, [C.yellow, C.pale, C.ink], 150);
-    const k = Math.random(), f = 0.06 * perk(p, "fortune");
+    const k = Math.random(), f = 0.06 * bonus(p, "fortune");
     const kind = k < 0.4 + f ? "heart" : k < 0.72 + f ? "mana" : k < 0.8 + f ? "potion" : null;
     if (kind) drops.push({ kind, x: c.x, y: c.y - 50, vy: -220, t: 0 });
   }

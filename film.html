@@ -24,7 +24,8 @@ const q = new URLSearchParams(location.search), which = q.get("film") || "villai
 const vertical = !q.has("h") && !smooth, W = smooth ? storyFilm.FW : vertical ? 270 : 480, H = smooth ? storyFilm.FH : vertical ? 480 : 270;
 const parts = [];
 if (which === "villain" || which === "prologue") parts.push({ len: villainFilm.DURATION, film: villainFilm.createVillainCut(W, H, await villainFilm.loadVillainAssets("", vertical)), audio: villainFilm.scheduleVillainAudio });
-if (which === "story") parts.push({ len: storyFilm.DURATION, film: storyFilm.createStoryCut(W, H, await storyFilm.loadStoryAssets("")), audio: storyFilm.scheduleStoryAudio });
+const ch = q.get("ch") || "opening"; // (?film=story&ch=stranger|remedies|night|words|cup|woke: a chapter of the story)
+if (which === "story") parts.push({ len: storyFilm.chapterLength(ch), film: storyFilm.createStoryCut(W, H, await storyFilm.loadStoryAssets("", ch), ch), audio: (ac, out, at) => storyFilm.scheduleStoryAudio(ac, out, at, 0, ch) });
 else if (which === "memory1" || which === "memory2") { const ch = +which.slice(-1); parts.push({ len: memFilm.memoryLength(ch), film: memFilm.createMemoryCut(W, H, await memFilm.loadMemoryAssets("", vertical), ch, +(q.get("seed") || 7)), audio: (ac, out, at) => memFilm.scheduleMemoryAudio(ac, out, at, 0, ch) }); }
 else if (which !== "villain" && which !== "story") parts.push({ len: heroFilm.DURATION, film: heroFilm.createHeroCut(W, H, await heroFilm.loadHeroAssets("", vertical)), audio: heroFilm.scheduleHeroAudio });
 document.getElementById("name").textContent = { villain: "Morvane", hero: "The last wizard", prologue: "Prologue", story: "Ascent to Madness" }[which] || which;

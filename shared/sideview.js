@@ -17,10 +17,10 @@
 // createSideView(canvas) -> { draw(s, dt, T) }
 import { PAL, sprite, staffItem } from "./art.js";
 import { theme } from "./theme.js";
-import { cellAt } from "./game.js";
+import { cellAt, GEAR } from "./game.js";
 import { hollowSprite, skeletonSprite, spiderSprite, slimeSprite, batSprite, archmageSprite } from "./creatures.js";
 import { loadDust, dustReady, drawDust, createTrail } from "./dust-sprite.js";
-import { loadEnemyArt, enemyArt, drawEnemy, skeletonKey, wraithKey, towardYou } from "./enemy-art.js";
+import { loadEnemyArt, enemyArt, drawEnemy, skeletonKey, wraithKey, knightKey, towardYou } from "./enemy-art.js";
 import { makeWallTile, makeFloorTile, makeDecals, softShadow, lightSprite, makeFog, makeBeam, makeVignette, footPad, hex, rng } from "./sideview-fx.js";
 
 const VW = 960, VH = 540, Q = 2;
@@ -277,7 +277,7 @@ export function createSideView(canvas) {
       const name = pr.kind === "urn" ? (pr.broken ? "urn_broken" : "urn") : (pr.open ? "chest_open" : "chest");
       things.push({ y: pr.y + 0.5, draw: (d) => { const k = depthK(d), fy = depthY(d) - (pr.h || 0) * PX * k; const cv = sprite(name); shadow(sx(pr.x + 0.5), fy, (pr.kind === "urn" ? 44 : 62) * k, 0.85); pix(cv, sx(pr.x + 0.5), fy + footPad(cv) * 3 * k, 3 * k); } });
     }
-    for (const it of s.items) if (!it.taken) things.push({ y: it.y, draw: (d) => { const k = depthK(d), fy = depthY(d) - (it.h || 0) * PX * k, bob = 24 + Math.sin(T * 3 + it.x) * 5; shadow(sx(it.x), fy, (30 - bob * 0.25) * k, 0.5); pix(it.type === "staff" ? staffItem() : sprite(it.type), sx(it.x), fy - bob * k, 2.6 * k); } });
+    for (const it of s.items) if (!it.taken) things.push({ y: it.y, draw: (d) => { const k = depthK(d), fy = depthY(d) - (it.h || 0) * PX * k, bob = 24 + Math.sin(T * 3 + it.x) * 5; shadow(sx(it.x), fy, (30 - bob * 0.25) * k, 0.5); pix(it.type === "staff" ? staffItem() : sprite(it.type === "gear" && GEAR[it.id]?.kind === "amulet" ? "amulet" : it.type), sx(it.x), fy - bob * k, 2.6 * k); } });
     for (const e of s.enemies) if (e.alive && e.type !== "dragon" && e.type !== "mirror") things.push({ y: e.y, draw: (d) => creature(e, sx(e.x), d, T, p) });
     // other yous (madness): the same wizard, see-through, a little wrong
     for (const db of s.doubles || []) things.push({ y: db.y, draw: (d) => { const a = db.kind === "echo" ? 0.5 : db.kind === "wander" ? 0.35 : 0.7; shadow(sx(db.x), depthY(d) - (db.h || 0) * PX, 54 * depthK(d), a * 0.6); g.save(); g.globalAlpha = a; ghost(db, sx(db.x), depthY(d) - (db.h || 0) * PX, depthK(d), T); g.restore(); } });
@@ -451,14 +451,15 @@ export function createSideView(canvas) {
     g.save(); g.imageSmoothingEnabled = false; g.drawImage(cv, x - (cv.width * scale) / 2, footY - cv.height * scale, cv.width * scale, cv.height * scale); g.restore();
   }
   function creature(e, x, d, T, sp) {
+    if (e.type === "kraken") return; // (it lives under the water: there's no side-on picture of it)
     const k = depthK(d), up = (e.h || 0) + (e.liftH || 0), foot = depthY(d) - up * PX * k;
     // its shadow on the floor (fainter and smaller the higher it is)
     const sw = (SHADOWW[e.type] || 50) * (e.type === "slime" && e.small ? 0.6 : 1) * k, lifted = (e.liftH || 0) + (e.type === "hollow" ? 0.3 : 0);
     shadow(x, depthY(d) - (e.h || 0) * PX * k, sw * Math.max(0.5, 1 - lifted * 0.3), Math.max(0.25, 0.9 - lifted * 0.4));
     // the painted skeleton and wraith, when they've loaded
     // coming at you is coming south, out of the room toward the camera
-    const front = (e.type === "skeleton" || e.type === "hollow") && towardYou(e, e.x, e.y + 40, sp.x, sp.y);
-    const painted = e.type === "skeleton" && enemyArt("skeleton") ? ["skeleton", skeletonKey(e, e.state === "walk" ? e.t * 1.3 : 0, front), 1.75] : e.type === "hollow" && enemyArt("wraith") ? ["wraith", wraithKey(e, front), 2.2] : null;
+    const front = (e.type === "skeleton" || e.type === "hollow" || e.type === "knight") && towardYou(e, e.x, e.y + 40, sp.x, sp.y);
+    const painted = e.type === "skeleton" && enemyArt("skeleton") ? ["skeleton", skeletonKey(e, e.state === "walk" ? e.t * 1.3 : 0, front), 1.75] : e.type === "hollow" && enemyArt("wraith") ? ["wraith", wraithKey(e, front), 2.2] : e.type === "knight" && enemyArt("knight") ? ["knight", knightKey(e, e.t * 1.1, front), 2.1] : null;
     if (painted) {
       g.save();
       if (e.hurt > 0 && Math.floor(e.hurt * 30) % 2) g.filter = "brightness(2.4)";

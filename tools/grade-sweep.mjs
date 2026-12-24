@@ -8,7 +8,7 @@ const out = "screenshots/look/sweep"; mkdirSync(out, { recursive: true });
 const b = await puppeteer.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: "new", args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"], defaultViewport: { width: 1280, height: 720 } });
 const pg = await b.newPage();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-await pg.goto("http://localhost:8091/game.html"); await pg.evaluate(() => localStorage.setItem("dc-intro", "1"));
+await pg.goto("http://localhost:8091/game.html"); await pg.evaluate(() => (localStorage.setItem("dc-intro", "1"), localStorage.setItem("dc-nostory", "1")));
 await pg.goto("http://localhost:8091/game.html?" + Date.now()); await sleep(3000); await pg.keyboard.press("Enter"); await sleep(1500);
 await pg.addStyleTag({ content: "#toast,#hintbox,.toast,#banner,#narr,.hud,#spells,.spells{opacity:0!important}" });
 const G = JSON.parse(process.env.GRADES || '[[1,1,1,0],[1.2,1.15,1.1,1],[1.35,1.25,1.15,1],[1.5,1.3,1.05,1]]');

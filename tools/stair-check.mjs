@@ -1,4 +1,4 @@
-// Floor 3, the stair without end: is the loop seamless, does stepping off land you, can you walk under the stair to the way out?
+// Floor 6, the stair without end: is the loop seamless, does stepping off land you, can you walk under the stair to the way out?
 // node tools/stair-check.mjs   (needs the server running) -> screenshots/stair/*.png, and a pixel difference across the loop
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -9,10 +9,10 @@ const out = "screenshots/stair"; mkdirSync(out, { recursive: true });
 const b = await puppeteer.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: "new", args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"], defaultViewport: { width: 1280, height: 720 } });
 const pg = await b.newPage(); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errs = []; pg.on("pageerror", (e) => errs.push(e.message));
-await pg.goto("http://localhost:8091/game.html"); await pg.evaluate(() => localStorage.setItem("dc-intro", "1"));
+await pg.goto("http://localhost:8091/game.html"); await pg.evaluate(() => (localStorage.setItem("dc-intro", "1"), localStorage.setItem("dc-nostory", "1")));
 await pg.goto("http://localhost:8091/game.html?" + Date.now()); await sleep(3000); await pg.keyboard.press("Enter"); await sleep(1200);
 await pg.addStyleTag({ content: "#toast,.toast,#banner,#narr,.hud,.spells,#spells,.floor,.tip{opacity:0!important}" });
-await pg.evaluate(() => { const d = window.dc(); d.once.add("memory1"); globalThis.__noHurt = true; d.jumpFloor(3); }); await sleep(3000);
+await pg.evaluate(() => { const d = window.dc(); d.once.add("memory1"); globalThis.__noHurt = true; d.jumpFloor(7); }); await sleep(3000); // (the stair is floor 7 on the ladder)
 const st = () => pg.evaluate(() => { const s = window.dc().s; return { x: +s.p.x.toFixed(2), y: +s.p.y.toFixed(2), h: +s.p.h.toFixed(2), loops: s.loops, falling: s.p.falling, room: s.room?.name }; });
 // walk up the stair for real (forward = up arrow), to see it climbs
 await pg.evaluate(() => { const s = window.dc().s; s.p.x = 20; s.p.y = 70.5; s.p.h = 0; s.p.face = -Math.PI / 2; });

@@ -1,0 +1,27 @@
+=== knight-check
+ok   floor 4 is the drowned floor (water true, kraken true, 233 wet cells)
+ok   five fireballs to its front barely scratch it (13 -> 12.40)
+ok   three staff blows to its shield do little (12.400000000000004 -> 11.35)
+ok   from behind, the staff hurts it properly (11.350000000000005 -> 9.35)
+ok   Lift leaves it floating, helpless: the staff does double (9.350000000000005 -> 5.35)
+ok   a Storm Sword breaks its guard and cuts deep (lightning: 5.350000000000005 -> 0.85, stagger)
+ok   cut down to an empty heap of plate (hp -3.65)
+ok   the blade runs out and it's a staff again
+ok   turned loose, it attacks (walk, wind:slash, strike:slash, walk:slash, wind:smash, strike:smash, walk:smash)
+ok   on the outer walkway, the water is still
+ok   at the pool's edge, the kraken rises: the fight begins
+ok   its arms rise, slam and lie on the stone (idle, stuck, rise, slam, coil, sweep)
+ok   the head surfaces near you (up, 1.8 away)
+ok   two staff blows to its head hurts it badly (64 -> 60.8)
+ok   it sinks, and leaves a heart and something to wear by the stairs (done, 2 items)
+ok   the stairs take you on, to floor 5
+no page errors
+exit 0
+=== floors-check narrow
+ok   floor 9 is the narrowing (maze 7,15-19,29, 45s, path 21 cells)
+ok   stepping in: the gate drops and the walls start closing (closing)
+ok   caught: crushed, a heart, awake in the antechamber (reset, hp 5 -> 4)
+ok   the walls draw back (idle)
+ok   out the far side: the gate drops behind you (escaped)
+no page errors
+exit 0

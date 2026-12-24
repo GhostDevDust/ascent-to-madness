@@ -4,6 +4,10 @@
 // whips across and down in front of you with a smear of your colour behind the head, and recovers; a cast thrusts it
 // forward and the stone flares; walking bobs it.
 //
+// Enchanted into a blade (a Blade spell: p.blade), the staff above your hand is gone in a flash and a sword stands in
+// its place, in the element's light: a Flame Sword shedding sparks, a Frost Blade of pale crystal, a Storm Sword
+// crackling, a Gale Blade with wind winding up it. It flickers as the spell runs out, and the smear it leaves is its colour.
+//
 // The whole rig is built at life size and then scaled down toward the eye (a quarter), which looks exactly the same
 // from the camera but keeps it inside the space you take up, so it never pokes into a wall.
 //
@@ -71,9 +75,10 @@ export function createFpStaff(THREE) {
 
   // ---- the staff: the shaft, a few twig stubs, the root cage and the stone in it ----
   const shaftPts = [[0, -0.55, 0], [0.012, -0.2, 0.004], [-0.008, 0.15, -0.006], [0.01, 0.5, 0.004], [0, 0.82, 0]];
-  staff.add(tube(shaftPts, 0.04, 0.027, wood, 10));
-  for (const [y, a, l] of [[0.32, 0.9, 0.07], [0.6, -2.3, 0.05], [-0.1, 2.6, 0.05]]) { const tw = new THREE.Mesh(new THREE.ConeGeometry(0.009, l, 5), wood); tw.position.set(Math.cos(a) * 0.02, y, Math.sin(a) * 0.02); tw.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); staff.add(tw); }
-  const head = new THREE.Group(); head.position.y = 0.82; staff.add(head);
+  const staffBits = []; // (what a blade spell takes away)
+  staffBits.push(staff.add(tube(shaftPts, 0.04, 0.027, wood, 10)).children.at(-1));
+  for (const [y, a, l] of [[0.32, 0.9, 0.07], [0.6, -2.3, 0.05], [-0.1, 2.6, 0.05]]) { const tw = new THREE.Mesh(new THREE.ConeGeometry(0.009, l, 5), wood); tw.position.set(Math.cos(a) * 0.02, y, Math.sin(a) * 0.02); tw.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); staff.add(tw); staffBits.push(tw); }
+  const head = new THREE.Group(); head.position.y = 0.82; staff.add(head); // (its parts, not its light, go with a blade: below)
   for (let i = 0; i < 6; i++) { // roots climbing out of the top, bowing outward and knotting together above
     const a = (i / 6) * Math.PI * 2 + (i % 2) * 0.3, r = 0.065 + (i % 3) * 0.012;
     head.add(tube([[Math.cos(a) * 0.012, 0, Math.sin(a) * 0.012], [Math.cos(a) * r * 0.8, 0.06, Math.sin(a) * r * 0.8], [Math.cos(a + 0.4) * r, 0.13, Math.sin(a + 0.4) * r], [Math.cos(a + 0.9) * r * 0.5, 0.2, Math.sin(a + 0.9) * r * 0.5], [0, 0.235, 0]], 0.014, 0.007, wood, 6));
@@ -84,14 +89,37 @@ export function createFpStaff(THREE) {
     const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.2, 10), leather); wrap.position.y = 0.0; staff.add(wrap);
     for (const [x, z, l, r] of [[0.03, 0.01, 0.11, 0.012], [-0.028, -0.012, 0.16, 0.009]]) {
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, l, 4), leather); cord.position.set(x, 0.8 - l / 2, z); staff.add(cord);
-      const bead = new THREE.Mesh(new THREE.OctahedronGeometry(r, 0), trim); bead.scale.y = 1.8; bead.position.set(x, 0.8 - l - r, z); staff.add(bead);
+      const bead = new THREE.Mesh(new THREE.OctahedronGeometry(r, 0), trim); bead.scale.y = 1.8; bead.position.set(x, 0.8 - l - r, z); staff.add(bead); staffBits.push(cord, bead);
     }
   }
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.3, "rgba(255,255,255,.4)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(), color: 0x39ff6a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
   halo.position.y = 0.115; halo.scale.setScalar(0.35); head.add(halo);
   const light = new THREE.PointLight(0x39ff6a, 0, 3, 2); light.position.set(0, 0.5, -0.4); head.add(light); // a little ahead of the head, so it lights the room more than the staff
+  staffBits.push(...head.children.filter((c) => !c.isLight)); // (never hide a light: the scene's light count changing recompiles every material)
   const runes = [];
   for (const y of [0.12, 0.3, 0.48]) { const b = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 4, 14), runeMat); b.rotation.x = Math.PI / 2; b.position.y = y; staff.add(b); runes.push(b); }
+
+  // ---- the blade: a guard, a pommel under the grip, and a sword of the element's light where the staff was ----
+  const BLADE = { fire: [0xffd58a, 0xff6a1a], ice: [0xeaf8ff, 0x7fc8ff], lightning: [0xf4fff7, 0x5dff9a], levitate: [0xe6dcff, 0x9a84ff] };
+  const sword = new THREE.Group(); sword.visible = false; staff.add(sword);
+  const bladeCore = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+  { const sh = new THREE.Shape(); sh.moveTo(-0.027, 0); sh.lineTo(0.027, 0); sh.lineTo(0.022, 0.7); sh.lineTo(0, 0.84); sh.lineTo(-0.022, 0.7); sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.005, bevelSegments: 1 }); g.translate(0, 0, -0.003);
+    const bl = new THREE.Mesh(g, bladeCore); bl.position.y = 0.13; sword.add(bl); }
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.024, 0.032), silver); guard.position.y = 0.12; sword.add(guard);
+  for (const x of [-0.105, 0.105]) { const q = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), silver); q.position.set(x, 0.12, 0); sword.add(q); }
+  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), silver); pommel.position.y = -0.13; sword.add(pommel);
+  // the light round the blade: a soft lozenge in the blade's own plane, so it leans and swings with it
+  const glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(255,255,255,.85)"); r.addColorStop(0.3, "rgba(255,255,255,.4)"); r.addColorStop(0.65, "rgba(255,255,255,.1)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+  const bladeGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }));
+  bladeGlow.position.y = 0.55; bladeGlow.scale.set(0.26, 1.2, 1); sword.add(bladeGlow);
+  // its weather: sparks off a flame sword, glints on frost, a crackle round a storm sword, wind winding up a gale blade
+  const dotTex = halo.material.map;
+  const motes = Array.from({ length: 8 }, () => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); sword.add(m); return { m, y: Math.random() * 0.8, x: 0, v: 0 }; });
+  const crackPos = new Float32Array(12 * 3), crackGeo = new THREE.BufferGeometry(); crackGeo.setAttribute("position", new THREE.BufferAttribute(crackPos, 3));
+  const crackle = new THREE.Line(crackGeo, new THREE.LineBasicMaterial({ color: 0xeafff0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); crackle.frustumCulled = false; sword.add(crackle);
+  const windRings = [0, 1].map(() => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.004, 4, 20, Math.PI * 1.4), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); r.rotation.x = Math.PI / 2; sword.add(r); return r; });
+  let bladeEl = null, bladeIn = 0, crackT = 0;
 
   // ---- the hand round it: four curled fingers (rings round the shaft), a palm behind, a thumb across ----
   const grip = new THREE.Group(); staff.add(grip);
@@ -148,7 +176,29 @@ export function createFpStaff(THREE) {
     glowK += (want - glowK) * Math.min(1, dt * 12);
     stoneMat.opacity = Math.min(1, 0.45 + glowK * 1.2); halo.material.opacity = glowK * 0.7; halo.scale.setScalar(0.12 + glowK * 0.12 + castK * 0.16);
     light.intensity = glowK * 0.5 + castK * 1.2;
-    for (const r of runes) r.visible = (p.staffLv || 1) > 1;
+    for (const r of runes) r.visible = (p.staffLv || 1) > 1 && !p.blade;
+    // the blade: comes in with a flash, burns in its element, flickers as the spell runs out
+    const el = p.blade?.el || null;
+    if (el !== bladeEl) { bladeEl = el; bladeIn = el ? 0 : 1; if (el) { const [core, gl] = BLADE[el]; bladeCore.color.setHex(core); bladeGlow.material.color.setHex(gl); for (const M of motes) M.m.material.color.setHex(el === "fire" ? 0xffb347 : core); crackle.material.color.setHex(core); for (const r of windRings) r.material.color.setHex(gl); light.color.setHex(gl); } else light.color.set(theme.spell[5]); }
+    sword.visible = !!el; for (const b of staffBits) b.visible = !el;
+    if (el) {
+      bladeIn = Math.min(1, bladeIn + dt * 4);
+      const fading = p.blade.t < 1.6, on = !fading || Math.floor(t * (p.blade.t < 0.6 ? 18 : 9)) % 2 === 0;
+      sword.scale.set(1, 0.3 + 0.7 * ease(bladeIn), 1);
+      bladeCore.opacity = on ? 0.95 : 0.35; bladeGlow.material.opacity = (on ? 0.55 : 0.2) * (0.85 + 0.15 * Math.sin(t * (el === "fire" ? 23 : 6))) + (1 - bladeIn) * 0.8;
+      bladeGlow.scale.set(0.26 + (1 - bladeIn) * 0.5, 1.2, 1);
+      light.intensity = Math.max(light.intensity, 0.9 + (1 - bladeIn) * 2);
+      for (const [i, M] of motes.entries()) {
+        const show = el === "fire" || el === "ice";
+        M.m.visible = show; if (!show) continue;
+        if (el === "fire") { M.y += dt * (0.5 + (i % 3) * 0.25); M.x = Math.sin(t * 7 + i * 2) * 0.03; if (M.y > 0.95) M.y = 0.15 + Math.random() * 0.2; M.m.material.opacity = 0.9 * (1 - (M.y - 0.15) / 0.8); M.m.scale.setScalar(0.035 + 0.02 * Math.sin(t * 13 + i)); }
+        else { M.y = 0.2 + (i / motes.length) * 0.7; M.x = ((i % 2) - 0.5) * 0.045; M.m.material.opacity = Math.max(0, Math.sin(t * 3 + i * 2.3)) * 0.9; M.m.scale.setScalar(0.03); }
+        M.m.position.set(M.x, M.y + 0.13, 0.008);
+      }
+      crackle.visible = el === "lightning" && Math.floor(t * 20) % 3 !== 0;
+      if (crackle.visible && (crackT -= dt) <= 0) { crackT = 0.05; for (let i = 0; i < 12; i++) crackPos.set([(Math.random() - 0.5) * 0.09, 0.15 + i * 0.07, (Math.random() - 0.5) * 0.04], i * 3); crackGeo.attributes.position.needsUpdate = true; }
+      for (const [i, r] of windRings.entries()) { r.visible = el === "levitate"; if (!r.visible) continue; const k = (t * 0.9 + i * 0.5) % 1; r.position.y = 0.15 + k * 0.8; r.rotation.z = t * 9 + i * 3; r.scale.setScalar(1 - k * 0.5); r.material.opacity = Math.sin(k * Math.PI) * 0.8; }
+    }
     // the smear: sample the head and a point down the shaft (in sway space) while swinging, and let it fade
     root.updateMatrixWorld(true);
     inv.copy(sway.matrixWorld).invert();
@@ -156,7 +206,7 @@ export function createFpStaff(THREE) {
     for (const sm of samples) sm[6] += dt;
     if (p.melee > 0) samples.unshift([tmpA.x, tmpA.y + 0.12, tmpA.z, tmpB.x, tmpB.y, tmpB.z, 0]);
     while (samples.length > TRAIL || (samples.length && samples[samples.length - 1][6] > 0.16)) samples.pop();
-    const sp = theme.spell, cA = new THREE.Color(sp[6]), cB = new THREE.Color(sp[4]);
+    const sp = theme.spell, cA = new THREE.Color(el ? BLADE[el][0] : sp[6]), cB = new THREE.Color(el ? BLADE[el][1] : sp[4]); // (a blade leaves its own colour)
     for (let i = 0; i < TRAIL; i++) {
       const sm = samples[Math.min(i, samples.length - 1)];
       if (!sm) { trailCol.fill(0); break; }

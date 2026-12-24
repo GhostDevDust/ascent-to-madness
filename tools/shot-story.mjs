@@ -11,11 +11,12 @@ const times = process.argv.slice(2).map(Number).filter((n) => !isNaN(n));
 const b = await puppeteer.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe" });
 const pg = await b.newPage();
 pg.on("pageerror", (e) => console.error("page:", e.message)); pg.on("console", (m) => m.type() === "error" && console.error("console:", m.text()));
-await pg.goto(`http://localhost:8091/film.html?film=story&export&${Date.now()}`);
+const CH = process.env.CH || "opening"; // CH=stranger node tools/shot-story.mjs 4 9 ... (a chapter)
+await pg.goto(`http://localhost:8091/film.html?film=story&ch=${CH}&export&${Date.now()}`);
 await pg.waitForFunction("window.vcReady", { timeout: 60000 });
 console.log("duration", await pg.evaluate(() => window.vc.duration));
 for (const t of times) {
   const d = await pg.evaluate((t) => window.vc.frame(t), t);
-  const f = path.join(OUT, `t${t}.png`); fs.writeFileSync(f, Buffer.from(d.split(",")[1], "base64")); console.log(f);
+  const f = path.join(OUT, `${CH === "opening" ? "" : CH + "-"}t${t}.png`); fs.writeFileSync(f, Buffer.from(d.split(",")[1], "base64")); console.log(f);
 }
 await b.close();

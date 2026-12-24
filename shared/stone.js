@@ -78,7 +78,7 @@ export function stoneWall(seed = 1, { mossy = 0.12, w = 64, h = 64, rowMin = 10,
   const mk = (fill) => { const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"); const img = g.createImageData(W, H); fill(img.data); g.putImageData(img, 0, 0); return c; };
   const color = mk((d) => { for (let i = 0; i < N; i++) { d[i * 4] = col[i * 3]; d[i * 4 + 1] = col[i * 3 + 1]; d[i * 4 + 2] = col[i * 3 + 2]; d[i * 4 + 3] = 255; } });
   const height = mk((d) => { for (let i = 0; i < N; i++) { const v = Math.round(hgt[i] * 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
-  const out = { color, height };
+  const out = { color, height, stones, gap }; // (stones: each block's place in the tile, for things built to match it)
   cache.set(key, out);
   return out;
 }

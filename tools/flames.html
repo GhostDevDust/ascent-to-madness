@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Flames (look-dev)</title>
+<style>html,body{margin:0;background:#000;overflow:hidden} canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+<script type="module">
+// Look-dev for shared/flames.js: torches on a dark wall, a candle cluster, a lamp, your-colour and violet flames.
+// http://localhost:8091/tools/flames.html  (?t=seconds freezes time, for screenshots; ?close for a close-up)
+import * as THREE from "three";
+import { Post } from "../shared/world3d.js";
+import { createFlames } from "../shared/flames.js";
+const q = new URLSearchParams(location.search), frozen = q.has("t") ? +q.get("t") : null;
+const renderer = new THREE.WebGLRenderer({ antialias: false }); renderer.setPixelRatio(1);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0e0a16); scene.fog = new THREE.FogExp2(0x0e0a16, 0.06);
+const camera = new THREE.PerspectiveCamera(q.has("close") ? 40 : 60, 1, 0.02, 80);
+const post = new Post(renderer, { bloom: 0.8, thr: 0.6, vig: 0.62, pixel: +(q.get("px") || 1) });
+scene.add(new THREE.HemisphereLight(0x9a84c8, 0x2a1f3d, 0.32));
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(12, 4), new THREE.MeshLambertMaterial({ color: 0x3a3442 })); wall.position.set(0, 2, -0.5); scene.add(wall);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 6), new THREE.MeshLambertMaterial({ color: 0x2a2433 })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 2); scene.add(floor);
+const F = createFlames(THREE, scene);
+const stickMat = new THREE.MeshLambertMaterial({ color: 0x08060c });
+const lights = [];
+for (const [x, pal] of [[-3, "green"], [-1.5, "green"], [0, "green"], [1.5, "theme"], [3, "violet"]]) {
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.05, 0.62, 6), stickMat); stick.position.set(x, 1.4, -0.3); stick.rotation.x = 0.5; scene.add(stick);
+  F.add({ x, y: 1.68, z: -0.17, size: 0.5, palette: pal });
+  const L = new THREE.PointLight(pal === "violet" ? 0xa95bff : 0x9cffb8, 3, 6, 1.3); L.position.set(x, 1.9, 0.1); scene.add(L); lights.push(L);
+}
+for (let i = 0; i < 4; i++) { const x = -1 + i * 0.12, h = 0.1 + (i % 3) * 0.07; const c = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.042, h, 7), new THREE.MeshLambertMaterial({ color: 0xcfc6da })); c.position.set(x, h / 2, 1.2 + (i % 2) * 0.1); scene.add(c); F.add({ x, y: h + 0.01, z: 1.2 + (i % 2) * 0.1, size: 0.13 }); }
+F.add({ x: 1.2, y: 0.0, z: 1.4, size: 0.9, palette: "green" }); // a brazier-sized one on the floor
+function size() { renderer.setSize(innerWidth, innerHeight, false); post.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener("resize", size); size();
+const t0 = performance.now();
+function loop() {
+  const t = frozen ?? (performance.now() - t0) / 1000;
+  if (q.has("close")) { camera.position.set(-1.5, 1.85, 1.3); camera.lookAt(-1.5, 1.85, -0.2); } else { camera.position.set(0, 1.6, 4.2); camera.lookAt(0, 1.2, 0); }
+  lights.forEach((L, i) => { L.intensity = 3 * (0.85 + 0.15 * Math.sin(t * 11 + i) * Math.sin(t * 7.3 + i * 2)); });
+  F.tick(t, camera, scene.fog);
+  post.render(scene, camera, t);
+  if (frozen == null) requestAnimationFrame(loop); else { document.title = "ready"; }
+}
+loop();
+</script>

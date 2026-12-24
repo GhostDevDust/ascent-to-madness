@@ -1,0 +1,64 @@
+door source drawn
+  pass 1/3 (90s)
+  pass 2/3 (84s)
+  pass 3/3 (85s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\door
+lantern source drawn
+  pass 1/3 (84s)
+  pass 2/3 (85s)
+  pass 3/3 (88s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\lantern
+remedies source drawn
+  pass 1/3 (87s)
+  pass 2/3 (87s)
+  pass 3/3 (84s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\remedies
+gate source drawn
+  pass 1/3 (87s)
+  pass 2/3 (88s)
+  pass 3/3 (88s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\gate
+vigil source drawn
+  pass 1/4 (85s)
+  pass 2/4 (111s)
+  pass 3/4 (106s)
+  pass 4/4 (91s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\vigil
+violet source drawn
+  pass 1/3 (91s)
+  pass 2/3 (90s)
+  pass 3/3 (113s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\violet
+fallen source drawn
+  pass 1/3 (131s)
+  pass 2/3 (111s)
+  pass 3/3 (121s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\fallen
+flower source drawn
+  pass 1/2 (103s)
+  pass 2/2 (84s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\flower
+spoon source drawn
+  pass 1/2 (84s)
+  pass 2/2 (84s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\spoon
+cup source drawn
+  pass 1/2 (101s)
+  pass 2/2 (107s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\cup
+chair source drawn
+  pass 1/2 (94s)
+  pass 2/2 (84s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\chair
+rising source drawn
+  pass 1/3 (88s)
+  pass 2/3 (120s)
+  pass 3/3 (176s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\rising
+hill source drawn
+  pass 1/4 (87s)
+  pass 2/4 (88s)
+  pass 3/4 (88s)
+  pass 4/4 (87s)
+  cut -> C:\Users\dustn\code\studio\dark-castle\art\story\hill
+exit 0

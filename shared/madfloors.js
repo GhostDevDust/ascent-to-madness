@@ -2,6 +2,7 @@
 // as level1.js / floorgen.js and adds a `plan` the rules read:
 //   plan.loopStair: the stair without end   plan.portals: doorways that go somewhere bigger
 //   plan.mobius: the one-sided corridor     plan.winter: snow (the views draw it)
+//   plan.chasm: drops Levitate carries you over   plan.narrow: the maze that closes on you   plan.breathe: walls that breathe
 import * as LEVEL1 from "./level1.js";
 import { generateFloor, tierOf } from "./floorgen.js";
 import { rollMadness, ladderStep } from "./madness.js";
@@ -31,8 +32,10 @@ function carve(g, ax, ay, bx, by) {
 // The tower's next floor: a madness roll decides whether it's an ordinary generated floor (with maybe a shed that's
 // bigger on the inside), a floor whose stairs never end, the winter grounds, or the one-sided corridor.
 // Each floor's plan and view come from the ladder (madness.js LADDER); demos force one effect on an ordinary floor.
-export function makeFloor(n, player, demo = null, seed = (Math.random() * 1e9) | 0) {
-  const step = demo ? null : ladderStep(n, seed);
+// opts.fallen: you fell into it (through a chasm from the floor above): whatever the ladder says for this floor, it's a
+// castle floor made fresh, new rooms and hallways every time, seen through your own eyes
+export function makeFloor(n, player, demo = null, seed = (Math.random() * 1e9) | 0, opts = {}) {
+  const step = demo ? null : opts.fallen ? { view: "fp", plan: "castle", effects: null } : ladderStep(n, seed);
   const mad = rollMadness(n, seed, demo, step);
   const plan = step?.plan;
   let level;
@@ -43,19 +46,22 @@ export function makeFloor(n, player, demo = null, seed = (Math.random() * 1e9) |
   else if (plan === "winter" || mad.on.winter) level = winterFloor(n);
   else if (plan === "memory") level = memoryFloor(n);
   else if (plan === "mobius" || mad.on.mobius) level = mobiusFloor(n, seed);
+  else if (plan === "chasm" || mad.on.chasm) level = chasmFloor(n, player);
+  else if (plan === "narrow" || mad.on.narrow) level = narrowFloor(n, seed);
   else {
-    level = generateFloor(n, player, seed);
-    level.plan = {};
+    level = generateFloor(n, player, seed, { sunken: plan === "sunken" || !!mad.on.sunken });
+    level.plan ||= {};
     if (mad.on.stairs) addEndlessStair(level, seed);
     if (plan === "shed" || mad.on.bigger) addShed(level, seed);
   }
   level.plan ||= {};
+  if (plan === "breathe" || mad.on.breathe) level.plan.breathe = { period: 6.4, amp: 0.085, sag: 0.3 }; // (only how it looks and sounds)
   level.plan.view = step?.view || DEMO_VIEW[demo] || "hd";
   level.mad = mad;
   return level;
 }
 // the view a demo floor is shown in
-const DEMO_VIEW = { side: "painted", winter: "top", mobius: "fp", ceiling: "fp", stairs: "fp", maplies: "top", doubles: "hd" };
+const DEMO_VIEW = { side: "painted", winter: "top", mobius: "fp", ceiling: "fp", stairs: "fp", maplies: "top", doubles: "hd", chasm: "fp", narrow: "fp", breathe: "fp", sunken: "fp" };
 
 // ---------- the stair without end ----------
 // A long north-going staircase in its own shaft: five flights of three steps-cells and a landing each, rising 0.4 a flight.
@@ -398,4 +404,131 @@ export function mirrorFloor(n, seed = 1) {
   const ROOMS = [{ name: "The Hall of Mirrors", x0: 1, y0: 1, x1: W - 2, y1: H - 2, spawn: [sx + 0.5, sy + 0.5] }];
   const [dx, dy] = along(1);
   return finish(g, n, ROOMS, { mirror: { panels, door: [dx, dy, -ox || 0, -oy || 0], broken: false, cracks: {}, candles }, fogK: 1.1 });
+}
+
+// ---------- the chasms ----------
+// A floor for learning Levitate. Five halls going north, each cut across by a chasm too wide to jump and too deep to see
+// the bottom of. The first is short. The second is long, and the stones of a walkway lie scattered far down in it:
+// Levitate (cast near it) lifts them into place for a while, and you walk across. The third is dark, with a torch on a
+// pillar standing up out of the middle of the drop: light it, then float over. The last is the long fall, too far for
+// one Levitate, with an island halfway where you can land and let your mana come back (or cast again in the air). Run
+// out of Levitate over the drop (or walk off the edge) and you fall a whole floor down, and climb back up from there.
+//   "_" in the map is chasm. Nothing stops you walking off the edge (the dead won't follow), and if you go in (or your
+//   Levitate runs out over it) you fall a whole floor, onto a castle floor made fresh, and climb back up from there
+//   (game.js p.pit, makeFloor's opts.fallen). plan.chasm: { depth } for the views
+export function chasmFloor(n, player) {
+  const W = 44, H = 112, g = blank(W, H), cx = 21;
+  const drop = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g[y][x] = "_"; };
+  const halls = [], hall = (y0, y1) => halls.push([y0, y1]); // a short corridor north (carved last, so no room's torches land in it)
+  const R = (name, x0, y0, x1, y1, sx, sy, extra = {}) => ({ name, x0, y0, x1, y1, spawn: [sx + 0.5, sy + 0.5], ...extra });
+  const ROOMS = [], STRUCTURES = [], ITEMS = [], CHEST_CONTENTS = {};
+  // the brink: where you arrive (and a Scroll of Levitate, if you came without it)
+  room(g, 16, 100, 26, 106); g[104][cx] = "P";
+  if (!player?.elements?.includes("levitate")) ITEMS.push({ type: "scroll", spell: "levitate", x: cx + 0.5, y: 101.5 });
+  hall(96, 99);
+  ROOMS.push(R("The Brink", 16, 100, 26, 106, cx, 103));
+  // the first gap: three deep, wall to wall
+  room(g, 14, 84, 28, 95); drop(14, 88, 28, 90);
+  hall(80, 83);
+  ROOMS.push(R("The First Gap", 14, 84, 28, 95, cx, 93, { hint: "Too far to jump, and too deep to see the bottom: fall in and you'll be climbing again from the floor below. Cast Levitate on yourself at the edge, and float over before it wears off." }));
+  // the fallen bridge: fourteen deep; a walkway's stones lie far down in it, and Levitate lifts them (for seven seconds)
+  room(g, 12, 60, 30, 79); drop(12, 63, 30, 76);
+  const walk = []; for (let y = 63; y <= 76; y++) walk.push([cx, y], [cx + 1, y]);
+  STRUCTURES.push({ kind: "bridge", view: "lev", h: 0, raise: 9, cells: walk }); // (held up nine seconds: time to walk it)
+  g[61][14] = "h"; g[61][28] = "u";
+  hall(56, 59);
+  ROOMS.push(R("The Fallen Bridge", 12, 60, 30, 79, cx, 78, { hint: "Too far even to float. Far below, the stones of a walkway, scattered. Something could lift them." }));
+  // the wide dark: no light but what you bring, and a torch on a pillar out over the drop
+  room(g, 10, 38, 32, 55); drop(10, 42, 32, 51); g[46][cx] = "T";
+  ITEMS.push({ type: "potion", x: cx + 6.5, y: 45.5 }); // floating out over the drop
+  g[39][14] = "s"; g[39][29] = "U";
+  hall(34, 37);
+  ROOMS.push(R("The Wide Dark", 10, 38, 32, 55, cx, 54, { hint: "Out over the drop, a torch on a pillar, unlit. Light it, and see where you're going." }));
+  // the long fall: twenty-one deep, an island halfway; the stairs on the far side
+  room(g, 8, 3, 34, 33); drop(8, 9, 34, 29);
+  for (let y = 18; y <= 20; y++) for (let x = cx - 1; x <= cx + 1; x++) g[y][x] = ".";
+  g[19][cx - 1] = "h"; g[19][cx + 1] = "h";
+  g[5][cx] = "X"; g[6][12] = "s"; g[4][30] = "C"; CHEST_CONTENTS[`30,4`] = "gear";
+  ROOMS.push(R("The Long Fall", 8, 3, 34, 33, cx, 32, { hint: "Too far for one Levitate. The island halfway will hold you while your mana comes back." }));
+  for (const [y0, y1] of halls) for (let y = y0; y <= y1; y++) g[y][cx] = ".";
+  const lit = ["The Brink", "The First Gap", "The Fallen Bridge", "The Long Fall"];
+  return finish(g, n, ROOMS, { chasm: { depth: 16 }, wallH: 5.2, haze: 0x0c0915, bright: 1.6 }, lit, { STRUCTURES, ITEMS, CHEST_CONTENTS });
+}
+
+// ---------- the narrowing ----------
+// A maze in a block of solid tower. You come in from a quiet antechamber through a portcullis; a few steps inside, it
+// drops behind you and the walls begin to close: the corridors narrow, the ceiling comes down, stone grinds and dust
+// falls, slowly at first and then not slowly. Get through to the hall on the far side before they meet. A dead end
+// costs you the time it takes to come back out of it. Torches burn at the turns, and every flame in the maze leans the
+// same way: with the draught, toward the way out (the only air comes from there). Caught, you're crushed (a heart),
+// and wake in the antechamber with the walls drawing back. It's the same maze next time.
+//   plan.narrow: { x0, y0, x1, y1 (the maze), gateIn, gateOut, start, dur (seconds to get through), exitY }
+//   plan.draft: { "x,y,dx,dy": [fx, fy] } the way the flame on the face (dx, dy) of the torch at (x, y) leans
+export function narrowFloor(n, seed = 1) {
+  const CW = 7, CH = 8, MW = CW * 2 + 1, MH = CH * 2 + 1, ox = 6, oy = 14;
+  const W = ox * 2 + MW, H = oy + MH + 14;
+  const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const inMaze = (cx, cy) => cx >= 0 && cy >= 0 && cx < CW && cy < CH;
+  const tile = (cx, cy) => [ox + 1 + cx * 2, oy + 1 + cy * 2];
+  const entry = [CW >> 1, CH - 1];
+  // carve a maze (a growing tree: half newest, half random, so it branches often), and keep the one whose way through
+  // is a good length with plenty of turnings on it
+  let best = null;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const r = rng(seed * 31 + attempt * 977 + 5), g = blank(W, H);
+    for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CW; cx++) { const [x, y] = tile(cx, cy); g[y][x] = "."; }
+    const seen = new Set([entry.join()]), live = [entry];
+    while (live.length) {
+      const i = r() < 0.5 ? live.length - 1 : Math.floor(r() * live.length), [cx, cy] = live[i];
+      const next = D4.filter(([dx, dy]) => inMaze(cx + dx, cy + dy) && !seen.has(`${cx + dx},${cy + dy}`));
+      if (!next.length) { live.splice(i, 1); continue; }
+      const [dx, dy] = next[Math.floor(r() * next.length)], [x, y] = tile(cx, cy);
+      g[y + dy][x + dx] = "."; seen.add(`${cx + dx},${cy + dy}`); live.push([cx + dx, cy + dy]);
+    }
+    // the way out: the top-row cell furthest along the maze from the way in
+    const dist = new Map([[entry.join(), 0]]), q = [entry], prev = new Map();
+    while (q.length) { const [cx, cy] = q.shift(), [x, y] = tile(cx, cy);
+      for (const [dx, dy] of D4) { const k = `${cx + dx},${cy + dy}`; if (!inMaze(cx + dx, cy + dy) || g[y + dy][x + dx] !== "." || dist.has(k)) continue; dist.set(k, dist.get(`${cx},${cy}`) + 1); prev.set(k, [cx, cy]); q.push([cx + dx, cy + dy]); } }
+    let exit = null; for (let cx = 0; cx < CW; cx++) { const d = dist.get(`${cx},0`); if (exit === null || d > dist.get(`${exit},0`)) exit = cx; }
+    const path = []; for (let c = [exit, 0]; c; c = prev.get(c.join())) path.push(c);
+    const exits = (cx, cy) => { const [x, y] = tile(cx, cy); return D4.filter(([dx, dy]) => g[y + dy][x + dx] === "."); };
+    const turnings = path.filter(([cx, cy]) => exits(cx, cy).length >= 3).length;
+    const score = (path.length >= 14 && path.length <= 22 ? 0 : 50) + Math.abs(path.length - 18) - turnings * 2;
+    if (!best || score < best.score) best = { g, path, exit, score };
+    if (score <= -8) break;
+  }
+  const { g, path, exit } = best;
+  const [ex, ey] = tile(...entry), [xx, xy] = tile(exit, 0);
+  // the antechamber south of the maze, the hall with the stairs north of it, a portcullis at each end
+  room(g, ex - 4, ey + 3, ex + 4, ey + 9); const start = [ex, ey + 5]; g[ey + 7][ex] = "P";
+  room(g, xx - 5, xy - 10, xx + 5, xy - 3); g[xy - 7][xx] = "X";
+  g[ey + 1][ex] = "G"; g[ey + 2][ex] = "."; g[xy - 1][xx] = "G"; g[xy - 2][xx] = "."; // (after the rooms, so their torches don't block the way)
+  // the draught: how far every open tile of the maze is from the way out, so each flame can lean toward it
+  const far = new Map(), fq = [[xx, xy - 1]]; far.set(`${xx},${xy - 1}`, 0);
+  const openT = (x, y) => x > ox && x < ox + MW - 1 && y > oy && y < oy + MH - 1 && g[y][x] === ".";
+  while (fq.length) { const [x, y] = fq.shift(); for (const [dx, dy] of D4) { const nx = x + dx, ny = y + dy, k = `${nx},${ny}`; if (far.has(k) || !(openT(nx, ny) || (nx === ex && ny === ey + 1))) continue; far.set(k, far.get(`${x},${y}`) + 1); fq.push([nx, ny]); } }
+  const flow = (x, y) => { let bestD = null, d0 = far.get(`${x},${y}`); for (const [dx, dy] of D4) { const d = far.get(`${x + dx},${y + dy}`); if (d !== undefined && d < d0 && (!bestD || d < bestD[2])) bestD = [dx, dy, d]; } return bestD ? [bestD[0], bestD[1]] : [0, -1]; };
+  // torches: a sconce at every turning (where you have to choose), on its one blank wall, facing into the turning (so
+  // you see the flame lean across, toward the right way). Only that face burns: plan.torchFace
+  const torches = new Map();
+  for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CW; cx++) {
+    const [x, y] = tile(cx, cy), open = D4.filter(([dx, dy]) => g[y + dy][x + dx] === ".");
+    if (open.length < 3) continue;
+    const shut = D4.filter(([dx, dy]) => g[y + dy][x + dx] === "#");
+    if (!shut.length) continue;
+    const [dx, dy] = shut[0], k = `${x + dx},${y + dy}`;
+    if (!torches.has(k)) torches.set(k, [-dx, -dy]);
+  }
+  for (const k of torches.keys()) { const [x, y] = k.split(",").map(Number); g[y][x] = "T"; }
+  const draft = {}, torchFace = {};
+  for (const [k, [dx, dy]] of torches) { const [x, y] = k.split(",").map(Number); torchFace[k] = [dx, dy]; draft[`${x},${y},${dx},${dy}`] = flow(x + dx, y + dy); }
+  const pathTiles = path.length * 2 + 2, dur = Math.max(42, Math.round(pathTiles / 2.56 * 2.6));
+  const ante = [ex - 4, ey + 3, ex + 4, ey + 9], hallR = [xx - 5, xy - 10, xx + 5, xy - 3];
+  const ROOMS = [
+    { name: "The Antechamber", x0: ante[0], y0: ante[1], x1: ante[2], y1: ante[3], spawn: [start[0] + 0.5, start[1] + 0.5] },
+    { name: "The Narrowing", x0: ox + 1, y0: oy + 1, x1: ox + MW - 2, y1: oy + MH - 2, spawn: [start[0] + 0.5, start[1] + 0.5] }, // (fall in here and you wake in the antechamber)
+    { name: "The Far Hall", x0: hallR[0], y0: hallR[1], x1: hallR[2], y1: hallR[3], spawn: [xx + 0.5, xy - 4.5] },
+  ];
+  const plan = { narrow: { x0: ox + 1, y0: oy + 1, x1: ox + MW - 2, y1: oy + MH - 2, gateIn: [ex, ey + 1], gateOut: [xx, xy - 1], start, dur, exitY: xy - 1.5, path: path.length }, draft, torchFace, sconce: true, torchLight: 3.4 };
+  return finish(g, n, ROOMS, plan);
 }
